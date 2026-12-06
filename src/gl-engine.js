@@ -81,17 +81,25 @@ void main() {
   // Cold atmospheric night moonlight key light + deep shadow fill (true linear-space night values!)
   vec3 Lmoon = normalize(vec3(-0.45, 0.85, -0.35));
   float ndl = dot(N, Lmoon);
-  float diff = mix(0.16, 0.72, smoothstep(-0.25, 0.55, ndl));
+  // Crisp anime mecha armor shading: stepped metallic key transition + smooth grazing wrap
+  float diffBand = mix(0.14, 0.78, smoothstep(-0.22, 0.45, ndl));
+  float celBoost = smoothstep(0.32, 0.38, ndl) * 0.14;
   vec3 Hmoon = normalize(Lmoon + V);
-  float specMoon = pow(max(0.0, dot(N, Hmoon)), 28.0) * 0.28;
+  float ndh = max(0.0, dot(N, Hmoon));
+  // Richer metallic specular contrast: sharper highlight on beveled armor panels & gold/steel trim
+  float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
+  float metalHint = smoothstep(0.14, 0.55, lum);
+  float specTight = pow(ndh, mix(24.0, 56.0, metalHint)) * mix(0.22, 0.58, metalHint);
+  float specBroad = pow(ndh, 12.0) * 0.12 * metalHint;
 
   // Deep moody night ambient (keeps dark basalt rocks dark & white SD Gundam crisp!)
-  vec3 ambient = mix(vec3(0.015, 0.022, 0.036), vec3(0.045, 0.062, 0.095), N.y * 0.5 + 0.5);
-  vec3 col = albedo * (ambient + vec3(0.28, 0.36, 0.50) * diff) + vec3(0.32, 0.44, 0.62) * specMoon;
+  vec3 ambient = mix(vec3(0.014, 0.020, 0.034), vec3(0.048, 0.066, 0.102), N.y * 0.5 + 0.5);
+  vec3 specTint = mix(vec3(0.38, 0.50, 0.70), albedo * 0.65 + vec3(0.45, 0.58, 0.78), metalHint * 0.55);
+  vec3 col = albedo * (ambient + vec3(0.29, 0.37, 0.52) * (diffBand + celBoost)) + specTint * (specTight + specBroad);
 
   // Crisp Fresnel rim light so dark mechs & rocks silhouette sharply against dark night terrain!
-  float rim = pow(1.0 - max(0.0, dot(N, V)), 3.5);
-  col += vec3(0.16, 0.28, 0.44) * rim * 0.48;
+  float rim = pow(1.0 - max(0.0, dot(N, V)), 3.2);
+  col += mix(vec3(0.16, 0.28, 0.46), vec3(0.28, 0.46, 0.72), metalHint) * rim * 0.54;
 
   // Dynamic 3D combat point lights (cyan thrusters, explosions, neon saber, beams!)
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
@@ -106,8 +114,8 @@ void main() {
       att = att * att * uLightColInt[i].a;
       float ld = max(0.14, dot(N, L) * 0.86 + 0.14);
       vec3 H = normalize(L + V);
-      float sp = pow(max(0.0, dot(N, H)), 22.0) * 0.42;
-      col += (albedo * ld + vec3(sp * 0.6)) * uLightColInt[i].rgb * att * 0.55;
+      float sp = pow(max(0.0, dot(N, H)), mix(20.0, 42.0, metalHint)) * mix(0.36, 0.78, metalHint);
+      col += (albedo * ld + vec3(sp * 0.65)) * uLightColInt[i].rgb * att * 0.58;
     }
   }
 
@@ -443,6 +451,47 @@ export class MeshBuilder {
     this.pushQuad(pts[0], pts[4], pts[7], pts[3], col, emissive);
     this.pushQuad(pts[7], pts[6], pts[2], pts[3], col, emissive);
     this.pushQuad(pts[0], pts[1], pts[5], pts[4], col, emissive);
+  }
+
+  // Chamfered / beveled armor block: catches crisp moonlight & dynamic point-light edge speculars!
+  addBevelBox(cx, cy, cz, sx, sy, sz, bevel, col, emissive = 0, rotX = 0, rotY = 0, rotZ = 0) {
+    const b = Math.min(bevel, sx * 0.32, sy * 0.32, sz * 0.32);
+    const midH = Math.max(0.005, sy - b * 2);
+    const iw = sx - b * 2;
+    const id = sz - b * 2;
+    const cxR = Math.cos(rotX), sxR = Math.sin(rotX);
+    const cyR = Math.cos(rotY), syR = Math.sin(rotY);
+    const czR = Math.cos(rotZ), szR = Math.sin(rotZ);
+    const xform = (x, y, z) => {
+      const x1 = x * czR - y * szR, y1 = x * szR + y * czR, z1 = z;
+      const y2 = y1 * cxR - z1 * sxR, z2 = y1 * sxR + z1 * cxR, x2 = x1;
+      const x3 = x2 * cyR + z2 * syR, z3 = -x2 * syR + z2 * cyR, y3 = y2;
+      return [x3 + cx, y3 + cy, z3 + cz];
+    };
+    const ring = (w, d, y) => {
+      const hw = w * 0.5, hd = d * 0.5;
+      return [
+        xform(-hw, y, -hd),
+        xform(hw, y, -hd),
+        xform(hw, y, hd),
+        xform(-hw, y, hd),
+      ];
+    };
+    const r0 = ring(iw, id, -sy * 0.5);
+    const r1 = ring(sx, sz, -midH * 0.5);
+    const r2 = ring(sx, sz, midH * 0.5);
+    const r3 = ring(iw, id, sy * 0.5);
+    const stitch = (lo, hi) => {
+      this.pushQuad(lo[3], lo[2], hi[2], hi[3], col, emissive); // +Z
+      this.pushQuad(lo[1], lo[0], hi[0], hi[1], col, emissive); // -Z
+      this.pushQuad(lo[2], lo[1], hi[1], hi[2], col, emissive); // +X
+      this.pushQuad(lo[0], lo[3], hi[3], hi[0], col, emissive); // -X
+    };
+    stitch(r0, r1);
+    stitch(r1, r2);
+    stitch(r2, r3);
+    this.pushQuad(r3[3], r3[2], r3[1], r3[0], col, emissive); // +Y top
+    this.pushQuad(r0[0], r0[1], r0[2], r0[3], col, emissive); // -Y bottom
   }
 
   // Octagonal cylinder / cone along Y or Z axis (great for Zaku domes, pipes, thruster cones, cannons!)
@@ -944,6 +993,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     const flash = opts.flash || 0;
     const alpha = opts.alpha ?? 1;
     const outline = opts.outline || 0;
+    const doubleSided = !!opts.doubleSided;
 
     gl.bindVertexArray(mesh.vao);
     gl.uniformMatrix4fv(meshProg.u.uModel, false, modelMat);
@@ -953,9 +1003,10 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       gl.depthMask(false);
     }
+    if (doubleSided) gl.disable(gl.CULL_FACE);
 
     // Optional inverted-hull crisp dark silhouette outline for Q-version anime mecha pop!
-    if (outline > 0 && alpha >= 0.99) {
+    if (outline > 0 && alpha >= 0.99 && !doubleSided) {
       gl.cullFace(gl.FRONT);
       gl.uniform1f(meshProg.u.uOutlineMode, 1.0);
       gl.uniform1f(meshProg.u.uOutlineExpand, outline);
@@ -971,6 +1022,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.uniform1f(meshProg.u.uAlpha, alpha);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
 
+    if (doubleSided) gl.enable(gl.CULL_FACE);
     if (alpha < 0.99) {
       gl.depthMask(true);
       gl.disable(gl.BLEND);

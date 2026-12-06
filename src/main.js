@@ -1,17 +1,20 @@
-// Main Bootstrap: WebGL 2 HDR 3D Scene + Crisp Translucent Tactical HUD + Pure-Keyboard Controls
+// Main Bootstrap: WebGL 2 HDR 3D Scene + Retina Tactical HUD + Translucent 3D Hangar UI + Pure-Keyboard Controls
 
 import { createAudio } from './audio.js';
 import { createGLEngine } from './gl-engine.js';
 import { createGame3D } from './game3d.js';
 import { drawTacticalHud } from './hud.js';
+import { createHangarUI } from './hangar-ui.js';
 
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
+const uiOverlay = document.getElementById('ui-overlay');
 const hctx = hudCanvas.getContext('2d');
 
 const audio = createAudio();
 const engine = createGLEngine(glCanvas, 152, 112);
 const game = createGame3D(engine, audio);
+const hangarUI = createHangarUI(uiOverlay, game);
 
 let cssW = 1280;
 let cssH = 720;
@@ -37,10 +40,6 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// Pure-Keyboard Two-Handed Gundam Arcade Layout (Zero Mouse Required!)
-// Left hand:  WASD / Arrows (Move/Drift), Shift (Quick Step / Evade), Space (Hold to Aerial Hover)
-// Right hand: J (Tap Beam / Hold Mega Beam), K (Magnetic 3-Hit Saber), L (Alt Quick Step),
-//             U (6 Floating Funnels), I (SPA Full Burst), O / Tab (Switch Lock-On), N (Toggle Lock-On)
 const moveKeys = {
   KeyW: 'up', ArrowUp: 'up',
   KeyS: 'down', ArrowDown: 'down',
@@ -48,10 +47,42 @@ const moveKeys = {
   KeyD: 'right', ArrowRight: 'right',
 };
 
+const breakSlotDigits = {
+  Digit1: 'head',
+  Digit2: 'arms',
+  Digit3: 'legs',
+  Digit4: 'backpack',
+  Digit5: 'weapon',
+};
+
 window.addEventListener('keydown', (e) => {
   audio.unlock();
+
+  // Global utility toggles + Dev Showcase Backdoor (` / F9 = Cycle 3 Ultimate OVERDRIVE Builds, F8 = Unlock All 32 Parts & Free Assembly!)
+  if (e.code === 'KeyP' && !e.repeat) { game.togglePixelMode(); return; }
+  if (e.code === 'KeyM' && !e.repeat) { audio.toggleMute(); return; }
+  if ((e.code === 'Backquote' || e.code === 'F9') && !e.repeat) {
+    e.preventDefault();
+    game.devCycleUltimateBuild();
+    return;
+  }
+  if (e.code === 'F8' && !e.repeat) {
+    e.preventDefault();
+    game.devUnlockAllAndOpenArchive();
+    return;
+  }
+
+  // Route to Hangar / Title / Sector Select / Codex / Victory pure-keyboard UI when not in combat
+  if (hangarUI.handleKeyDown(e)) return;
+
+  // ─── COMBAT PURE-KEYBOARD CONTROLS ───
   if (moveKeys[e.code]) {
     game.input[moveKeys[e.code]] = true;
+    e.preventDefault();
+    return;
+  }
+  if (breakSlotDigits[e.code]) {
+    if (!e.repeat) game.setBreakTargetSlot(breakSlotDigits[e.code]);
     e.preventDefault();
     return;
   }
@@ -61,6 +92,14 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyL') {
     if (!e.repeat) game.input.dashQueued = true;
     e.preventDefault();
+  } else if (e.code === 'KeyH' || e.code === 'KeyG') {
+    if (!e.repeat) game.input.guardPressed = true;
+    game.input.guardHeld = true;
+    e.preventDefault();
+  } else if (e.code === 'KeyV') {
+    if (!e.repeat) game.cycleBreakTargetSlot();
+  } else if (e.code === 'KeyB') {
+    if (!e.repeat) game.spawnMABossEncounter();
   } else if (e.code === 'KeyJ') {
     game.input.fireHeld = true;
     e.preventDefault();
@@ -75,34 +114,31 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat) game.cycleTarget();
   } else if (e.code === 'KeyN') {
     if (!e.repeat) game.toggleLockOn();
-  } else if (e.code === 'KeyP') {
-    if (!e.repeat) game.togglePixelMode();
   } else if (e.code === 'KeyC') {
     if (!e.repeat) game.toggleLockedCam();
-  } else if (e.code === 'KeyM') {
-    if (!e.repeat) audio.toggleMute();
   } else if (e.code === 'Minus') {
     game.adjustZoom(0.1);
   } else if (e.code === 'Equal') {
     game.adjustZoom(-0.1);
   } else if (e.code === 'KeyR') {
-    if (!e.repeat) game.reset();
+    if (!e.repeat) game.startNewRun();
   }
 });
 
 window.addEventListener('keyup', (e) => {
   if (moveKeys[e.code]) game.input[moveKeys[e.code]] = false;
   if (e.code === 'Space') game.input.hover = false;
+  if (e.code === 'KeyH' || e.code === 'KeyG') game.input.guardHeld = false;
   if (e.code === 'KeyJ') game.input.fireHeld = false;
 });
 
-// Clear stuck keys if window loses focus
 window.addEventListener('blur', () => {
   game.input.up = false;
   game.input.down = false;
   game.input.left = false;
   game.input.right = false;
   game.input.hover = false;
+  game.input.guardHeld = false;
   game.input.fireHeld = false;
 });
 

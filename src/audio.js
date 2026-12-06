@@ -278,6 +278,66 @@ export function createAudio() {
     osc.start(now); osc.stop(now + 0.05);
   }
 
+  function shieldUp() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.08);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.085, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.11);
+  }
+
+  function shieldBlock() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(580, now);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.12);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(2400, now);
+    f.Q.value = 3.0;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(g); src.connect(f); f.connect(g); g.connect(ctx.destination);
+    osc.start(now); src.start(now); osc.stop(now + 0.14); src.stop(now + 0.14);
+  }
+
+  function justGuard() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    // Crisp resonant metallic parry clang + radiant high harmonic shimmer!
+    [987.77, 1479.98, 1975.53, 2959.96].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.018);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, now + i * 0.018 + 0.28);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(i === 0 ? 0.22 : 0.13, now + i * 0.018);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.018 + 0.32);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now + i * 0.018); osc.stop(now + i * 0.018 + 0.34);
+    });
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(210, now);
+    sub.frequency.exponentialRampToValueAtTime(55, now + 0.15);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.24, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    sub.connect(sg); sg.connect(ctx.destination);
+    sub.start(now); sub.stop(now + 0.17);
+  }
+
   return {
     unlock: ensure,
     setThruster,
@@ -287,6 +347,9 @@ export function createAudio() {
     hitImpact,
     boostDash,
     newtypeEvade,
+    shieldUp,
+    shieldBlock,
+    justGuard,
     funnelDeploy,
     missileLaunch,
     explosion,

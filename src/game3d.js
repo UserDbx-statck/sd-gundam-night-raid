@@ -1,23 +1,23 @@
-// Agile 3D SD Gundam Night Combat Simulation (WebGL 2 High-End Edition)
+// Lone-Wolf 3D SD Gundam Night Raid — Modular 5-Slot Equipment, Targeted Part-Break & Roguelite Campaign Engine
 //
-// Core Agility & Game Feel Pillars:
-// 1. Upper-body / lower-body separation: Legs sweep back & bank dynamically into high-speed drifts while
-//    upper torso, head, and rifle track targets 360° smoothly!
-// 2. Quick Step (Shift): Razor-sharp instant directional dash with 3 cyan hologram afterimages,
-//    Boost-Cancel out of ANY attack, and Newtype JUST EVADE bullet-time on close dodges!
-// 3. True 3D Aerial Hover (Hold Space): Wings flare wide, vertical verniers lift you right OVER the central rock ridge!
-// 4. Beam Rifle (Tap LMB) + Piercing Mega Beam Cannon (Hold LMB > 0.42s) scorching glowing ember trails on the dirt!
-// 5. Magnetic 3-Hit Beam Saber Lunge Combo (RMB / E): Curved cyan rush + 3 distinct 3D ribbon saber arcs + Hitstop + Launch!
-// 6. 6 Independent 3D Floating Funnels (Q): Detach, orbit enemies in 3D mid-air, fire synchronized laser volleys!
-// 7. SPA Full Burst (F): Dramatic wing spread + 12 curling missiles + Funnel salvo + 5-way mega beam fan!
-// 8. Telegraphed Enemy Sniper & Boss Red Warning Lasers + Stagger/BREAK system + 2 Agile AI Ally Wingmen!
+// Core Loop:
+// 1. Start as barebone SCRAP-00 prototype (slow walk, basic shot, 1-hit bash, NO dash/hover/guard/funnels).
+// 2. Lock-on (`O`/`Tab`) & mark an enemy part to break (`V` or `1`-`5`) -> visually blasts that 3D part off & guarantees its drop!
+// 3. Clear each sector -> enter Live 3D Scrap Hangar: equip 1 looted part (real-time 3D mesh + skill unlock!) or salvage into Energy Cores.
+// 4. Spend Energy Cores to Evolve equipped parts (Mk-I -> Mk-II -> OVERDRIVE) or Expand Reactor Output Cap (over-cap triggers OVERLOAD!).
+// 5. Branch across 6 Night Raid sectors (distinct rock layouts) culminating in Colossal MA-09 ECLIPSE + Endless Abyss + Meta Codex!
 
 import {
   mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4LookAt,
   mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ, mat4Invert,
-  projectPoint, screenRayToPlaneY, clamp, wrapAngle,
+  projectPoint, clamp, wrapAngle,
 } from './math.js';
 import { createSDAssets } from './sd-models.js';
+import {
+  SLOTS, SLOT_META, PARTS_DB, ENEMY_PART_TABLES,
+  createStarterLoadout, computeLoadoutStats, getSectorChoices,
+  loadMetaCodex, saveMetaCodex, recordDiscoveredPart, getMetaStarterEnBonus,
+} from './parts.js';
 
 export function createGame3D(engine, audio) {
   const gl = engine.gl;
@@ -25,7 +25,7 @@ export function createGame3D(engine, audio) {
   const arenaHalfX = engine.arenaW * 0.5 - 3.5;
   const arenaHalfZ = engine.arenaH * 0.5 - 3.5;
 
-  // Reusable matrices (zero GC churn per frame)
+  // Reusable matrices
   const projMat = mat4Create();
   const viewMat = mat4Create();
   const vpMat = mat4Create();
@@ -35,12 +35,11 @@ export function createGame3D(engine, audio) {
   const mPart = mat4Create();
   const mRock = mat4Create();
 
-  // Camera state: pulled-back wide heroic ~56° bird's-eye night arena camera!
-  // Adjustable live with [-] (zoom out) / [=] (zoom in)
+  // Camera state
   const cam = {
     x: 0,
     z: 2,
-    zoom: 1.0,        // 0.75 (closer) .. 1.35 (even wider!)
+    zoom: 1.0,
     baseHeight: 52,
     baseBackZ: 34,
     shakeX: 0,
@@ -48,18 +47,21 @@ export function createGame3D(engine, audio) {
     shakeMag: 0,
     pos: [0, 52, 36],
     lockedCenter: false,
+    orbitAngle: 0.4,
   };
 
-  // Pure-keyboard input state (zero mouse dependency!)
+  // Pure-keyboard input state
   const input = {
     up: false,
     down: false,
     left: false,
     right: false,
-    hover: false,     // Space held -> true 3D aerial flight!
+    hover: false,
+    guardHeld: false,
+    guardPressed: false,
     viewW: 1280,
     viewH: 720,
-    fireHeld: false,  // J held -> tap Beam Rifle, hold Charged Mega Beam!
+    fireHeld: false,
     chargeT: 0,
     dashQueued: false,
     meleeQueued: false,
@@ -67,61 +69,133 @@ export function createGame3D(engine, audio) {
     spaQueued: false,
   };
 
-  // Lock-on state
-  let lockOnEnabled = true; // Hard lock-on active by default (toggleable with N, switch target with O / Tab!)
-  let lockSnapT = 0;        // Snappy reticle acquisition animation timer on target switch!
+  // Meta Codex & Campaign State
+  let meta = loadMetaCodex();
+  let mode = 'title'; // 'title' | 'combat' | 'hangar' | 'sector_select' | 'codex' | 'victory' | 'gameover'
+  let prevModeBeforeCodex = 'title';
+  let onStateChange = null;
 
-  // Render mode & cinematic timers
-  let pixelateMode = false; // Toggleable via [P]: false = Crisp HD Night 3D (Douyin style), true = HD-2D Pixel 3D (4-A style!)
+  let stage = 1;
+  let currentSector = getSectorChoices(1)[0];
+  let activeRockLayoutIdx = 0;
+  let nextSectorChoices = [];
+  let reactorCap = 35;
+  let energyCores = 0;
+  let lootPool = [];        // [{ partId, guaranteed, sourceName }]
+  let lootClaimed = false;
+  let previewPartId = null; // Live 3D preview on player mech in Hangar / Codex!
+  let sectorBrokenDrops = []; // Part IDs guaranteed from Targeted Part-Breaks in current sector
+  let sectorDefeatedKinds = [];
+  let victoryAchieved = false;
+  let devUnlocked = false;
+  let devPresetIdx = -1;
+
+  const ULTIMATE_BUILDS = [
+    {
+      name: 'ECLIPSE OVERLORD // MA-09 蚀日终极神机',
+      equipped: {
+        head: { id: 'head_ma', tier: 2 },
+        arms: { id: 'arms_ma', tier: 2 },
+        legs: { id: 'legs_ma', tier: 2 },
+        backpack: { id: 'bp_ma', tier: 2 },
+        weapon: { id: 'wpn_ma', tier: 2 },
+      },
+    },
+    {
+      name: 'RX-F HI-MAT // 强袭自由觉醒高达',
+      equipped: {
+        head: { id: 'head_gundam', tier: 2 },
+        arms: { id: 'arms_gundam', tier: 2 },
+        legs: { id: 'legs_gundam', tier: 2 },
+        backpack: { id: 'bp_gundam', tier: 2 },
+        weapon: { id: 'wpn_gundam', tier: 2 },
+      },
+    },
+    {
+      name: 'APEX CHIMERA // 跨系谱终极混搭王牌',
+      equipped: {
+        head: { id: 'head_gundam', tier: 2 },
+        arms: { id: 'arms_boss', tier: 2 },
+        legs: { id: 'legs_boss', tier: 2 },
+        backpack: { id: 'bp_ma', tier: 2 },
+        weapon: { id: 'wpn_sniper', tier: 2 },
+      },
+    },
+  ];
+
+  // Targeted Part-Break slot on locked normal MS (`V` or `1`-`5`)
+  let breakTargetSlot = 'legs'; // Default to LEGS on Map 1 so player immediately chases Quick Step!
+  let hintCooldown = 0;
+
+  // Lock-on & visual timers
+  let lockOnEnabled = true;
+  let lockSnapT = 0;
+  let pixelateMode = false;
   let time = 0;
   let hitstop = 0;
   let slowMo = 0;
   let slowMoBlend = 0;
   let chroma = 0;
   let screenFlash = 0;
-  let wave = 1;
-  let waveBannerT = 2.2;
+  let waveBannerT = 0;
+  let waveBannerText = '';
   let kills = 0;
   let combo = 0;
   let comboT = 0;
   let evades = 0;
-  let gameOver = false;
+  let parries = 0;
+  let partBreaksRun = 0;
   let decalFadeTimer = 0;
   let nextId = 1;
 
+  const nightEmbers = Array.from({ length: 36 }, () => ({
+    x: (Math.random() - 0.5) * 115,
+    y: 0.4 + Math.random() * 14,
+    z: (Math.random() - 0.5) * 86,
+    vx: 1.6 + Math.random() * 2.4,
+    vy: 0.45 + Math.random() * 1.1,
+    vz: -0.9 + (Math.random() - 0.5) * 1.6,
+    size: 0.16 + Math.random() * 0.22,
+    phase: Math.random() * Math.PI * 2,
+  }));
+
   // Entities
   let player = null;
-  let allies = [];
+  let playerStats = null;
   let enemies = [];
   let projectiles = [];
   let missiles = [];
   let funnels = [];
-  let megaBeams = [];   // instant piercing mega beams & sniper beams (fade out over 0.35s)
-  let slashes = [];     // 3D curved ribbon beam saber arcs
-  let particles = [];   // soft lit dust puffs, fireballs, sparks
-  let rings = [];       // expanding glowing 3D shockwave rings
-  let ghosts = [];      // 3D cyan hologram afterimages on Quick Step / Melee Rush
-  let popups = [];      // world-projected damage & status callouts
-  let lights = [];      // up to 24 real-time dynamic 3D point lights!
+  let megaBeams = [];
+  let slashes = [];
+  let particles = [];
+  let rings = [];
+  let ghosts = [];
+  let popups = [];
+  let lights = [];
   let lockedId = -1;
+
+  function activeRocks() {
+    return assets.rockLayouts[activeRockLayoutIdx % assets.rockLayouts.length] || assets.rocks;
+  }
+
+  function notifyUI() {
+    if (onStateChange) onStateChange(getCampaignState());
+  }
 
   function makeMech(cfg) {
     return {
       id: nextId++,
       team: cfg.team,
-      kind: cfg.kind, // 'gundam' | 'ally' | 'zaku' | 'sniper' | 'boss'
+      kind: cfg.kind,
       x: cfg.x,
       y: cfg.y ?? 0.9,
       z: cfg.z,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      prevX: cfg.x,
-      prevZ: cfg.z,
+      vx: 0, vy: 0, vz: 0,
+      prevX: cfg.x, prevZ: cfg.z,
       moveYaw: cfg.yaw ?? 0,
       aimYaw: cfg.yaw ?? 0,
-      bank: 0,
-      pitch: 0,
+      bank: 0, pitch: 0,
       wingOpen: 0.25,
       legSweep: 0,
       hp: cfg.hp,
@@ -129,30 +203,38 @@ export function createGame3D(engine, audio) {
       stagger: 0,
       maxStagger: cfg.maxStagger ?? 0,
       brokenT: 0,
-      boost: 100,
-      maxBoost: 100,
-      ammo: 24,
-      maxAmmo: 24,
+      boost: cfg.maxBoost ?? 100,
+      maxBoost: cfg.maxBoost ?? 100,
+      ammo: cfg.maxAmmo ?? 24,
+      maxAmmo: cfg.maxAmmo ?? 24,
       reloadT: 0,
       funnelCd: 0,
       funnelMaxCd: 6.5,
-      spa: 50,
-      fireCd: 0,
-      dashT: 0,
-      dashCd: 0,
-      iframeT: 0,
-      meleeT: 0,
-      meleeDur: 0.2,
-      meleeStep: 0,
-      meleeWindowT: 0,
-      saberGlow: 0,
-      flashT: 0,
-      stunT: 0,
-      telegraphT: 0,      // Sniper / Boss red warning laser timer!
-      telegraphMax: 0.85,
-      telegraphYaw: 0,
+      spa: cfg.spa ?? 35,
+      fireCd: cfg.fireCd ?? 0.6,
+      fireSlow: cfg.fireSlow ?? 1.0,
+      dashT: 0, dashCd: 0, iframeT: 0,
+      guarding: false, guardPose: 0, justGuardT: 0, guardCd: 0, guardBreakT: 0,
+      muzzleT: 0, recoilT: 0,
+      meleeT: 0, meleeDur: 0.2, meleeStep: 0, meleeWindowT: 0, saberGlow: 0,
+      flashT: 0, stunT: 0,
+      telegraphT: 0, telegraphMax: 0.85, telegraphYaw: 0,
+      // Targeted Part-Break state (for normal MS!)
+      brokenParts: { head: false, arms: false, legs: false, backpack: false, weapon: false },
+      partBreakProg: 0,
+      partBreakMax: Math.max(85, Math.round((cfg.hp || 250) * 0.42)),
+      // MA Boss state
+      phase: 1,
+      sweepTelegraphT: 0, sweepActiveT: 0, sweepDur: 1.75,
+      sweepStartYaw: 0, sweepCurYaw: 0, sweepDir: 1, sweepSpan: 2.2, sweepDodged: false,
+      repulsorT: 0, repulsorCd: 5.5,
+      parentBoss: cfg.parentBoss ?? null,
+      podSide: cfg.podSide ?? 0,
+      podL: null, podR: null,
+      // Modular player loadout
+      equipped: cfg.equipped ?? null,
       trackTimer: 0,
-      thrusterTrail: [],  // 3D ribbon points for silky thruster contrails!
+      thrusterTrail: [],
       aiTimer: 0.6 + Math.random() * 1.4,
       aiStrafe: Math.random() < 0.5 ? 1 : -1,
       scale: cfg.scale ?? 1.0,
@@ -161,63 +243,45 @@ export function createGame3D(engine, audio) {
     };
   }
 
-  function spawnWave(n) {
-    wave = n;
-    waveBannerT = 2.2;
-    enemies = [];
-
-    const pts = [
-      { x: 18, z: -22 },
-      { x: 32, z: -8 },
-      { x: 24, z: 18 },
-      { x: -20, z: -24 },
-      { x: 34, z: 12 },
-    ];
-    const zakuCount = Math.min(3, 1 + n);
-    for (let i = 0; i < zakuCount; i++) {
-      const p = pts[i % pts.length];
-      enemies.push(makeMech({
-        team: 'enemy',
-        kind: 'zaku',
-        x: p.x + (Math.random() - 0.5) * 5,
-        z: p.z + (Math.random() - 0.5) * 5,
-        yaw: Math.PI,
-        hp: 360 + (n - 1) * 90,
-        scale: 1.02,
-        radius: 1.4,
-      }));
-    }
-    // Sniper Dom (telegraphed red laser — super fun to Just-Evade!)
-    enemies.push(makeMech({
-      team: 'enemy',
-      kind: 'sniper',
-      x: 36,
-      z: -18,
-      yaw: -Math.PI * 0.7,
-      hp: 320 + (n - 1) * 80,
-      scale: 1.06,
-      radius: 1.45,
-    }));
-
-    // Crimson Ace Boss with Stagger/BREAK gauge!
-    const boss = makeMech({
-      team: 'enemy',
-      kind: 'boss',
-      x: 24,
-      z: -14,
-      y: 1.2,
-      yaw: -Math.PI * 0.75,
-      hp: 1350 + (n - 1) * 450,
-      maxStagger: 100,
-      scale: 1.38,
-      radius: 1.9,
-    });
-    enemies.push(boss);
-    lockedId = boss.id;
+  function refreshPlayerStats(healRatio = 0) {
+    if (!player) return;
+    const prevMaxHp = player.maxHp || 680;
+    playerStats = computeLoadoutStats(player.equipped, reactorCap);
+    const hpDiff = playerStats.maxHp - prevMaxHp;
+    player.maxHp = playerStats.maxHp;
+    if (hpDiff > 0) player.hp = Math.min(player.maxHp, player.hp + hpDiff);
+    if (healRatio > 0) player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * healRatio));
+    player.hp = Math.min(player.maxHp, Math.max(1, player.hp));
+    player.maxBoost = playerStats.maxBoost;
+    player.boost = Math.min(player.maxBoost, Math.max(player.boost, player.maxBoost * 0.75));
+    player.maxAmmo = playerStats.wpnAmmo;
+    player.ammo = Math.min(player.maxAmmo, player.ammo);
+    if (player.ammo <= 0) player.ammo = player.maxAmmo;
+    player.funnelMaxCd = playerStats.bpSkillCd;
   }
 
-  function reset() {
-    engine.clearDecals();
+  function initPlayer(bonusPartId = null) {
+    reactorCap = 35 + getMetaStarterEnBonus(meta);
+    energyCores = 0;
+    const equipped = createStarterLoadout(bonusPartId);
+    for (const s of SLOTS) recordDiscoveredPart(meta, equipped[s].id, equipped[s].tier);
+    player = makeMech({
+      team: 'player',
+      kind: 'gundam',
+      x: -20, z: 10, y: 0.9,
+      yaw: 1.0,
+      hp: 680,
+      scale: 1.08,
+      radius: 1.35,
+      equipped,
+    });
+    refreshPlayerStats(1.0);
+    player.hp = player.maxHp;
+    player.boost = player.maxBoost;
+    player.ammo = player.maxAmmo;
+  }
+
+  function clearProjectilesAndFx() {
     projectiles = [];
     missiles = [];
     funnels = [];
@@ -227,51 +291,439 @@ export function createGame3D(engine, audio) {
     rings = [];
     ghosts = [];
     popups = [];
+    input.chargeT = 0;
+    input.fireHeld = false;
+    input.guardHeld = false;
+    input.hover = false;
+  }
+
+  function spawnMABossInSector(scaleMul = 1.0) {
+    const ma = makeMech({
+      team: 'enemy',
+      kind: 'ma_boss',
+      x: 24, z: -12, y: 2.6,
+      yaw: -Math.PI * 0.75,
+      hp: Math.round(3000 * scaleMul),
+      maxStagger: 150,
+      scale: 1.0,
+      radius: 4.3,
+    });
+    ma.fireCd = 1.8;
+    ma.funnelCd = 4.4;
+
+    const podL = makeMech({
+      team: 'enemy',
+      kind: 'ma_pod',
+      x: ma.x + 4.4, z: ma.z, y: ma.y + 0.5,
+      yaw: ma.aimYaw,
+      hp: Math.round(680 * scaleMul),
+      scale: 1.0,
+      radius: 1.95,
+      parentBoss: ma,
+      podSide: 1,
+    });
+    const podR = makeMech({
+      team: 'enemy',
+      kind: 'ma_pod',
+      x: ma.x - 4.4, z: ma.z, y: ma.y + 0.5,
+      yaw: ma.aimYaw,
+      hp: Math.round(680 * scaleMul),
+      scale: 1.0,
+      radius: 1.95,
+      parentBoss: ma,
+      podSide: -1,
+    });
+    podL.fireCd = 1.6;
+    podR.fireCd = 2.3;
+    ma.podL = podL;
+    ma.podR = podR;
+    enemies.push(ma, podL, podR);
+
+    // 1 Zaku escort
+    enemies.push(makeMech({
+      team: 'enemy',
+      kind: 'zaku',
+      x: 28, z: 16,
+      yaw: Math.PI,
+      hp: Math.round(300 * scaleMul),
+      scale: 1.02,
+      radius: 1.4,
+    }));
+    lockedId = ma.id;
+    lockSnapT = 0.30;
+    audio.warnBeep();
+    addShake(1.4);
+  }
+
+  function deploySector(sector) {
+    currentSector = sector;
+    activeRockLayoutIdx = sector.rockLayout ?? 0;
+    engine.clearDecals();
+    clearProjectilesAndFx();
+    enemies = [];
+    sectorBrokenDrops = [];
+    sectorDefeatedKinds = [];
+    previewPartId = null;
+
+    // Position player cleanly on west flank
+    player.alive = true;
+    player.x = -22;
+    player.z = 12;
+    player.y = 0.9;
+    player.vx = 0; player.vy = 0; player.vz = 0;
+    player.prevX = player.x; player.prevZ = player.z;
+    player.boost = player.maxBoost;
+    player.ammo = player.maxAmmo;
+    player.reloadT = 0;
+    player.guarding = false;
+    player.guardBreakT = 0;
+    player.iframeT = 0.6;
+    player.thrusterTrail = [];
+    cam.x = -2; cam.z = 2;
+
+    if (sector.isMABoss) {
+      spawnMABossInSector(sector.endlessScale || 1.0);
+    } else {
+      for (const spec of sector.enemies) {
+        const isBoss = spec.kind === 'boss';
+        const isAce = spec.kind === 'gundam' || spec.kind === 'ally';
+        enemies.push(makeMech({
+          team: 'enemy',
+          kind: spec.kind,
+          x: spec.x,
+          z: spec.z,
+          y: isBoss ? 1.2 : 0.9,
+          yaw: -Math.PI * 0.72,
+          hp: spec.hp,
+          maxStagger: spec.maxStagger ?? (isBoss ? 100 : isAce ? 80 : 0),
+          fireSlow: spec.fireSlow ?? 1.0,
+          scale: isBoss ? 1.36 : isAce ? 1.12 : spec.kind === 'sniper' ? 1.06 : 1.02,
+          radius: isBoss ? 1.85 : isAce ? 1.45 : 1.4,
+        }));
+      }
+      lockedId = enemies[0] ? enemies[0].id : -1;
+      lockSnapT = 0.30;
+    }
+
+    // Smart default break target slot: prioritize a slot where player still has scrap!
+    const scrapSlot = SLOTS.find((s) => PARTS_DB[player.equipped[s].id].rarity === 0);
+    if (scrapSlot) breakTargetSlot = scrapSlot;
+
+    waveBannerText = sector.title;
+    waveBannerT = 2.6;
+    mode = 'combat';
+    notifyUI();
+  }
+
+  function startNewRun(bonusPartId = null) {
+    stage = 1;
     kills = 0;
     combo = 0;
     comboT = 0;
     evades = 0;
-    hitstop = 0;
-    slowMo = 0;
-    slowMoBlend = 0;
-    chroma = 0;
-    screenFlash = 0;
-    gameOver = false;
-
-    player = makeMech({
-      team: 'player',
-      kind: 'gundam',
-      x: -20,
-      z: 10,
-      y: 1.0,
-      yaw: 1.1,
-      hp: 1000,
-      scale: 1.08,
-      radius: 1.35,
-    });
-
-    allies = [
-      makeMech({
-        team: 'player',
-        kind: 'ally',
-        x: -14,
-        z: 18,
-        y: 1.0,
-        yaw: 0.9,
-        hp: 900,
-        scale: 1.02,
-        radius: 1.3,
-      }),
-    ];
-
-    cam.x = -2;
-    cam.z = 2;
-    spawnWave(1);
+    parries = 0;
+    partBreaksRun = 0;
+    victoryAchieved = false;
+    hitstop = 0; slowMo = 0; slowMoBlend = 0; chroma = 0; screenFlash = 0;
+    initPlayer(bonusPartId ?? (meta.runsCompleted > 0 ? meta.selectedStarterPart : null));
+    const s1 = getSectorChoices(1)[0];
+    deploySector(s1);
   }
 
-  reset();
+  // Instant shortcut ([B]) to test Colossal MA-09 Boss right away (preserves any custom/dev build, equips Ace kit if still bare scrap!)
+  function spawnMABossEncounter() {
+    if (!player || !player.alive) {
+      initPlayer();
+    }
+    if (playerStats.nonScrapCount < 2) {
+      reactorCap = Math.max(reactorCap, 95);
+      player.equipped = {
+        head: { id: 'head_gundam', tier: 0 },
+        arms: { id: 'arms_gundam', tier: 0 },
+        legs: { id: 'legs_gundam', tier: 0 },
+        backpack: { id: 'bp_gundam', tier: 0 },
+        weapon: { id: 'wpn_gundam', tier: 0 },
+      };
+      refreshPlayerStats(1.0);
+    }
+    stage = Math.max(6, stage);
+    deploySector(getSectorChoices(6)[0]);
+  }
 
-  // Helpers
+  // Generate Post-Map Loot Pool (Targeted-Broken Parts GUARANTEED first!)
+  function openPostSectorHangar() {
+    clearProjectilesAndFx();
+    meta.bestStage = Math.max(meta.bestStage, stage);
+    meta.totalKills += sectorDefeatedKinds.length;
+    if (stage === 6 && !victoryAchieved) {
+      victoryAchieved = true;
+      meta.runsCompleted++;
+    }
+    saveMetaCodex(meta);
+
+    // Sector bonus cores & heal
+    if (currentSector.bonusCores) energyCores += currentSector.bonusCores;
+    if (currentSector.bonusHeal) {
+      player.hp = Math.min(player.maxHp, player.hp + currentSector.bonusHeal);
+    }
+
+    // Build 3 unique loot candidates:
+    // 1. All guaranteed parts from Targeted Part-Breaks / MA Wing Pod Breaks!
+    const pool = [];
+    const seen = new Set();
+    for (const drop of sectorBrokenDrops) {
+      if (PARTS_DB[drop.partId] && !seen.has(drop.partId)) {
+        seen.add(drop.partId);
+        pool.push({ partId: drop.partId, guaranteed: true, reason: drop.reason });
+      }
+      if (pool.length >= 3) break;
+    }
+
+    // 2. Fill up to 3 candidates from defeated enemies' part tables (preferring slots player still has Scrap in!)
+    const kinds = sectorDefeatedKinds.length ? sectorDefeatedKinds : ['zaku'];
+    const slotOrder = [...SLOTS].sort((a, b) => {
+      const ra = PARTS_DB[player.equipped[a].id].rarity;
+      const rb = PARTS_DB[player.equipped[b].id].rarity;
+      return ra - rb + (Math.random() - 0.5) * 0.6;
+    });
+
+    for (let attempt = 0; attempt < 18 && pool.length < 3; attempt++) {
+      const k = kinds[attempt % kinds.length];
+      const tbl = ENEMY_PART_TABLES[k] || ENEMY_PART_TABLES.zaku;
+      const slot = slotOrder[attempt % slotOrder.length];
+      const pid = tbl[slot];
+      if (pid && PARTS_DB[pid] && !seen.has(pid)) {
+        seen.add(pid);
+        pool.push({ partId: pid, guaranteed: false, reason: '残骸回收' });
+      }
+    }
+
+    lootPool = pool;
+    lootClaimed = false;
+    previewPartId = lootPool[0] ? lootPool[0].partId : null;
+
+    // Position player proudly at center for 3D Hangar orbit showcase!
+    player.x = 0; player.z = 0; player.y = 1.0;
+    player.vx = 0; player.vy = 0; player.vz = 0;
+    player.moveYaw = 0.25; player.aimYaw = 0.25;
+    player.bank = 0; player.pitch = 0; player.legSweep = 0;
+    player.wingOpen = 0.65;
+    player.thrusterTrail = [];
+
+    mode = 'hangar';
+    audio.staggerBreak();
+    notifyUI();
+  }
+
+  function pickLoot(idx) {
+    if (mode !== 'hangar' || lootClaimed || !lootPool[idx]) return false;
+    const picked = lootPool[idx];
+    const part = PARTS_DB[picked.partId];
+    if (!part) return false;
+
+    // If picking an already-equipped identical part -> free +1 Evolution Tier or +2 Cores!
+    const cur = player.equipped[part.slot];
+    if (cur.id === part.id) {
+      if (cur.tier < 2) {
+        cur.tier++;
+        recordDiscoveredPart(meta, part.id, cur.tier);
+      } else {
+        energyCores += 2;
+      }
+    } else {
+      player.equipped[part.slot] = { id: part.id, tier: 0 };
+      recordDiscoveredPart(meta, part.id, 0);
+    }
+
+    // Unpicked candidates auto-salvage into +1 Energy Core each!
+    const unpicked = Math.max(0, lootPool.length - 1);
+    energyCores += unpicked;
+    lootClaimed = true;
+    previewPartId = null;
+    refreshPlayerStats(0.15);
+    audio.funnelDeploy();
+    addRing(player.x, player.y + 1.0, player.z, 0.5, 6.5, [0.45, 2.3, 2.6], 0.38);
+    spawnSparks(player.x, player.y + 1.2, player.z, 18, [0.5, 2.2, 2.6], 18);
+    notifyUI();
+    return true;
+  }
+
+  function salvageAllLoot() {
+    if (mode !== 'hangar' || lootClaimed) return false;
+    energyCores += 3;
+    lootClaimed = true;
+    previewPartId = null;
+    refreshPlayerStats(0.32); // +32% HP repair!
+    audio.shieldUp();
+    addRing(player.x, player.y + 1.0, player.z, 0.5, 5.5, [2.5, 2.1, 0.5], 0.35);
+    notifyUI();
+    return true;
+  }
+
+  function getEvolveCost(slot) {
+    if (!player || !player.equipped[slot]) return 99;
+    const t = player.equipped[slot].tier;
+    return t === 0 ? 2 : t === 1 ? 4 : 99;
+  }
+
+  function evolveSlot(slot) {
+    if (mode !== 'hangar' || !player || !player.equipped[slot]) return false;
+    const entry = player.equipped[slot];
+    if (entry.tier >= 2) return false;
+    const cost = getEvolveCost(slot);
+    if (energyCores < cost) return false;
+    energyCores -= cost;
+    entry.tier++;
+    recordDiscoveredPart(meta, entry.id, entry.tier);
+    refreshPlayerStats(0.08);
+    audio.justGuard();
+    addRing(player.x, player.y + 1.0, player.z, 0.6, 8.5, [2.6, 2.2, 0.5], 0.45);
+    spawnSparks(player.x, player.y + 1.2, player.z, 26, [2.6, 2.2, 0.5], 22);
+    notifyUI();
+    return true;
+  }
+
+  function expandReactor() {
+    if (mode !== 'hangar' || energyCores < 2) return false;
+    energyCores -= 2;
+    reactorCap += 15;
+    refreshPlayerStats(0.12);
+    audio.newtypeEvade();
+    addRing(player.x, player.y + 1.0, player.z, 0.5, 7.2, [0.45, 2.4, 2.5], 0.40);
+    notifyUI();
+    return true;
+  }
+
+  function proceedFromHangar() {
+    if (mode !== 'hangar') return;
+    if (!lootClaimed) salvageAllLoot();
+    previewPartId = null;
+
+    if (stage === 6 && victoryAchieved) {
+      mode = 'victory';
+      notifyUI();
+      return;
+    }
+
+    stage++;
+    const choices = getSectorChoices(stage);
+    if (choices.length > 1) {
+      nextSectorChoices = choices;
+      mode = 'sector_select';
+      notifyUI();
+    } else {
+      deploySector(choices[0]);
+    }
+  }
+
+  function continueEndless() {
+    stage = 7;
+    nextSectorChoices = getSectorChoices(stage);
+    mode = 'sector_select';
+    notifyUI();
+  }
+
+  function selectSector(idx) {
+    if (mode !== 'sector_select' || !nextSectorChoices[idx]) return;
+    deploySector(nextSectorChoices[idx]);
+  }
+
+  function openCodex() {
+    if (mode === 'codex') return;
+    prevModeBeforeCodex = mode;
+    mode = 'codex';
+    previewPartId = null;
+    notifyUI();
+  }
+
+  function closeCodex() {
+    if (mode !== 'codex') return;
+    previewPartId = null;
+    mode = prevModeBeforeCodex;
+    notifyUI();
+  }
+
+  function setStarterBlueprint(partId) {
+    if (meta.runsCompleted <= 0) return;
+    meta.selectedStarterPart = meta.selectedStarterPart === partId ? null : partId;
+    saveMetaCodex(meta);
+    if (mode === 'title' || mode === 'codex') {
+      initPlayer(meta.selectedStarterPart);
+      player.x = 0; player.z = 0; player.y = 1.0;
+    }
+    notifyUI();
+  }
+
+  function setPreviewPart(partId) {
+    previewPartId = partId && PARTS_DB[partId] ? partId : null;
+  }
+
+  // ─── DEV BACKDOOR: Instant Ultimate OVERDRIVE Builds (` / F9) & All-Parts Sandbox (F8) ───
+  function devCycleUltimateBuild() {
+    devUnlocked = true;
+    devPresetIdx = (devPresetIdx + 1) % ULTIMATE_BUILDS.length;
+    const preset = ULTIMATE_BUILDS[devPresetIdx];
+    reactorCap = Math.max(reactorCap, 200);
+    energyCores = Math.max(energyCores, 99);
+    if (!player) initPlayer();
+    player.equipped = {
+      head: { ...preset.equipped.head },
+      arms: { ...preset.equipped.arms },
+      legs: { ...preset.equipped.legs },
+      backpack: { ...preset.equipped.backpack },
+      weapon: { ...preset.equipped.weapon },
+    };
+    previewPartId = null;
+    for (const id of Object.keys(PARTS_DB)) recordDiscoveredPart(meta, id, 2);
+    refreshPlayerStats(1.0);
+    player.hp = player.maxHp;
+    player.boost = player.maxBoost;
+    player.ammo = player.maxAmmo;
+    player.spa = 100;
+    audio.spaBurst();
+    screenFlash = Math.max(screenFlash, 0.35);
+    chroma = Math.max(chroma, 0.65);
+    addRing(player.x, player.y + 1.0, player.z, 0.8, 12.0, [2.6, 2.2, 0.5], 0.48);
+    spawnSparks(player.x, player.y + 1.2, player.z, 32, [2.6, 2.1, 0.5], 24);
+    addPopup(player.x, player.y + 2.4, player.z, preset.name, '#ffe45e', true);
+    notifyUI();
+    return preset.name;
+  }
+
+  function devUnlockAllAndOpenArchive() {
+    devUnlocked = true;
+    reactorCap = Math.max(reactorCap, 200);
+    energyCores = Math.max(energyCores, 99);
+    for (const id of Object.keys(PARTS_DB)) recordDiscoveredPart(meta, id, 2);
+    if (meta.runsCompleted < 1) { meta.runsCompleted = 1; saveMetaCodex(meta); }
+    refreshPlayerStats(1.0);
+    audio.newtypeEvade();
+    if (mode !== 'codex') openCodex();
+    else notifyUI();
+  }
+
+  function devEquipPart(partId, tier = 2) {
+    const p = PARTS_DB[partId];
+    if (!p || !player) return;
+    devUnlocked = true;
+    reactorCap = Math.max(reactorCap, 200);
+    player.equipped[p.slot] = { id: p.id, tier };
+    previewPartId = null;
+    refreshPlayerStats(1.0);
+    player.hp = player.maxHp;
+    player.boost = player.maxBoost;
+    player.ammo = player.maxAmmo;
+    audio.funnelDeploy();
+    addRing(player.x, player.y + 1.0, player.z, 0.5, 7.5, [0.45, 2.3, 2.6], 0.38);
+    spawnSparks(player.x, player.y + 1.2, player.z, 18, [2.5, 2.1, 0.5], 18);
+    notifyUI();
+  }
+
+  // Initialize title screen showcase mech!
+  initPlayer(meta.runsCompleted > 0 ? meta.selectedStarterPart : null);
+  player.x = 0; player.z = 0; player.y = 1.0;
+
+  // ─── COMBAT HELPERS ────────────────────────────────────────────────────────
   function addShake(mag, dx = 0, dz = 0) {
     cam.shakeMag = Math.min(2.6, Math.max(cam.shakeMag, mag));
     if (dx || dz) {
@@ -287,12 +739,16 @@ export function createGame3D(engine, audio) {
       y: y + 2.4,
       z: z + (Math.random() - 0.5) * 1.4,
       vy: big ? 4.8 : 3.2,
-      text,
-      color,
-      big,
+      text, color, big,
       life: big ? 0.95 : 0.65,
       maxLife: big ? 0.95 : 0.65,
     });
+  }
+
+  function showLockHint(msg) {
+    if (hintCooldown > 0) return;
+    hintCooldown = 1.1;
+    addPopup(player.x, player.y + 1.8, player.z, msg, '#ffaa58', false);
   }
 
   function addRing(x, y, z, r0, r1, col, dur = 0.32) {
@@ -309,13 +765,9 @@ export function createGame3D(engine, audio) {
         vx: vx * 0.22 + (Math.random() - 0.5) * 3.5,
         vy: 0.8 + Math.random() * 1.6,
         vz: vz * 0.22 + (Math.random() - 0.5) * 3.5,
-        r: warm ? 0.62 : 0.38,
-        g: warm ? 0.48 : 0.42,
-        b: warm ? 0.34 : 0.48,
-        size: 1.0 + Math.random() * 1.1,
-        grow: 3.4,
-        life: 0.55 + Math.random() * 0.45,
-        maxLife: 1.0,
+        r: warm ? 0.62 : 0.38, g: warm ? 0.48 : 0.42, b: warm ? 0.34 : 0.48,
+        size: 1.0 + Math.random() * 1.1, grow: 3.4,
+        life: 0.55 + Math.random() * 0.45, maxLife: 1.0,
       });
     }
   }
@@ -327,16 +779,10 @@ export function createGame3D(engine, audio) {
       particles.push({
         kind: 'spark',
         x, y, z,
-        vx: Math.cos(a) * sp,
-        vy: 4 + Math.random() * 12,
-        vz: Math.sin(a) * sp,
-        r: col[0] * 2.2,
-        g: col[1] * 2.2,
-        b: col[2] * 2.2,
-        size: 0.35 + Math.random() * 0.35,
-        grow: -0.4,
-        life: 0.22 + Math.random() * 0.28,
-        maxLife: 0.5,
+        vx: Math.cos(a) * sp, vy: 4 + Math.random() * 12, vz: Math.sin(a) * sp,
+        r: col[0] * 2.2, g: col[1] * 2.2, b: col[2] * 2.2,
+        size: 0.35 + Math.random() * 0.35, grow: -0.4,
+        life: 0.22 + Math.random() * 0.28, maxLife: 0.5,
       });
     }
   }
@@ -350,8 +796,6 @@ export function createGame3D(engine, audio) {
       chroma = Math.max(chroma, 0.75);
     }
     addRing(x, Math.max(0.3, y), z, 0.5, big ? 11.5 : 5.2, [2.2, 1.05, 0.32], big ? 0.42 : 0.28);
-
-    // Volumetric fire core puffs
     const puffs = big ? 14 : 7;
     for (let i = 0; i < puffs; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -361,12 +805,8 @@ export function createGame3D(engine, audio) {
         x: x + Math.cos(a) * dist,
         y: Math.max(0.5, y + Math.random() * (big ? 2.2 : 0.9)),
         z: z + Math.sin(a) * dist,
-        vx: Math.cos(a) * (big ? 8 : 4),
-        vy: 2.5 + Math.random() * 4.5,
-        vz: Math.sin(a) * (big ? 8 : 4),
-        r: 2.4,
-        g: 1.05,
-        b: 0.24,
+        vx: Math.cos(a) * (big ? 8 : 4), vy: 2.5 + Math.random() * 4.5, vz: Math.sin(a) * (big ? 8 : 4),
+        r: 2.4, g: 1.05, b: 0.24,
         size: (big ? 2.2 : 1.2) + Math.random() * (big ? 1.6 : 0.9),
         grow: big ? 4.8 : 2.6,
         life: (big ? 0.45 : 0.28) + Math.random() * 0.22,
@@ -378,11 +818,9 @@ export function createGame3D(engine, audio) {
   }
 
   function resolveRockCollisions(m) {
-    for (const c of assets.rocks.colliders) {
-      // TRUE 3D VERTICALITY: If hovering above rock peak (`Space`), SOAR RIGHT OVER IT!!
+    for (const c of activeRocks().colliders) {
       if (m.y > c.h + 0.15) continue;
-      const dx = m.x - c.x;
-      const dz = m.z - c.z;
+      const dx = m.x - c.x, dz = m.z - c.z;
       const minD = c.r + m.radius;
       const d = Math.hypot(dx, dz);
       if (d < minD && d > 0.001) {
@@ -390,37 +828,18 @@ export function createGame3D(engine, audio) {
         const nx = dx / d, nz = dz / d;
         m.x += nx * push;
         m.z += nz * push;
-        // Slide smoothly along rock cliff face instead of getting stuck
         const vn = m.vx * nx + m.vz * nz;
-        if (vn < 0) {
-          m.vx -= nx * vn;
-          m.vz -= nz * vn;
-        }
+        if (vn < 0) { m.vx -= nx * vn; m.vz -= nz * vn; }
       }
     }
   }
 
   function hitsRock(x, y, z) {
-    for (const c of assets.rocks.colliders) {
+    for (const c of activeRocks().colliders) {
       if (y > c.h) continue;
       if (Math.hypot(x - c.x, z - c.z) < c.r * 0.92) return true;
     }
     return false;
-  }
-
-  function getLockedEnemy() {
-    if (!lockOnEnabled) return null;
-    let e = enemies.find((m) => m.alive && m.id === lockedId);
-    if (!e) {
-      e = findNearestEnemy(player.x, player.z);
-      if (e) {
-        lockedId = e.id;
-        lockSnapT = 0.25;
-      } else {
-        lockedId = -1;
-      }
-    }
-    return e || null;
   }
 
   function findNearestEnemy(x, z) {
@@ -433,7 +852,17 @@ export function createGame3D(engine, audio) {
     return best;
   }
 
-  // Switch lock-on target clockwise / by distance around player (O or Tab)!
+  function getLockedEnemy() {
+    if (!lockOnEnabled) return null;
+    let e = enemies.find((m) => m.alive && m.id === lockedId);
+    if (!e) {
+      e = findNearestEnemy(player.x, player.z);
+      if (e) { lockedId = e.id; lockSnapT = 0.25; }
+      else lockedId = -1;
+    }
+    return e || null;
+  }
+
   function cycleTarget() {
     const alive = enemies.filter((e) => e.alive);
     if (!alive.length) return;
@@ -445,11 +874,9 @@ export function createGame3D(engine, audio) {
       audio.lockBeep();
       return;
     }
-    // Sort alive enemies by angle around player so cycling feels visually predictable!
     alive.sort((a, b) => Math.atan2(a.x - player.x, a.z - player.z) - Math.atan2(b.x - player.x, b.z - player.z));
     const idx = alive.findIndex((e) => e.id === lockedId);
-    const next = alive[(idx + 1) % alive.length];
-    lockedId = next.id;
+    lockedId = alive[(idx + 1) % alive.length].id;
     lockSnapT = 0.30;
     audio.lockBeep();
   }
@@ -465,126 +892,306 @@ export function createGame3D(engine, audio) {
     return lockOnEnabled;
   }
 
+  // Targeted Part-Break Slot Switching (`V` or `1`-`5`)!
+  function setBreakTargetSlot(slot) {
+    if (!SLOTS.includes(slot)) return;
+    breakTargetSlot = slot;
+    audio.lockBeep();
+    const locked = getLockedEnemy();
+    if (locked && locked.kind !== 'ma_boss' && locked.kind !== 'ma_pod') {
+      addPopup(locked.x, locked.y + 1.8, locked.z, `拆件目标: ${SLOT_META[slot].cn}`, '#ffe04d', false);
+    }
+  }
+
+  function cycleBreakTargetSlot() {
+    const idx = SLOTS.indexOf(breakTargetSlot);
+    const locked = getLockedEnemy();
+    for (let step = 1; step <= SLOTS.length; step++) {
+      const candidate = SLOTS[(idx + step) % SLOTS.length];
+      if (!locked || !locked.brokenParts || !locked.brokenParts[candidate]) {
+        setBreakTargetSlot(candidate);
+        return;
+      }
+    }
+    setBreakTargetSlot(SLOTS[(idx + 1) % SLOTS.length]);
+  }
+
   function spawnGhost(m, col = [0.22, 0.92, 1.0]) {
     ghosts.push({
       kind: m.kind,
+      equipped: m.equipped ? { ...m.equipped } : null,
+      brokenParts: m.brokenParts ? { ...m.brokenParts } : null,
       x: m.x, y: m.y, z: m.z,
-      moveYaw: m.moveYaw,
-      aimYaw: m.aimYaw,
-      bank: m.bank,
-      pitch: m.pitch,
-      wingOpen: m.wingOpen,
-      legSweep: m.legSweep,
-      scale: m.scale,
-      col,
-      life: 0.24,
-      maxLife: 0.24,
+      moveYaw: m.moveYaw, aimYaw: m.aimYaw,
+      bank: m.bank, pitch: m.pitch,
+      wingOpen: m.wingOpen, legSweep: m.legSweep,
+      scale: m.scale, col,
+      life: 0.24, maxLife: 0.24,
     });
   }
 
-  function damageMech(target, dmg, attacker, opts = {}) {
-    if (!target.alive) return;
-    if (target.iframeT > 0) return;
+  // Centralized Guard & JUST GUARD (Parry) Resolver
+  function tryGuardHit(target, attacker, dmg, hitX, hitY, hitZ, opts = {}) {
+    if (target !== player || !target.alive || !target.guarding || target.guardBreakT > 0) return 'none';
+    const src = attacker && attacker.alive ? attacker : findNearestEnemy(target.x, target.z);
 
-    const { kx = 0, kz = 0, launchY = 0, staggerDmg = 0, isMelee = false, isCrit = false } = opts;
+    if (target.justGuardT > 0) {
+      parries++;
+      combo++;
+      comboT = 3.0;
+      target.boost = Math.min(target.maxBoost, target.boost + 35);
+      target.spa = Math.min(100, target.spa + 22);
+      target.iframeT = Math.max(target.iframeT, opts.iframeDur ?? 0.38);
+      target.guardCd = 0;
+      target.justGuardT = Math.max(target.justGuardT, 0.14);
+
+      hitstop = Math.max(hitstop, 0.075);
+      slowMo = Math.max(slowMo, 0.34);
+      chroma = Math.max(chroma, 0.72);
+      screenFlash = Math.max(screenFlash, 0.24);
+      addShake(1.1);
+      audio.justGuard();
+      addRing(target.x, target.y + 1.2, target.z, 0.8, 12.0, [2.6, 2.2, 0.65], 0.38);
+      spawnSparks(hitX, hitY, hitZ, 26, [2.4, 2.1, 0.6], 30);
+      addPopup(target.x, target.y + 2.2, target.z, 'JUST GUARD!!', '#ffe658', true);
+
+      if (src && src.alive) {
+        const retYaw = Math.atan2(src.x - target.x, src.z - target.z);
+        target.aimYaw = retYaw;
+        const cMult = playerStats.counterMult || 1.5;
+        if (opts.isBeamSweep || opts.isMegaBeam || playerStats.forceCounterMega) {
+          fireMegaBeam(target, retYaw, {
+            dmg: Math.round((130 + dmg * 0.55) * cMult),
+            stagger: 42,
+            width: 1.35,
+            col: [2.6, 2.15, 0.45],
+            dur: 0.30,
+            partBreakBonus: 1.55,
+          });
+        } else {
+          const speed = 96;
+          projectiles.push({
+            team: 'player', owner: target,
+            x: hitX, y: target.y + 1.15, z: hitZ,
+            vx: Math.sin(retYaw) * speed, vy: 0, vz: Math.cos(retYaw) * speed,
+            len: 6.2, width: 0.52,
+            dmg: Math.round((75 + dmg * 1.8) * cMult),
+            stagger: 34,
+            partBreakBonus: 1.55,
+            col: [2.6, 2.2, 0.5],
+            life: 1.1,
+          });
+        }
+      }
+      return 'parry';
+    }
+
+    const boostCost = Math.min(28, 7 + dmg * 0.14);
+    target.boost = Math.max(0, target.boost - boostCost);
+    const chipDmg = Math.max(2, Math.round(dmg * 0.20));
+    target.hp = Math.max(1, target.hp - chipDmg);
+    target.flashT = 0.06;
+    audio.shieldBlock();
+    addShake(0.45);
+    addRing(hitX, hitY, hitZ, 0.4, 3.6, [0.45, 2.1, 2.5], 0.20);
+    spawnSparks(hitX, hitY, hitZ, 10, [0.45, 2.1, 2.5], 18);
+
+    if (target.boost <= 0) {
+      target.guardBreakT = 0.95;
+      target.guarding = false;
+      target.stunT = 0.45;
+      audio.hitImpact(true);
+      addShake(1.3);
+      addPopup(target.x, target.y + 2.0, target.z, 'GUARD BREAK!', '#ff5e4d', true);
+    } else {
+      addPopup(target.x, target.y + 1.5, target.z, `GUARD -${chipDmg}`, '#7ef4ff', false);
+    }
+    return 'guard';
+  }
+
+  function damageMech(target, dmg, attacker, opts = {}) {
+    if (!target.alive || target.iframeT > 0) return;
+
+    const { kx = 0, kz = 0, launchY = 0, staggerDmg = 0, isMelee = false, isCrit = false, partBreakBonus = 1.0 } = opts;
+    const isMA = target.kind === 'ma_boss';
+    const isPod = target.kind === 'ma_pod';
+    const aerialWeakpoint = isMA && attacker === player && player.y > 3.2;
     const brokenMult = target.brokenT > 0 ? 1.7 : 1.0;
-    const finalDmg = Math.round(dmg * brokenMult);
+    const aerialMult = aerialWeakpoint ? 1.25 : 1.0;
+    const headCritMult = (attacker === player && (isCrit || target.brokenT > 0 || aerialWeakpoint)) ? playerStats.critMult : 1.0;
+    const finalDmg = Math.round(dmg * brokenMult * aerialMult * headCritMult);
 
     target.hp -= finalDmg;
     target.flashT = 0.12;
-    target.vx += kx;
-    target.vz += kz;
-    if (launchY > 0) {
-      target.vy = Math.max(target.vy, launchY);
-      target.stunT = Math.max(target.stunT, 0.35);
+    if (!isMA && !isPod) {
+      target.vx += kx;
+      target.vz += kz;
+      if (launchY > 0) {
+        target.vy = Math.max(target.vy, launchY);
+        target.stunT = Math.max(target.stunT, 0.35);
+      }
+    } else if (isMA) {
+      target.vx += kx * 0.12;
+      target.vz += kz * 0.12;
     }
 
-    if (attacker && attacker.team === 'player') {
-      if (attacker === player) {
-        combo++;
-        comboT = 2.8;
-        player.spa = Math.min(100, player.spa + (isMelee ? 7.5 : 3.2));
+    if (attacker === player) {
+      combo++;
+      comboT = 2.8;
+      if (playerStats.canSpa) {
+        player.spa = Math.min(100, player.spa + (isMelee ? 7.5 : 3.4));
       }
-      const crit = isCrit || target.brokenT > 0;
+      const crit = isCrit || target.brokenT > 0 || aerialWeakpoint;
       addPopup(
-        target.x, target.y, target.z,
-        crit ? `${finalDmg}!` : `${finalDmg}`,
-        crit ? '#ffd84d' : '#eef6ff',
+        target.x, target.y + (isMA ? 1.8 : 0), target.z,
+        aerialWeakpoint ? `${finalDmg} AIR!` : crit ? `${finalDmg}!` : `${finalDmg}`,
+        aerialWeakpoint ? '#6ef7ff' : crit ? '#ffd84d' : '#eef6ff',
         crit || isMelee
       );
+
+      // ─── TARGETED PART-BREAK ACCUMULATION ON LOCKED NORMAL MS! ───
+      if (!isMA && !isPod && target.id === lockedId && !target.brokenParts[breakTargetSlot]) {
+        const breakMult = playerStats.breakMult * (isMelee ? 1.45 : 1.0) * partBreakBonus;
+        target.partBreakProg += finalDmg * breakMult;
+        if (target.partBreakProg >= target.partBreakMax) {
+          target.brokenParts[breakTargetSlot] = true;
+          target.partBreakProg = 0;
+          partBreaksRun++;
+          meta.totalPartBreaks++;
+          const tbl = ENEMY_PART_TABLES[target.kind] || ENEMY_PART_TABLES.zaku;
+          const droppedPartId = tbl[breakTargetSlot];
+          if (droppedPartId && PARTS_DB[droppedPartId]) {
+            sectorBrokenDrops.push({
+              partId: droppedPartId,
+              reason: `定向拆件 · ${SLOT_META[breakTargetSlot].cn}`,
+            });
+          }
+          // Dramatic visual part blast-off!
+          hitstop = Math.max(hitstop, 0.08);
+          chroma = Math.max(chroma, 0.65);
+          audio.staggerBreak();
+          addShake(1.3);
+          addRing(target.x, target.y + 1.2, target.z, 0.5, 7.5, [2.6, 2.0, 0.45], 0.38);
+          spawnSparks(target.x, target.y + 1.3, target.z, 26, [2.6, 1.8, 0.35], 26);
+          addPopup(target.x, target.y + 2.4, target.z, `PART BREAK!! [${SLOT_META[breakTargetSlot].cn}]`, '#ffe04d', true);
+          target.stunT = Math.max(target.stunT, 0.55);
+          if (target.maxStagger > 0 && target.brokenT <= 0) target.stagger += 35;
+          // Auto-shift target mark to next unbroken slot!
+          const nextSlot = SLOTS.find((s) => !target.brokenParts[s]);
+          if (nextSlot) breakTargetSlot = nextSlot;
+        }
+      }
     } else if (target === player) {
       addShake(1.2, kx, kz);
       chroma = Math.max(chroma, 0.45);
       audio.hitImpact(true);
     }
 
-    // Stagger / BREAK gauge!
+    // MA Boss Phase 2 Overdrive at 55% HP
+    if (isMA && target.phase === 1 && target.hp > 0 && target.hp <= target.maxHp * 0.55) {
+      target.phase = 2;
+      target.sweepTelegraphT = 0;
+      target.sweepActiveT = 0;
+      hitstop = Math.max(hitstop, 0.08);
+      chroma = Math.max(chroma, 0.85);
+      screenFlash = Math.max(screenFlash, 0.38);
+      addShake(2.1);
+      audio.spaBurst();
+      addRing(target.x, target.y + 0.5, target.z, 2.0, 22, [2.6, 0.55, 0.2], 0.55);
+      addPopup(target.x, target.y + 3.2, target.z, 'PHASE 2 · ECLIPSE OVERDRIVE!!', '#ff6438', true);
+    }
+
+    // Stagger / BREAK gauge
     if (target.maxStagger > 0 && target.brokenT <= 0 && staggerDmg > 0) {
       target.stagger += staggerDmg;
       if (target.stagger >= target.maxStagger) {
         target.stagger = target.maxStagger;
-        target.brokenT = 5.0;
-        target.stunT = 1.4;
+        target.brokenT = isMA ? 6.0 : 5.0;
+        target.stunT = 1.6;
         target.telegraphT = 0;
+        target.sweepTelegraphT = 0;
+        target.sweepActiveT = 0;
+        target.repulsorT = 0;
         hitstop = Math.max(hitstop, 0.09);
         slowMo = Math.max(slowMo, 0.45);
         chroma = Math.max(chroma, 0.85);
         screenFlash = Math.max(screenFlash, 0.35);
         addShake(1.9);
         audio.staggerBreak();
-        addRing(target.x, target.y + 1.0, target.z, 0.8, 12, [2.5, 2.0, 0.4], 0.45);
+        addRing(target.x, target.y + 1.0, target.z, 0.8, isMA ? 18 : 12, [2.5, 2.0, 0.4], 0.45);
         spawnSparks(target.x, target.y + 1.2, target.z, 32, [1.4, 1.15, 0.3], 28);
-        addPopup(target.x, target.y + 1.5, target.z, 'STAGGER BREAK!!', '#ffe04a', true);
+        addPopup(target.x, target.y + (isMA ? 2.8 : 1.5), target.z, 'STAGGER BREAK!!', '#ffe04a', true);
       }
     }
 
     if (target.hp <= 0) {
       target.hp = 0;
       target.alive = false;
-      spawnExplosion(target.x, target.y + 0.8, target.z, target.kind === 'boss' || target === player);
+      spawnExplosion(target.x, target.y + 0.8, target.z, isMA || isPod || target.kind === 'boss' || target === player);
+      if (isPod && target.parentBoss && target.parentBoss.alive) {
+        const ma = target.parentBoss;
+        partBreaksRun++;
+        meta.totalPartBreaks++;
+        // Guarantee legendary MA Wing Pod / MA Cannon drop!
+        const dropId = target.podSide > 0 ? 'bp_ma' : 'wpn_ma';
+        sectorBrokenDrops.push({ partId: dropId, reason: target.podSide > 0 ? '破坏 MA 左翼舱' : '破坏 MA 右翼舱' });
+        hitstop = Math.max(hitstop, 0.10);
+        audio.staggerBreak();
+        addPopup(target.x, target.y + 2.0, target.z, 'MA PART BREAK!!', '#ffe04a', true);
+        damageMech(ma, 320, attacker, { staggerDmg: 60, isCrit: true });
+      }
+      if (isMA) {
+        for (const p of [target.podL, target.podR]) {
+          if (p && p.alive) { p.alive = false; p.hp = 0; spawnExplosion(p.x, p.y, p.z, true); }
+        }
+        addRing(target.x, target.y + 1.0, target.z, 2.0, 26, [2.6, 1.35, 0.35], 0.65);
+        addPopup(target.x, target.y + 3.4, target.z, 'MA-09 ECLIPSE DESTROYED!!', '#6ef7ff', true);
+      }
       if (target.team === 'enemy') {
         kills++;
-        hitstop = Math.max(hitstop, target.kind === 'boss' ? 0.11 : 0.055);
+        if (target.kind !== 'ma_pod') sectorDefeatedKinds.push(target.kind);
+        hitstop = Math.max(hitstop, isMA ? 0.15 : target.kind === 'boss' ? 0.11 : 0.055);
         if (target.id === lockedId) {
           const next = findNearestEnemy(player.x, player.z);
           lockedId = next ? next.id : -1;
         }
       } else if (target === player) {
-        gameOver = true;
+        mode = 'gameover';
+        meta.bestStage = Math.max(meta.bestStage, stage);
+        saveMetaCodex(meta);
+        notifyUI();
       }
     }
   }
 
-  // Yaw convention: yaw = atan2(dx, dz) so forward = (sin(yaw), 0, cos(yaw))!
   function fireBeam(shooter, yaw, opts = {}) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const speed = opts.speed ?? 78;
     const isP = shooter.team === 'player';
-    const mx = shooter.x + fx * 1.9;
-    const my = shooter.y + 1.15;
-    const mz = shooter.z + fz * 1.9;
+    const mx = opts.mx ?? (shooter.x + fx * 1.9);
+    const my = opts.my ?? (shooter.y + 1.15);
+    const mz = opts.mz ?? (shooter.z + fz * 1.9);
+    shooter.muzzleT = 0.085;
+    shooter.recoilT = 0.13;
     projectiles.push({
-      team: shooter.team,
-      owner: shooter,
+      team: shooter.team, owner: shooter,
       x: mx, y: my, z: mz,
-      vx: fx * speed,
-      vy: 0,
-      vz: fz * speed,
+      vx: fx * speed, vy: 0, vz: fz * speed,
       len: opts.len ?? 4.2,
       width: opts.width ?? 0.32,
       dmg: opts.dmg ?? 62,
       stagger: opts.stagger ?? 8,
+      partBreakBonus: opts.partBreakBonus ?? 1.0,
       col: opts.col ?? (isP ? [2.2, 0.35, 1.75] : [2.3, 0.95, 0.22]),
-      life: 1.0,
+      life: 1.05,
     });
-    spawnSparks(mx, my, mz, 4, opts.col ?? [1.5, 0.4, 1.2], 12);
-    if (shooter === player) {
-      audio.beam(opts.pitch ?? 1.0, opts.vol ?? 0.12);
-      addShake(opts.shake ?? 0.26, -fx, -fz);
+    spawnSparks(mx, my, mz, 3, opts.col ?? [1.5, 0.4, 1.2], 12);
+    if (shooter === player && !opts.silent) {
+      audio.beam(opts.pitch ?? 1.0, opts.vol ?? 0.11);
+      addShake(opts.shake ?? 0.22, -fx, -fz);
     }
   }
 
-  // Piercing Charged Mega Beam Cannon (or Sniper/Boss heavy beam!)
   function fireMegaBeam(shooter, yaw, opts = {}) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const range = opts.range ?? 62;
@@ -594,7 +1201,6 @@ export function createGame3D(engine, audio) {
     const z0 = shooter.z + fz * 2.0;
     let endDist = range;
 
-    // Stop only at high rock peaks if shooting low
     for (let d = 2; d <= range; d += 1.5) {
       const px = x0 + fx * d, pz = z0 + fz * d;
       if (hitsRock(px, y0, pz)) {
@@ -603,10 +1209,7 @@ export function createGame3D(engine, audio) {
         break;
       }
     }
-    const x1 = x0 + fx * endDist;
-    const z1 = z0 + fz * endDist;
-
-    // Scorch a glowing hot ember line right across the wasteland dirt!
+    const x1 = x0 + fx * endDist, z1 = z0 + fz * endDist;
     engine.stampDriftLine(x0, z0, x1, z1, width * 5.2, 0.65, true);
 
     megaBeams.push({
@@ -617,32 +1220,32 @@ export function createGame3D(engine, audio) {
       maxLife: opts.dur ?? 0.34,
     });
 
-    // Hit all targets along the piercing beam line!
-    const targets = shooter.team === 'player' ? enemies : [player, ...allies];
+    const targets = shooter.team === 'player' ? enemies : [player];
     for (const t of targets) {
       if (!t || !t.alive) continue;
-      // Closest point on segment
       const wx = t.x - x0, wz = t.z - z0;
       const proj = clamp(wx * fx + wz * fz, 0, endDist);
       const cx = x0 + fx * proj, cz = z0 + fz * proj;
-      const perp = Math.hypot(t.x - cx, t.z - cz);
-      if (perp <= t.radius + width * 0.95) {
-        damageMech(t, opts.dmg ?? 240, shooter, {
-          kx: fx * 22,
-          kz: fz * 22,
-          staggerDmg: opts.stagger ?? 30,
-          isCrit: true,
-        });
-        spawnSparks(t.x, t.y + 1.2, t.z, 18, opts.col ?? [1.5, 0.4, 1.6], 24);
+      if (Math.hypot(t.x - cx, t.z - cz) <= t.radius + width * 0.95) {
+        const gRes = tryGuardHit(t, shooter, opts.dmg ?? 240, t.x, t.y + 1.2, t.z, { isMegaBeam: true, iframeDur: 0.45 });
+        if (gRes === 'none') {
+          damageMech(t, opts.dmg ?? 240, shooter, {
+            kx: fx * 22, kz: fz * 22,
+            staggerDmg: opts.stagger ?? 30,
+            isCrit: true,
+            partBreakBonus: opts.partBreakBonus ?? 1.2,
+          });
+          spawnSparks(t.x, t.y + 1.2, t.z, 18, opts.col ?? [1.5, 0.4, 1.6], 24);
+        }
       }
     }
 
-    if (shooter === player) {
+    if (shooter === player && !opts.silent) {
       audio.megaBeam();
-      addShake(1.15, -fx, -fz);
-      chroma = Math.max(chroma, 0.48);
-      hitstop = Math.max(hitstop, 0.04);
-    } else {
+      addShake(1.1, -fx, -fz);
+      chroma = Math.max(chroma, 0.45);
+      hitstop = Math.max(hitstop, 0.035);
+    } else if (shooter !== player) {
       audio.megaBeam();
       addShake(0.8);
     }
@@ -651,7 +1254,7 @@ export function createGame3D(engine, audio) {
   function launchMissiles(shooter, count = 6, isSpa = false) {
     const targets = shooter.team === 'player'
       ? enemies.filter((e) => e.alive)
-      : [player, ...allies].filter((m) => m && m.alive);
+      : [player].filter((m) => m && m.alive);
     if (!targets.length) return;
     audio.missileLaunch();
     for (let i = 0; i < count; i++) {
@@ -659,28 +1262,22 @@ export function createGame3D(engine, audio) {
       const ang = shooter.aimYaw + side * (1.1 + Math.floor(i / 2) * 0.25) + (Math.random() - 0.5) * 0.2;
       const spd = isSpa ? 28 : 22;
       missiles.push({
-        team: shooter.team,
-        owner: shooter,
+        team: shooter.team, owner: shooter,
         target: targets[i % targets.length],
         x: shooter.x + Math.sin(ang) * 1.2,
         y: shooter.y + 1.6,
         z: shooter.z + Math.cos(ang) * 1.2,
-        vx: Math.sin(ang) * spd,
-        vy: 5.5 + Math.random() * 5.0,
-        vz: Math.cos(ang) * spd,
+        vx: Math.sin(ang) * spd, vy: 5.5 + Math.random() * 5.0, vz: Math.cos(ang) * spd,
         maxSpd: isSpa ? 54 : 44,
         turnRate: isSpa ? 7.8 : 6.2,
-        dmg: isSpa ? 110 : 75,
+        dmg: isSpa ? 110 : 72,
         stagger: isSpa ? 13 : 9,
-        trail: [],
-        age: 0,
-        life: 2.4,
+        trail: [], age: 0, life: 2.4,
         cyan: isSpa && i % 2 === 0,
       });
     }
   }
 
-  // Deploy 6 Independent 3D Floating Funnels (Bit Staves!) that surround enemies & fire lasers!
   function deployFunnels(shooter, count = 6, isSpa = false) {
     const targets = enemies.filter((e) => e.alive);
     if (!targets.length) return;
@@ -690,8 +1287,7 @@ export function createGame3D(engine, audio) {
       const orbitAngle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
       const side = i % 2 === 0 ? -1 : 1;
       funnels.push({
-        owner: shooter,
-        target: tgt,
+        owner: shooter, target: tgt,
         x: shooter.x + Math.cos(shooter.aimYaw) * side * 1.5,
         y: shooter.y + 2.0,
         z: shooter.z - Math.sin(shooter.aimYaw) * side * 1.5,
@@ -703,15 +1299,44 @@ export function createGame3D(engine, audio) {
         orbitRad: 6.2 + (i % 2) * 1.8,
         orbitHeight: 3.2 + (i % 3) * 1.1,
         shotsLeft: isSpa ? 4 : 3,
-        fireT: 0.38 + i * 0.08,
-        trail: [],
-        life: 4.5,
+        fireT: 0.35 + i * 0.08,
+        trail: [], life: 4.5,
       });
     }
   }
 
-  // Magnetic High-Speed 3-Hit Beam Saber Rush Combo!
+  function triggerBackpackSkill(mech) {
+    const sk = playerStats.bpSkill;
+    if (sk === 'none') {
+      showLockHint('需拆装敌机背包解锁 [U] 武装!');
+      return;
+    }
+    if (mech.funnelCd > 0) return;
+    mech.funnelCd = mech.funnelMaxCd;
+    const cnt = playerStats.bpSkillCount || 4;
+    if (sk === 'missiles') {
+      launchMissiles(mech, cnt, false);
+    } else if (sk === 'funnels') {
+      deployFunnels(mech, cnt, false);
+    } else if (sk === 'hybrid') {
+      launchMissiles(mech, cnt + 2, false);
+      deployFunnels(mech, cnt, false);
+    } else if (sk === 'ma_barrage') {
+      deployFunnels(mech, cnt, true);
+      const tgt = getLockedEnemy();
+      const baseYaw = tgt ? Math.atan2(tgt.x - mech.x, tgt.z - mech.z) : mech.aimYaw;
+      const beams = cnt >= 8 ? [-2, -1, 0, 1, 2] : cnt >= 6 ? [-1, 0, 1] : [-0.6, 0.6];
+      beams.forEach((b, idx) => {
+        fireMegaBeam(mech, baseYaw + b * 0.14, {
+          dmg: 140, stagger: 20, width: 1.15, col: [2.6, 0.55, 0.18], dur: 0.34, silent: idx > 0,
+        });
+      });
+    }
+    addShake(0.45);
+  }
+
   function triggerMelee(mech) {
+    const maxSteps = playerStats.meleeSteps || 1;
     const tgt = getLockedEnemy();
     let aimYaw = mech.aimYaw;
     let dist = 999;
@@ -720,49 +1345,51 @@ export function createGame3D(engine, audio) {
       dist = Math.hypot(tgt.x - mech.x, tgt.z - mech.z);
     }
 
-    mech.meleeStep = mech.meleeWindowT > 0 ? (mech.meleeStep + 1) % 3 : 0;
+    mech.meleeStep = (mech.meleeWindowT > 0 && maxSteps > 1) ? (mech.meleeStep + 1) % maxSteps : 0;
     const step = mech.meleeStep;
+    const heavy = maxSteps >= 3 && step === maxSteps - 1;
+
     mech.aimYaw = aimYaw;
     mech.moveYaw = aimYaw;
-    mech.meleeDur = step === 2 ? 0.28 : 0.20;
+    mech.meleeDur = maxSteps === 1 ? 0.28 : (heavy ? 0.28 : 0.20);
     mech.meleeT = mech.meleeDur;
     mech.meleeWindowT = 0.68;
     mech.saberGlow = 1.0;
 
-    // Dramatic high-speed curved magnetic rush!
     const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
-    const rush = dist < 24 ? Math.min(66, 26 + dist * 2.2) : 36;
+    const rushScale = maxSteps === 1 ? 0.45 : 1.0;
+    const rush = (dist < 22 ? Math.min(62, 24 + dist * 2.1) : 34) * rushScale;
     mech.vx = fx * rush;
     mech.vz = fz * rush;
-    if (tgt && tgt.y > mech.y + 0.5) {
-      mech.vy = Math.min(18, (tgt.y - mech.y) * 5.5); // Aerial chase jump!
-    } else if (step === 2) {
+    if (tgt && tgt.y > mech.y + 0.5 && playerStats.canHover) {
+      mech.vy = Math.min(18, (tgt.y - mech.y) * 5.5);
+    } else if (heavy) {
       mech.vy = 9.0;
     }
 
-    spawnGhost(mech, [0.22, 0.92, 1.0]);
-    addRing(mech.x, mech.y + 0.5, mech.z, 0.6, 4.2, [0.4, 1.8, 2.2], 0.22);
+    if (maxSteps > 1) spawnGhost(mech, [0.22, 0.92, 1.0]);
+    addRing(mech.x, mech.y + 0.5, mech.z, 0.6, heavy ? 5.0 : 3.6, [0.4, 1.8, 2.2], 0.22);
 
-    // Spawn blazing 3D curved neon-pink Beam Saber crescent ribbon!
-    const heavy = step === 2;
+    const armsMeshId = PARTS_DB[mech.equipped.arms.id].meshId;
+    const isWarmBlade = armsMeshId === 'scrap' || armsMeshId === 'zaku' || armsMeshId === 'boss' || armsMeshId === 'ma';
     slashes.push({
       x: mech.x + fx * 1.6,
       y: mech.y + 1.2,
       z: mech.z + fz * 1.6,
       yaw: aimYaw,
       sweepDir: step === 1 ? -1 : 1,
-      radius: heavy ? 6.2 : 4.6,
-      span: heavy ? 4.8 : 2.6, // 3rd hit is nearly a full 360° spinning slash!
+      radius: (heavy ? 1.22 : 0.92) * (playerStats.meleeRange * 0.72),
+      span: heavy ? 4.8 : 2.5,
       life: heavy ? 0.26 : 0.18,
       maxLife: heavy ? 0.26 : 0.18,
       heavy,
+      warm: isWarmBlade,
     });
 
     audio.saberSlash(step);
     addShake(heavy ? 0.95 : 0.42, fx, fz);
 
-    // Hit detection in generous melee lunge envelope
-    const hitRange = heavy ? 8.8 : 7.0;
+    const hitRange = playerStats.meleeRange * (heavy ? 1.22 : 1.0);
     let hitAny = false;
     for (const e of enemies) {
       if (!e.alive) continue;
@@ -773,30 +1400,33 @@ export function createGame3D(engine, audio) {
       if (!heavy && angDiff > 1.35 && d > 2.8) continue;
 
       hitAny = true;
-      const dmg = heavy ? 245 : step === 1 ? 150 : 125;
-      const knock = heavy ? 32 : 11;
+      const dmg = Math.round(playerStats.meleeDmg * (heavy ? 1.55 : step === 1 ? 1.15 : 1.0));
+      const knock = heavy ? 30 : 10;
       damageMech(e, dmg, mech, {
-        kx: fx * knock,
-        kz: fz * knock,
-        launchY: heavy ? 14.5 : 4.5,
-        staggerDmg: heavy ? 34 : 16,
+        kx: fx * knock, kz: fz * knock,
+        launchY: heavy ? 14.0 : 4.2,
+        staggerDmg: Math.round((heavy ? 32 : 15) * playerStats.meleeStaggerMul),
         isMelee: true,
         isCrit: heavy,
       });
-      spawnSparks(e.x, e.y + 1.2, e.z, heavy ? 26 : 14, [1.8, 0.45, 1.6], heavy ? 28 : 18);
-      addRing(e.x, e.y + 1.1, e.z, 0.4, heavy ? 6.2 : 3.2, [2.4, 0.4, 1.8], 0.22);
-      engine.stampScorchBlast(e.x, e.z, heavy ? 2.6 : 1.3, 0.5);
+      spawnSparks(e.x, e.y + 1.2, e.z, heavy ? 24 : 12, isWarmBlade ? [2.2, 0.95, 0.28] : [1.8, 0.45, 1.6], heavy ? 28 : 18);
+      addRing(e.x, e.y + 1.1, e.z, 0.4, heavy ? 6.0 : 3.0, isWarmBlade ? [2.5, 0.9, 0.25] : [2.4, 0.4, 1.8], 0.22);
+      engine.stampScorchBlast(e.x, e.z, heavy ? 2.5 : 1.2, 0.5);
     }
 
     if (hitAny) {
       hitstop = Math.max(hitstop, heavy ? 0.08 : 0.038);
       if (heavy) chroma = Math.max(chroma, 0.65);
       audio.hitImpact(heavy);
-      addShake(heavy ? 1.55 : 0.72, fx, fz);
+      addShake(heavy ? 1.5 : 0.7, fx, fz);
     }
   }
 
   function triggerSpa(mech) {
+    if (!playerStats.canSpa) {
+      showLockHint('装上任意敌机部件后解锁 [I] SPA!');
+      return;
+    }
     if (mech.spa < 100) return;
     mech.spa = 0;
     mech.iframeT = 0.85;
@@ -810,42 +1440,43 @@ export function createGame3D(engine, audio) {
     addRing(mech.x, mech.y + 1.0, mech.z, 1.0, 18, [0.5, 2.2, 2.5], 0.48);
     addPopup(mech.x, mech.y + 2.2, mech.z, 'SPA · FULL BURST!!', '#6ef7ff', true);
 
-    launchMissiles(mech, 12, true);
+    launchMissiles(mech, 10, true);
     deployFunnels(mech, 6, true);
     const tgt = getLockedEnemy();
     const baseYaw = tgt ? Math.atan2(tgt.x - mech.x, tgt.z - mech.z) : mech.aimYaw;
     for (let i = -2; i <= 2; i++) {
       fireMegaBeam(mech, baseYaw + i * 0.14, {
-        dmg: 145,
-        stagger: 16,
-        width: 0.95,
+        dmg: 145, stagger: 16, width: 0.95,
         col: i % 2 === 0 ? [0.4, 2.3, 2.6] : [2.4, 0.35, 1.9],
-        dur: 0.38,
+        dur: 0.38, silent: i !== -2,
       });
     }
   }
 
-  // Check if dodging right next to an enemy projectile/missile/telegraph -> NEWTYPE JUST EVADE!
   function checkJustEvade(m) {
     let nearDanger = false;
+    const radBonus = playerStats.evadeBonus || 0;
     for (const p of projectiles) {
-      if (p.team === 'enemy' && Math.hypot(p.x - m.x, p.z - m.z) < 5.5) { nearDanger = true; break; }
+      if (p.team === 'enemy' && Math.hypot(p.x - m.x, p.z - m.z) < 5.5 + radBonus) { nearDanger = true; break; }
     }
     if (!nearDanger) {
       for (const ms of missiles) {
-        if (ms.team === 'enemy' && Math.hypot(ms.x - m.x, ms.z - m.z) < 6.5) { nearDanger = true; break; }
+        if (ms.team === 'enemy' && Math.hypot(ms.x - m.x, ms.z - m.z) < 6.5 + radBonus) { nearDanger = true; break; }
       }
     }
     if (!nearDanger) {
       for (const e of enemies) {
-        if (e.alive && e.telegraphT > 0 && e.telegraphT < 0.32) { nearDanger = true; break; }
+        if (!e.alive) continue;
+        if ((e.telegraphT > 0 && e.telegraphT < 0.34) || e.sweepActiveT > 0 || (e.repulsorT > 0 && e.repulsorT < 0.35)) {
+          nearDanger = true; break;
+        }
       }
     }
     if (nearDanger) {
       evades++;
       slowMo = Math.max(slowMo, 0.45);
       chroma = Math.max(chroma, 0.72);
-      m.boost = Math.min(m.maxBoost, m.boost + 45);
+      m.boost = Math.min(m.maxBoost, m.boost + 45 + radBonus * 10);
       m.spa = Math.min(100, m.spa + 18);
       audio.newtypeEvade();
       addRing(m.x, m.y + 1.0, m.z, 0.8, 10.5, [0.45, 2.4, 2.5], 0.38);
@@ -853,9 +1484,11 @@ export function createGame3D(engine, audio) {
     }
   }
 
+  // ─── COMBAT STEP FUNCTIONS ─────────────────────────────────────────────────
   function stepPlayer(dt) {
     if (!player.alive) return;
 
+    if (hintCooldown > 0) hintCooldown -= dt;
     if (player.fireCd > 0) player.fireCd -= dt;
     if (player.funnelCd > 0) player.funnelCd -= dt;
     if (player.dashT > 0) player.dashT -= dt;
@@ -864,6 +1497,12 @@ export function createGame3D(engine, audio) {
     if (player.meleeT > 0) player.meleeT -= dt;
     if (player.meleeWindowT > 0) player.meleeWindowT -= dt;
     if (player.flashT > 0) player.flashT -= dt;
+    if (player.stunT > 0) player.stunT -= dt;
+    if (player.muzzleT > 0) player.muzzleT = Math.max(0, player.muzzleT - dt);
+    if (player.recoilT > 0) player.recoilT = Math.max(0, player.recoilT - dt);
+    if (player.justGuardT > 0) player.justGuardT = Math.max(0, player.justGuardT - dt);
+    if (player.guardCd > 0) player.guardCd = Math.max(0, player.guardCd - dt);
+    if (player.guardBreakT > 0) player.guardBreakT = Math.max(0, player.guardBreakT - dt);
     if (player.saberGlow > 0 && player.meleeT <= 0) player.saberGlow = Math.max(0, player.saberGlow - dt * 4.5);
     if (player.reloadT > 0) {
       player.reloadT -= dt;
@@ -873,39 +1512,59 @@ export function createGame3D(engine, audio) {
 
     const locked = getLockedEnemy();
 
-    // Movement input on XZ ground plane (WASD / Arrow keys)
     let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     let iz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
     const iLen = Math.hypot(ix, iz);
     if (iLen > 0) { ix /= iLen; iz /= iLen; }
 
-    // Pure-keyboard aim direction:
-    // - When locked on: smooth lead-target tracking toward locked enemy (true Gundam hard lock-on!)
-    // - When unlocked / no enemy: aim cleanly along movement direction (or hold current facing)
     let targetAimYaw = player.aimYaw;
     if (locked) {
       const dist = Math.hypot(locked.x - player.x, locked.z - player.z);
       const leadT = Math.min(0.28, dist / 88);
-      const lx = locked.x + locked.vx * leadT;
-      const lz = locked.z + locked.vz * leadT;
-      targetAimYaw = Math.atan2(lx - player.x, lz - player.z);
+      targetAimYaw = Math.atan2(locked.x + locked.vx * leadT - player.x, locked.z + locked.vz * leadT - player.z);
     } else if (iLen > 0) {
       targetAimYaw = Math.atan2(ix, iz);
     }
 
-    // 1. QUICK STEP / BOOST DASH (Shift / L) — Instant razor-sharp directional burst + Boost Cancel + Just Evade!
+    // 0. GUARD & JUST GUARD (Unlocked via Arms!)
+    if (input.guardPressed) {
+      input.guardPressed = false;
+      if (!playerStats.canGuard) {
+        showLockHint('需拆装盾臂解锁 [H] 举盾弹反!');
+      } else if (player.guardBreakT <= 0 && player.guardCd <= 0 && player.boost >= 6) {
+        player.guarding = true;
+        player.justGuardT = playerStats.jgWindow;
+        player.meleeT = 0;
+        input.chargeT = 0;
+        audio.shieldUp();
+      }
+    }
+    if (playerStats.canGuard && input.guardHeld && player.guardBreakT <= 0 && player.boost > 2 && player.dashT <= 0 && player.meleeT <= 0) {
+      player.guarding = true;
+      player.boost = Math.max(0, player.boost - 9.5 * dt);
+      if (player.boost <= 2) { player.guarding = false; player.guardCd = 0.35; }
+    } else if (player.guarding) {
+      player.guarding = false;
+      if (player.guardCd <= 0) player.guardCd = 0.16;
+    }
+    player.guardPose += ((player.guarding ? 1 : 0) - player.guardPose) * Math.min(1, dt * 22);
+
+    // 1. QUICK STEP (Unlocked via Legs!)
     if (input.dashQueued) {
       input.dashQueued = false;
-      if (player.dashCd <= 0 && player.boost >= 18) {
+      if (!playerStats.canDash) {
+        showLockHint('需拆装推进腿部解锁 [Shift] 瞬步!');
+      } else if (player.dashCd <= 0 && player.boost >= 18) {
         player.boost -= 18;
         player.dashT = 0.22;
         player.dashCd = 0.24;
         player.iframeT = 0.28;
-        player.meleeT = 0; // Rainbow-Step Boost Cancel!
+        player.meleeT = 0;
+        player.guarding = false;
         const dashYaw = iLen > 0 ? Math.atan2(ix, iz) : player.aimYaw;
         player.moveYaw = dashYaw;
-        player.vx = Math.sin(dashYaw) * 58;
-        player.vz = Math.cos(dashYaw) * 58;
+        player.vx = Math.sin(dashYaw) * playerStats.dashSpd;
+        player.vz = Math.cos(dashYaw) * playerStats.dashSpd;
         audio.boostDash();
         addShake(0.45, -Math.sin(dashYaw), -Math.cos(dashYaw));
         addRing(player.x, player.y + 0.4, player.z, 0.5, 4.8, [0.35, 2.0, 2.5], 0.25);
@@ -915,20 +1574,16 @@ export function createGame3D(engine, audio) {
       }
     }
 
-    // 2. MAGNETIC 3-HIT BEAM SABER LUNGE COMBO (K)
+    // 2. MELEE (K)
     if (input.meleeQueued) {
       input.meleeQueued = false;
-      if (player.meleeT <= 0.05) triggerMelee(player);
+      if (player.meleeT <= 0.05 && !player.guarding) triggerMelee(player);
     }
 
-    // 3. 6 FLOATING 3D FUNNELS (U)
+    // 3. BACKPACK TACTICAL SKILL (U)
     if (input.funnelQueued) {
       input.funnelQueued = false;
-      if (player.funnelCd <= 0) {
-        player.funnelCd = player.funnelMaxCd;
-        deployFunnels(player, 6, false);
-        addShake(0.32);
-      }
+      triggerBackpackSkill(player);
     }
 
     // 4. SPA FULL BURST (I)
@@ -937,178 +1592,136 @@ export function createGame3D(engine, audio) {
       triggerSpa(player);
     }
 
-    // 5. BEAM RIFLE (Tap J) / CHARGED PIERCING MEGA BEAM CANNON (Hold J > 0.42s!)
-    if (input.fireHeld && player.meleeT <= 0) {
-      if (input.chargeT === 0 && player.fireCd <= 0 && player.reloadT <= 0) {
+    // 5. PRIMARY WEAPON (J) & CHARGED ATTACK (Hold J)
+    const canCharge = playerStats.chargeMode !== 'none';
+    if (input.fireHeld && player.meleeT <= 0 && !player.guarding) {
+      const wantShot = (input.chargeT === 0 || !canCharge || input.chargeT < 0.34);
+      if (wantShot && player.fireCd <= 0 && player.reloadT <= 0) {
         player.aimYaw = targetAimYaw;
-        fireBeam(player, targetAimYaw + (Math.random() - 0.5) * 0.02, { dmg: 68, stagger: 9 });
-        player.fireCd = 0.16;
+        const burst = playerStats.wpnBurst || 1;
+        for (let b = 0; b < burst; b++) {
+          const offset = burst === 1 ? (Math.random() - 0.5) * 0.025 : (b - (burst - 1) * 0.5) * 0.11;
+          fireBeam(player, targetAimYaw + offset, {
+            dmg: playerStats.wpnDmg,
+            speed: playerStats.wpnSpeed,
+            stagger: playerStats.wpnStagger,
+            col: playerStats.wpnCol,
+            silent: b > 0,
+          });
+        }
+        player.fireCd = playerStats.wpnFireCd;
         player.ammo--;
-        if (player.ammo <= 0) player.reloadT = 1.1;
+        if (player.ammo <= 0) player.reloadT = 1.05;
       }
-      input.chargeT += dt;
-      if (input.chargeT > 0.17 && input.chargeT < 0.36 && player.fireCd <= 0 && player.reloadT <= 0) {
-        player.aimYaw = targetAimYaw;
-        fireBeam(player, targetAimYaw + (Math.random() - 0.5) * 0.025, { dmg: 68, stagger: 9 });
-        player.fireCd = 0.17;
-        player.ammo--;
-        if (player.ammo <= 0) player.reloadT = 1.1;
-      }
+      if (canCharge) input.chargeT += dt;
     } else {
-      if (input.chargeT >= 0.45) {
+      if (canCharge && input.chargeT >= 0.45 && !player.guarding) {
         player.aimYaw = targetAimYaw;
-        fireMegaBeam(player, targetAimYaw, { dmg: 265, stagger: 34, width: 1.55 });
+        const cm = playerStats.chargeMode;
+        if (cm === 'fan') {
+          for (let i = -2; i <= 2; i++) {
+            fireBeam(player, targetAimYaw + i * 0.12, {
+              dmg: Math.round(playerStats.chargeDmg * 0.45),
+              speed: 86, width: 0.52, stagger: 14, col: playerStats.wpnCol, silent: i !== -2,
+            });
+          }
+          audio.megaBeam();
+        } else if (cm === 'mega') {
+          fireMegaBeam(player, targetAimYaw, {
+            dmg: playerStats.chargeDmg, stagger: 36, width: playerStats.chargeWidth, col: playerStats.wpnCol,
+          });
+        } else if (cm === 'tri_mega') {
+          for (let i = -1; i <= 1; i++) {
+            fireMegaBeam(player, targetAimYaw + i * 0.14, {
+              dmg: playerStats.chargeDmg, stagger: 26, width: playerStats.chargeWidth * 0.9, col: playerStats.wpnCol, silent: i !== -1,
+            });
+          }
+        } else if (cm === 'penta_mega') {
+          for (let i = -2; i <= 2; i++) {
+            fireMegaBeam(player, targetAimYaw + i * 0.13, {
+              dmg: playerStats.chargeDmg, stagger: 22, width: playerStats.chargeWidth * 0.9, col: playerStats.wpnCol, silent: i !== -2,
+            });
+          }
+        }
       }
       input.chargeT = 0;
     }
 
-    // 6. HIGH-SPEED BOOST-SKATING & TRUE 3D AERIAL HOVER PHYSICS!
-    const hovering = input.hover && player.boost > 4;
+    // 6. MOVEMENT & AERIAL HOVER PHYSICS (Driven by equipped Legs + Backpack + Overload!)
+    if (input.hover && !playerStats.canHover) {
+      showLockHint('需拆装推进腿或背包解锁 [Space] 腾空!');
+    }
+    const hovering = playerStats.canHover && input.hover && player.boost > 4;
     if (hovering) player.boost = Math.max(0, player.boost - 24 * dt);
-    else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 34 * dt);
+    else if (player.dashT <= 0 && !player.guarding) {
+      player.boost = Math.min(player.maxBoost, player.boost + playerStats.boostRegen * dt);
+    }
 
-    const accel = player.dashT > 0 ? 75 : hovering ? 135 : 155;
-    const drag = player.dashT > 0 ? 2.5 : 4.4;
+    const guardMoveScale = player.guarding ? 0.52 : 1.0;
+    const baseAccel = (player.dashT > 0 ? 75 : hovering ? 135 : 152) * playerStats.speedMul * guardMoveScale;
+    const drag = player.dashT > 0 ? 2.5 : player.guarding ? 6.5 : 4.5;
     if (player.meleeT <= 0) {
-      player.vx += ix * accel * dt;
-      player.vz += iz * accel * dt;
+      player.vx += ix * baseAccel * dt;
+      player.vz += iz * baseAccel * dt;
     }
     const damp = Math.exp(-drag * dt);
     player.vx *= damp;
     player.vz *= damp;
 
-    // Vertical 3D flight altitude (Space lifts to y=5.6 so you can soar OVER the 4.9-tall rock ridge!)
-    const targetY = hovering ? 5.6 : (player.dashT > 0 ? 1.8 : 1.0 + Math.sin(time * 5.2) * 0.16);
+    const targetY = hovering ? playerStats.hoverY : (player.dashT > 0 ? 1.8 : 0.92 + (playerStats.canDash ? Math.sin(time * 5.2) * 0.14 : 0));
     player.vy += ((targetY - player.y) * 26 - player.vy * 6.2) * dt;
     player.y = Math.max(0.7, player.y + player.vy * dt);
 
-    // Smooth upper-body lock-on tracking vs lower-body flight orientation!
     if (player.meleeT <= 0) {
       player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetAimYaw - player.aimYaw) * Math.min(1, dt * 18));
     }
     const spd = Math.hypot(player.vx, player.vz);
-    if (spd > 3.5) {
+    if (spd > 3.0) {
       const velYaw = Math.atan2(player.vx, player.vz);
       player.moveYaw = wrapAngle(player.moveYaw + wrapAngle(velYaw - player.moveYaw) * Math.min(1, dt * 12));
     } else {
       player.moveYaw = wrapAngle(player.moveYaw + wrapAngle(player.aimYaw - player.moveYaw) * Math.min(1, dt * 8));
     }
 
-    // Sleek anime mecha lean, pitch, leg sweep & wing flare!
     const fwdDot = (player.vx * Math.sin(player.moveYaw) + player.vz * Math.cos(player.moveYaw)) / 32;
     const latDot = (player.vx * Math.cos(player.aimYaw) - player.vz * Math.sin(player.aimYaw)) / 32;
     player.bank += (clamp(-latDot * 0.52, -0.58, 0.58) - player.bank) * Math.min(1, dt * 12);
     player.pitch += (clamp(fwdDot * 0.42 + (player.meleeT > 0 ? 0.35 : 0), -0.35, 0.55) - player.pitch) * Math.min(1, dt * 12);
     const targetWing = hovering || player.dashT > 0 ? 1.05 : 0.28 + Math.min(0.45, spd / 55);
     player.wingOpen += (targetWing - player.wingOpen) * Math.min(1, dt * 10);
-    const targetLeg = clamp(spd / 32 + (hovering ? 0.35 : 0), 0, 0.85);
+    const targetLeg = playerStats.canDash
+      ? clamp(spd / 32 + (hovering ? 0.35 : 0), 0, 0.85)
+      : Math.sin(time * 10) * clamp(spd / 14, 0, 0.35); // Heavy walking stride on Scrap Legs!
     player.legSweep += (targetLeg - player.legSweep) * Math.min(1, dt * 10);
 
-    // Integrate & collide
-    player.prevX = player.x;
-    player.prevZ = player.z;
+    player.prevX = player.x; player.prevZ = player.z;
     player.x = clamp(player.x + player.vx * dt, -arenaHalfX, arenaHalfX);
     player.z = clamp(player.z + player.vz * dt, -arenaHalfZ, arenaHalfZ);
     resolveRockCollisions(player);
 
-    // Twin scorched drift tracks & ochre dust when skating low over the wasteland!
-    if (spd > 10 && player.y < 2.6) {
-      const rx = Math.cos(player.moveYaw) * 0.65;
-      const rz = -Math.sin(player.moveYaw) * 0.65;
+    if (spd > 10 && player.y < 2.6 && playerStats.canDash) {
+      const rx = Math.cos(player.moveYaw) * 0.65, rz = -Math.sin(player.moveYaw) * 0.65;
       const str = player.dashT > 0 ? 0.55 : 0.28;
       engine.stampDriftLine(player.prevX - rx, player.prevZ - rz, player.x - rx, player.z - rz, 3.4, str);
       engine.stampDriftLine(player.prevX + rx, player.prevZ + rz, player.x + rx, player.z + rz, 3.4, str);
-
       player.trackTimer -= dt;
       if (player.trackTimer <= 0) {
         player.trackTimer = player.dashT > 0 ? 0.025 : 0.065;
-        spawnDust(
-          player.x - Math.sin(player.moveYaw) * 1.4,
-          0.35,
-          player.z - Math.cos(player.moveYaw) * 1.4,
-          -player.vx, -player.vz,
-          player.dashT > 0 ? 2 : 1,
-          true
-        );
+        spawnDust(player.x - Math.sin(player.moveYaw) * 1.4, 0.35, player.z - Math.cos(player.moveYaw) * 1.4, -player.vx, -player.vz, player.dashT > 0 ? 2 : 1, true);
       }
     }
 
-    // 3D Thruster Ribbon Trail!
-    const backX = player.x - Math.sin(player.aimYaw) * 1.1;
-    const backZ = player.z - Math.cos(player.aimYaw) * 1.1;
-    player.thrusterTrail.push({ x: backX, y: player.y + 1.0, z: backZ, w: player.dashT > 0 ? 0.72 : 0.36 });
-    if (player.thrusterTrail.length > 16) player.thrusterTrail.shift();
-
-    if (player.dashT > 0 && Math.random() < 0.55) {
-      spawnGhost(player, [0.22, 0.92, 1.0]);
+    if (playerStats.canDash) {
+      const backX = player.x - Math.sin(player.aimYaw) * 1.1;
+      const backZ = player.z - Math.cos(player.aimYaw) * 1.1;
+      player.thrusterTrail.push({ x: backX, y: player.y + 1.0, z: backZ, w: player.dashT > 0 ? 0.72 : 0.36 });
+      if (player.thrusterTrail.length > 16) player.thrusterTrail.shift();
+    } else {
+      player.thrusterTrail.length = 0;
     }
-    audio.setThruster(clamp(spd / 45 + (hovering ? 0.45 : 0), 0, 1));
-  }
 
-  function stepAllies(dt) {
-    for (const a of allies) {
-      if (!a.alive) continue;
-      if (a.fireCd > 0) a.fireCd -= dt;
-      if (a.funnelCd > 0) a.funnelCd -= dt;
-      if (a.flashT > 0) a.flashT -= dt;
-
-      const tgt = findNearestEnemy(a.x, a.z);
-      a.aiTimer -= dt;
-      if (a.aiTimer <= 0) {
-        a.aiTimer = 1.4 + Math.random() * 1.4;
-        a.aiStrafe = -a.aiStrafe;
-      }
-
-      let tx = player.x + 8, tz = player.z + 8;
-      if (tgt) {
-        const ang = Math.atan2(a.x - tgt.x, a.z - tgt.z) + a.aiStrafe * 0.75;
-        tx = tgt.x + Math.sin(ang) * 18;
-        tz = tgt.z + Math.cos(ang) * 18;
-        const aim = Math.atan2(tgt.x - a.x, tgt.z - a.z);
-        a.aimYaw = wrapAngle(a.aimYaw + wrapAngle(aim - a.aimYaw) * Math.min(1, dt * 8));
-
-        if (a.fireCd <= 0 && Math.hypot(tgt.x - a.x, tgt.z - a.z) < 42) {
-          fireBeam(a, aim + (Math.random() - 0.5) * 0.08, {
-            dmg: 36, stagger: 5, col: [2.4, 1.15, 0.35], vol: 0.05,
-          });
-          a.fireCd = 0.65 + Math.random() * 0.35;
-        }
-        if (a.funnelCd <= 0) {
-          a.funnelCd = 5.8;
-          launchMissiles(a, 4, false);
-        }
-      }
-
-      const dx = tx - a.x, dz = tz - a.z;
-      const d = Math.hypot(dx, dz) || 1;
-      a.vx += (dx / d) * (d > 4 ? 72 : 25) * dt;
-      a.vz += (dz / d) * (d > 4 ? 72 : 25) * dt;
-      const damp = Math.exp(-3.5 * dt);
-      a.vx *= damp; a.vz *= damp;
-
-      a.prevX = a.x; a.prevZ = a.z;
-      a.x = clamp(a.x + a.vx * dt, -arenaHalfX, arenaHalfX);
-      a.z = clamp(a.z + a.vz * dt, -arenaHalfZ, arenaHalfZ);
-      resolveRockCollisions(a);
-      a.y = 1.0 + Math.sin(time * 4.5 + 1.4) * 0.18;
-
-      const spd = Math.hypot(a.vx, a.vz);
-      if (spd > 2) a.moveYaw = wrapAngle(a.moveYaw + wrapAngle(Math.atan2(a.vx, a.vz) - a.moveYaw) * Math.min(1, dt * 8));
-      a.wingOpen = 0.55;
-      a.legSweep = clamp(spd / 28, 0, 0.6);
-      a.pitch = clamp(spd / 45, 0, 0.35);
-
-      if (spd > 9) {
-        engine.stampDriftLine(a.prevX, a.prevZ, a.x, a.z, 3.0, 0.25);
-        a.trackTimer -= dt;
-        if (a.trackTimer <= 0) {
-          a.trackTimer = 0.08;
-          spawnDust(a.x - Math.sin(a.moveYaw) * 1.2, 0.3, a.z - Math.cos(a.moveYaw) * 1.2, -a.vx, -a.vz, 1, true);
-        }
-      }
-      a.thrusterTrail.push({ x: a.x - Math.sin(a.aimYaw) * 1.0, y: a.y + 1.0, z: a.z - Math.cos(a.aimYaw) * 1.0, w: 0.32 });
-      if (a.thrusterTrail.length > 12) a.thrusterTrail.shift();
-    }
+    if (player.dashT > 0 && Math.random() < 0.55) spawnGhost(player, [0.22, 0.92, 1.0]);
+    audio.setThruster(playerStats.canDash ? clamp(spd / 45 + (hovering ? 0.45 : 0), 0, 1) : 0.05);
   }
 
   function stepEnemies(dt) {
@@ -1120,6 +1733,8 @@ export function createGame3D(engine, audio) {
       if (e.funnelCd > 0) e.funnelCd -= dt;
       if (e.flashT > 0) e.flashT -= dt;
       if (e.stunT > 0) e.stunT -= dt;
+      if (e.muzzleT > 0) e.muzzleT = Math.max(0, e.muzzleT - dt);
+      if (e.recoilT > 0) e.recoilT = Math.max(0, e.recoilT - dt);
       if (e.brokenT > 0) {
         e.brokenT -= dt;
         if (e.brokenT <= 0) e.stagger = 0;
@@ -1127,93 +1742,237 @@ export function createGame3D(engine, audio) {
         e.stagger = Math.max(0, e.stagger - 4.0 * dt);
       }
 
+      // ─── MA WING POD SUB-TURRET ───
+      if (e.kind === 'ma_pod') {
+        const ma = e.parentBoss;
+        if (!ma || !ma.alive) { e.alive = false; continue; }
+        const cx = Math.cos(ma.aimYaw), sx = Math.sin(ma.aimYaw);
+        e.x = ma.x + cx * e.podSide * 4.55 - sx * 0.25;
+        e.z = ma.z - sx * e.podSide * 4.55 - cx * 0.25;
+        e.y = ma.y + 0.55;
+        e.vx = ma.vx; e.vz = ma.vz;
+        if (player.alive && ma.brokenT <= 0 && ma.sweepActiveT <= 0) {
+          const aim = Math.atan2(player.x - e.x, player.z - e.z);
+          e.aimYaw = wrapAngle(e.aimYaw + wrapAngle(aim - e.aimYaw) * Math.min(1, dt * 5.2));
+          if (e.fireCd <= 0 && Math.hypot(player.x - e.x, player.z - e.z) < 62) {
+            const fx = Math.sin(e.aimYaw), fz = Math.cos(e.aimYaw);
+            fireBeam(e, e.aimYaw - 0.04, { mx: e.x + fx * 2.4, my: e.y + 0.1, mz: e.z + fz * 2.4, speed: 44, dmg: 32, width: 0.46, col: [2.5, 0.55, 0.18] });
+            fireBeam(e, e.aimYaw + 0.04, { mx: e.x + fx * 2.4, my: e.y + 0.1, mz: e.z + fz * 2.4, speed: 44, dmg: 32, width: 0.46, col: [2.5, 0.55, 0.18] });
+            e.fireCd = (ma.phase === 2 ? 1.55 : 2.15) + Math.random() * 0.4;
+          }
+        } else {
+          e.aimYaw = ma.aimYaw;
+        }
+        continue;
+      }
+
+      // ─── COLOSSAL MA BOSS (`MA-09 ECLIPSE`) ───
+      if (e.kind === 'ma_boss') {
+        if (e.repulsorCd > 0) e.repulsorCd -= dt;
+        e.y = 2.6 + Math.sin(time * 2.4) * 0.24 - (e.brokenT > 0 ? 0.65 : 0);
+        if (player.alive && e.brokenT <= 0) {
+          const dx = player.x - e.x, dz = player.z - e.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          const aim = Math.atan2(dx, dz);
+
+          if (e.sweepTelegraphT > 0) {
+            e.sweepTelegraphT -= dt;
+            e.aimYaw = wrapAngle(e.aimYaw + wrapAngle(e.sweepStartYaw - e.aimYaw) * Math.min(1, dt * 6));
+            if (e.sweepTelegraphT <= 0) {
+              e.sweepActiveT = e.sweepDur;
+              e.sweepCurYaw = e.sweepStartYaw;
+              e.sweepDodged = false;
+              audio.megaBeam();
+              addShake(1.4);
+            }
+          } else if (e.sweepActiveT > 0) {
+            e.sweepActiveT -= dt;
+            const u = 1 - Math.max(0, e.sweepActiveT) / e.sweepDur;
+            e.sweepCurYaw = wrapAngle(e.sweepStartYaw + e.sweepDir * e.sweepSpan * u);
+            e.aimYaw = e.sweepCurYaw;
+            const fx = Math.sin(e.sweepCurYaw), fz = Math.cos(e.sweepCurYaw);
+            const sx0 = e.x + fx * 4.2, sz0 = e.z + fz * 4.2;
+            const sx1 = sx0 + fx * 54, sz1 = sz0 + fz * 54;
+            if (Math.random() < 0.45) engine.stampDriftLine(sx0 + fx * 10, sz0 + fz * 10, sx1, sz1, 5.2, 0.26, true);
+
+            const wx = player.x - sx0, wz = player.z - sz0;
+            const proj = clamp(wx * fx + wz * fz, 0, 54);
+            const cx = sx0 + fx * proj, cz = sz0 + fz * proj;
+            if (Math.hypot(player.x - cx, player.z - cz) <= player.radius + 1.45) {
+              if (player.y > 3.1) {
+                if (!e.sweepDodged) {
+                  e.sweepDodged = true;
+                  player.spa = Math.min(100, player.spa + 14);
+                  addPopup(player.x, player.y + 1.6, player.z, 'AERIAL CLEAR! +SPA', '#6ef7ff', true);
+                }
+              } else if (player.iframeT <= 0) {
+                const gRes = tryGuardHit(player, e, 145, player.x, player.y + 1.1, player.z, { isBeamSweep: true, iframeDur: 0.65 });
+                if (gRes === 'none') {
+                  damageMech(player, 120, e, { kx: fx * 26, kz: fz * 26, launchY: 7 });
+                  player.iframeT = Math.max(player.iframeT, 0.45);
+                  spawnSparks(player.x, player.y + 1.1, player.z, 18, [2.6, 0.55, 0.18], 24);
+                }
+              }
+            }
+          } else if (e.repulsorT > 0) {
+            e.repulsorT -= dt;
+            if (e.repulsorT <= 0) {
+              audio.explosion(true);
+              addShake(1.7);
+              addRing(e.x, 0.6, e.z, 3.0, 15.5, [2.6, 0.5, 0.18], 0.45);
+              const d = Math.hypot(player.x - e.x, player.z - e.z);
+              if (d < 15.0 && player.y < 4.4) {
+                const gRes = tryGuardHit(player, e, 130, player.x, player.y + 1.0, player.z, { isMegaBeam: true, iframeDur: 0.45 });
+                if (gRes === 'none') {
+                  damageMech(player, 110, e, { kx: ((player.x - e.x) / Math.max(0.1, d)) * 34, kz: ((player.z - e.z) / Math.max(0.1, d)) * 34, launchY: 9 });
+                }
+              }
+            }
+          } else {
+            e.aimYaw = wrapAngle(e.aimYaw + wrapAngle(aim - e.aimYaw) * Math.min(1, dt * 2.2));
+            e.aiTimer -= dt;
+            if (e.aiTimer <= 0) { e.aiTimer = 2.6 + Math.random() * 1.4; e.aiStrafe = -e.aiStrafe; }
+            const radPush = dist > 30 ? 1 : dist < 19 ? -0.7 : 0;
+            const acc = e.phase === 2 ? 26 : 19;
+            e.vx += (Math.sin(aim) * radPush + Math.cos(aim) * e.aiStrafe * 0.75) * acc * dt;
+            e.vz += (Math.cos(aim) * radPush - Math.sin(aim) * e.aiStrafe * 0.75) * acc * dt;
+
+            if (e.phase === 2 && dist < 13.5 && e.repulsorCd <= 0) {
+              e.repulsorT = 0.85; e.repulsorCd = 6.2;
+              audio.warnBeep();
+              addPopup(e.x, e.y + 3.0, e.z, 'REPULSOR PULSE! [H / SHIFT]', '#ff8444', true);
+            } else if (e.fireCd <= 0) {
+              if (Math.random() < 0.52) {
+                e.sweepDir = Math.random() < 0.5 ? 1 : -1;
+                e.sweepSpan = e.phase === 2 ? 2.55 : 2.15;
+                e.sweepDur = e.phase === 2 ? 1.55 : 1.85;
+                e.sweepStartYaw = wrapAngle(aim - e.sweepDir * e.sweepSpan * 0.52);
+                e.sweepTelegraphT = 1.05;
+                audio.warnBeep();
+                addPopup(e.x, e.y + 3.2, e.z, 'SWEEP LASER! [SPACE 腾空 / H 弹反]', '#ff5838', true);
+                e.fireCd = e.phase === 2 ? 4.4 : 5.4;
+              } else {
+                const fanN = e.phase === 2 ? 3 : 2;
+                for (let k = -fanN; k <= fanN; k++) {
+                  fireBeam(e, aim + k * 0.16, { mx: e.x + Math.sin(aim) * 4.0, my: e.y - 0.3, mz: e.z + Math.cos(aim) * 4.0, speed: 42, dmg: 42, width: 0.55, col: [2.6, 0.45, 0.16] });
+                }
+                e.fireCd = e.phase === 2 ? 1.9 : 2.5;
+              }
+            }
+            if (e.funnelCd <= 0) {
+              e.funnelCd = e.phase === 2 ? 5.2 : 6.8;
+              launchMissiles(e, e.phase === 2 ? 8 : 6, false);
+            }
+          }
+        }
+        const damp = Math.exp(-3.0 * dt);
+        e.vx *= damp; e.vz *= damp;
+        e.x = clamp(e.x + e.vx * dt, -arenaHalfX + 5, arenaHalfX - 5);
+        e.z = clamp(e.z + e.vz * dt, -arenaHalfZ + 5, arenaHalfZ - 5);
+        e.moveYaw = e.aimYaw;
+        e.bank = clamp(-(e.vx * Math.cos(e.aimYaw) - e.vz * Math.sin(e.aimYaw)) * 0.015, -0.18, 0.18);
+        e.pitch = e.brokenT > 0 ? -0.22 : 0.05;
+        continue;
+      }
+
+      // ─── NORMAL & ACE MS ENEMIES (With Broken-Part Weakening!) ───
       const isBoss = e.kind === 'boss';
       const isSniper = e.kind === 'sniper';
+      const isAce = e.kind === 'gundam' || e.kind === 'ally';
       const floorY = isBoss ? 1.2 : 0.9;
       if (e.y > floorY || e.vy > 0) {
         e.vy -= 36 * dt;
         e.y += e.vy * dt;
         if (e.y < floorY) {
           e.y = floorY;
-          if (e.vy < -7) {
-            spawnDust(e.x, 0.3, e.z, 0, 0, 5, true);
-            engine.stampScorchBlast(e.x, e.z, 1.5, 0.35);
-          }
+          if (e.vy < -7) { spawnDust(e.x, 0.3, e.z, 0, 0, 5, true); engine.stampScorchBlast(e.x, e.z, 1.5, 0.35); }
           e.vy = 0;
         }
       }
 
-      const tgt = player.alive ? player : allies[0];
-      if (tgt && tgt.alive && e.stunT <= 0 && e.brokenT <= 0) {
-        const dx = tgt.x - e.x, dz = tgt.z - e.z;
+      const legMul = e.brokenParts.legs ? 0.52 : 1.0;
+      const wpnCdMul = (e.brokenParts.weapon ? 1.7 : 1.0) * (e.fireSlow || 1.0);
+      const dmgMul = e.brokenParts.arms ? 0.72 : 1.0;
+      const accSpread = e.brokenParts.head ? 0.24 : 0.08;
+
+      if (player.alive && e.stunT <= 0 && e.brokenT <= 0) {
+        const dx = player.x - e.x, dz = player.z - e.z;
         const dist = Math.hypot(dx, dz) || 1;
         const aim = Math.atan2(dx, dz);
 
-        // Telegraphed Sniper / Boss Mega-Beam Lock-on!
         if (e.telegraphT > 0) {
           e.telegraphT -= dt;
-          // Track slightly early in telegraph, then freeze angle in last 0.25s so player can dodge cleanly!
-          if (e.telegraphT > 0.25) {
-            e.telegraphYaw = wrapAngle(e.telegraphYaw + wrapAngle(aim - e.telegraphYaw) * Math.min(1, dt * 4.2));
-          }
+          if (e.telegraphT > 0.25) e.telegraphYaw = wrapAngle(e.telegraphYaw + wrapAngle(aim - e.telegraphYaw) * Math.min(1, dt * 4.2));
           e.aimYaw = e.telegraphYaw;
           if (e.telegraphT <= 0) {
             fireMegaBeam(e, e.telegraphYaw, {
-              dmg: isBoss ? 135 : 95,
-              width: isBoss ? 1.7 : 1.0,
-              col: isBoss ? [2.6, 0.55, 0.18] : [2.5, 0.22, 0.65],
+              dmg: Math.round((isBoss ? 130 : isAce ? 105 : 90) * dmgMul),
+              width: isBoss ? 1.65 : 1.0,
+              col: isBoss ? [2.6, 0.55, 0.18] : isAce ? [0.45, 2.2, 2.6] : [2.5, 0.22, 0.65],
               dur: 0.35,
             });
           }
         } else {
-          e.aimYaw = wrapAngle(e.aimYaw + wrapAngle(aim - e.aimYaw) * Math.min(1, dt * (isBoss ? 6.5 : 4.5)));
+          e.aimYaw = wrapAngle(e.aimYaw + wrapAngle(aim - e.aimYaw) * Math.min(1, dt * (isBoss || isAce ? 6.5 : 4.5)));
           e.aiTimer -= dt;
           if (e.aiTimer <= 0) {
-            e.aiTimer = (isBoss ? 1.1 : 1.8) + Math.random() * 1.2;
+            e.aiTimer = (isBoss || isAce ? 1.15 : 1.85) + Math.random() * 1.2;
             e.aiStrafe = -e.aiStrafe;
-            if (isBoss && Math.random() < 0.6) {
+            if ((isBoss || isAce) && !e.brokenParts.backpack && Math.random() < 0.55) {
               const dashA = aim + e.aiStrafe * 1.2;
-              e.vx += Math.sin(dashA) * 38;
-              e.vz += Math.cos(dashA) * 38;
-              spawnGhost(e, [1.0, 0.22, 0.18]);
+              e.vx += Math.sin(dashA) * 34 * legMul;
+              e.vz += Math.cos(dashA) * 34 * legMul;
+              spawnGhost(e, isBoss ? [1.0, 0.22, 0.18] : [0.22, 0.92, 1.0]);
               spawnDust(e.x, 0.3, e.z, -e.vx, -e.vz, 4, true);
             }
           }
 
-          const prefer = isSniper ? 34 : isBoss ? 22 : 24;
+          const prefer = isSniper ? 32 : isBoss || isAce ? 21 : 22;
           const radPush = dist > prefer + 4 ? 1 : dist < prefer - 5 ? -0.85 : 0;
-          const spdAcc = isBoss ? 58 : isSniper ? 32 : 40;
+          const spdAcc = (isBoss ? 54 : isAce ? 48 : isSniper ? 30 : 34) * legMul;
           e.vx += (Math.sin(aim) * radPush + Math.cos(aim) * e.aiStrafe * 0.85) * spdAcc * dt;
           e.vz += (Math.cos(aim) * radPush - Math.sin(aim) * e.aiStrafe * 0.85) * spdAcc * dt;
 
-          // Attacks!
           if (e.fireCd <= 0 && dist < 52) {
             if (isSniper) {
-              e.telegraphMax = 0.85;
-              e.telegraphT = 0.85;
-              e.telegraphYaw = aim;
+              e.telegraphMax = 0.9; e.telegraphT = 0.9; e.telegraphYaw = aim;
               audio.warnBeep();
-              e.fireCd = 3.6 + Math.random() * 1.0;
+              e.fireCd = (3.6 + Math.random() * 1.0) * wpnCdMul;
             } else if (isBoss) {
-              if (Math.random() < 0.35) {
-                e.telegraphMax = 0.9;
-                e.telegraphT = 0.9;
-                e.telegraphYaw = aim;
+              if (Math.random() < 0.35 && !e.brokenParts.weapon) {
+                e.telegraphMax = 0.92; e.telegraphT = 0.92; e.telegraphYaw = aim;
                 audio.warnBeep();
-                e.fireCd = 2.6;
+                e.fireCd = 2.7 * wpnCdMul;
               } else {
-                fireBeam(e, aim - 0.09, { speed: 46, dmg: 38, col: [2.4, 0.65, 0.22], width: 0.42 });
-                fireBeam(e, aim + 0.09, { speed: 46, dmg: 38, col: [2.4, 0.65, 0.22], width: 0.42 });
-                e.fireCd = 1.25;
+                fireBeam(e, aim - 0.09, { speed: 44, dmg: Math.round(36 * dmgMul), col: [2.4, 0.65, 0.22], width: 0.42 });
+                fireBeam(e, aim + 0.09, { speed: 44, dmg: Math.round(36 * dmgMul), col: [2.4, 0.65, 0.22], width: 0.42 });
+                e.fireCd = 1.3 * wpnCdMul;
+              }
+            } else if (isAce) {
+              if (Math.random() < 0.28 && !e.brokenParts.weapon) {
+                e.telegraphMax = 0.9; e.telegraphT = 0.9; e.telegraphYaw = aim;
+                audio.warnBeep();
+                e.fireCd = 2.8 * wpnCdMul;
+              } else {
+                fireBeam(e, aim + (Math.random() - 0.5) * accSpread, {
+                  speed: 48, dmg: Math.round(32 * dmgMul),
+                  col: e.kind === 'gundam' ? [0.45, 2.2, 2.6] : [2.4, 1.1, 0.32], width: 0.38,
+                });
+                e.fireCd = 1.15 * wpnCdMul;
               }
             } else {
-              fireBeam(e, aim + (Math.random() - 0.5) * 0.14, { speed: 40, dmg: 26, col: [2.3, 0.95, 0.25] });
-              e.fireCd = 1.6 + Math.random() * 0.9;
+              // Zaku II (Stage 1 lone Zaku is tuned nicely for Scrap-00 1v1 duel!)
+              fireBeam(e, aim + (Math.random() - 0.5) * (accSpread + 0.08), {
+                speed: e.fireSlow > 1.2 ? 32 : 38,
+                dmg: Math.round(24 * dmgMul),
+                col: [2.3, 0.95, 0.25],
+              });
+              e.fireCd = (1.6 + Math.random() * 0.8) * wpnCdMul;
             }
           }
-          if (isBoss && e.funnelCd <= 0 && dist < 55) {
-            e.funnelCd = 5.4;
-            launchMissiles(e, 4, false);
+          if ((isBoss || isAce) && !e.brokenParts.backpack && e.funnelCd <= 0 && dist < 52) {
+            e.funnelCd = isBoss ? 5.6 : 6.4;
+            launchMissiles(e, isBoss ? 4 : 3, false);
           }
         }
       }
@@ -1229,24 +1988,21 @@ export function createGame3D(engine, audio) {
       if (spd > 2) e.moveYaw = wrapAngle(e.moveYaw + wrapAngle(Math.atan2(e.vx, e.vz) - e.moveYaw) * Math.min(1, dt * 7));
       e.pitch = e.brokenT > 0 ? -0.35 : clamp(spd / 45, 0, 0.3);
       e.legSweep = clamp(spd / 32, 0, 0.55);
-      e.wingOpen = isBoss ? 0.55 + Math.min(0.4, spd / 40) : 0.2;
-
+      e.wingOpen = (isBoss || isAce) ? 0.55 + Math.min(0.4, spd / 40) : 0.2;
       if (spd > 11) engine.stampDriftLine(e.prevX, e.prevZ, e.x, e.z, 2.8, 0.22);
-      if (isBoss) {
+      if (isBoss || isAce) {
         e.thrusterTrail.push({ x: e.x - Math.sin(e.aimYaw) * 1.4, y: e.y + 1.2, z: e.z - Math.cos(e.aimYaw) * 1.4, w: 0.42 });
         if (e.thrusterTrail.length > 10) e.thrusterTrail.shift();
       }
     }
 
-    if (!anyAlive && !gameOver) {
-      player.hp = Math.min(player.maxHp, player.hp + 280);
-      for (const a of allies) a.hp = Math.min(a.maxHp, a.hp + 280);
-      spawnWave(wave + 1);
+    // All enemies defeated -> Enter Post-Map Live 3D Scrap Hangar!
+    if (!anyAlive && mode === 'combat' && player.alive) {
+      openPostSectorHangar();
     }
   }
 
   function stepProjectilesAndFunnels(dt) {
-    // Beams
     for (let i = projectiles.length - 1; i >= 0; i--) {
       const p = projectiles[i];
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
@@ -1258,15 +2014,22 @@ export function createGame3D(engine, audio) {
         spawnSparks(p.x, p.y, p.z, 6, p.col, 15);
         projectiles.splice(i, 1); continue;
       }
-      const targets = p.team === 'player' ? enemies : [player, ...allies];
+      const targets = p.team === 'player' ? enemies : [player];
       let hit = false;
       for (const t of targets) {
         if (!t || !t.alive) continue;
-        if (Math.hypot(t.x - p.x, t.z - p.z) <= t.radius + 0.65 && Math.abs(t.y + 1.0 - p.y) < 3.5) {
-          const sp = Math.hypot(p.vx, p.vz) || 1;
-          damageMech(t, p.dmg, p.owner, { kx: (p.vx / sp) * 7, kz: (p.vz / sp) * 7, staggerDmg: p.stagger });
-          spawnSparks(p.x, p.y, p.z, 8, p.col, 16);
-          if (p.owner === player) audio.hitImpact(false);
+        if (Math.hypot(t.x - p.x, t.z - p.z) <= t.radius + 0.65 && Math.abs(t.y + 1.0 - p.y) < 4.5) {
+          const gRes = tryGuardHit(t, p.owner, p.dmg, p.x, p.y, p.z, { iframeDur: 0.25 });
+          if (gRes === 'none') {
+            const sp = Math.hypot(p.vx, p.vz) || 1;
+            damageMech(t, p.dmg, p.owner, {
+              kx: (p.vx / sp) * 7, kz: (p.vz / sp) * 7,
+              staggerDmg: p.stagger,
+              partBreakBonus: p.partBreakBonus ?? 1.0,
+            });
+            spawnSparks(p.x, p.y, p.z, 8, p.col, 16);
+            if (p.owner === player) audio.hitImpact(false);
+          }
           hit = true;
           break;
         }
@@ -1274,7 +2037,6 @@ export function createGame3D(engine, audio) {
       if (hit) projectiles.splice(i, 1);
     }
 
-    // Homing curving missiles
     for (let i = missiles.length - 1; i >= 0; i--) {
       const m = missiles[i];
       m.age += dt; m.life -= dt;
@@ -1283,8 +2045,7 @@ export function createGame3D(engine, audio) {
         const cur = Math.atan2(m.vx, m.vz);
         const nextA = cur + clamp(wrapAngle(des - cur), -m.turnRate * dt, m.turnRate * dt);
         const sp = Math.min(m.maxSpd, Math.hypot(m.vx, m.vz) + 46 * dt);
-        m.vx = Math.sin(nextA) * sp;
-        m.vz = Math.cos(nextA) * sp;
+        m.vx = Math.sin(nextA) * sp; m.vz = Math.cos(nextA) * sp;
         m.vy += ((m.target.y + 1.1 - m.y) * 5.0 - m.vy * 3.2) * dt;
       } else {
         m.vy -= 9 * dt;
@@ -1293,18 +2054,18 @@ export function createGame3D(engine, audio) {
       m.trail.push({ x: m.x, y: m.y, z: m.z });
       if (m.trail.length > 20) m.trail.shift();
 
-      if (m.life <= 0) {
-        spawnExplosion(m.x, m.y, m.z, false);
-        missiles.splice(i, 1); continue;
-      }
-      const targets = m.team === 'player' ? enemies : [player, ...allies];
+      if (m.life <= 0) { spawnExplosion(m.x, m.y, m.z, false); missiles.splice(i, 1); continue; }
+      const targets = m.team === 'player' ? enemies : [player];
       let hit = false;
       for (const t of targets) {
         if (!t || !t.alive) continue;
         if (Math.hypot(t.x - m.x, t.z - m.z) <= t.radius + 1.0) {
-          const sp = Math.hypot(m.vx, m.vz) || 1;
-          damageMech(t, m.dmg, m.owner, { kx: (m.vx / sp) * 14, kz: (m.vz / sp) * 14, launchY: 4.5, staggerDmg: m.stagger });
-          spawnExplosion(m.x, m.y, m.z, false);
+          const gRes = tryGuardHit(t, m.owner, m.dmg, m.x, m.y, m.z, { iframeDur: 0.30 });
+          if (gRes === 'none') {
+            const sp = Math.hypot(m.vx, m.vz) || 1;
+            damageMech(t, m.dmg, m.owner, { kx: (m.vx / sp) * 14, kz: (m.vz / sp) * 14, launchY: 4.5, staggerDmg: m.stagger });
+            spawnExplosion(m.x, m.y, m.z, false);
+          }
           hit = true;
           break;
         }
@@ -1312,14 +2073,10 @@ export function createGame3D(engine, audio) {
       if (hit) missiles.splice(i, 1);
     }
 
-    // 3D Floating Funnels!
     for (let i = funnels.length - 1; i >= 0; i--) {
       const f = funnels[i];
       f.life -= dt;
-      if (!f.target || !f.target.alive) {
-        f.target = findNearestEnemy(f.x, f.z);
-      }
-
+      if (!f.target || !f.target.alive) f.target = findNearestEnemy(f.x, f.z);
       if (f.shotsLeft > 0 && f.target && f.target.alive) {
         f.orbitAngle += 2.6 * dt;
         const tx = f.target.x + Math.sin(f.orbitAngle) * f.orbitRad;
@@ -1329,27 +2086,16 @@ export function createGame3D(engine, audio) {
         f.vy += ((ty - f.y) * 14 - f.vy * 4.5) * dt;
         f.vz += ((tz - f.z) * 18 - f.vz * 4.5) * dt;
         f.yaw = Math.atan2(f.target.x - f.x, f.target.z - f.z);
-
         f.fireT -= dt;
         if (f.fireT <= 0) {
-          f.fireT = 0.42;
-          f.shotsLeft--;
-          // Crisp Funnel Laser Beam!
+          f.fireT = 0.42; f.shotsLeft--;
           const t = f.target;
-          megaBeams.push({
-            x0: f.x, y0: f.y, z0: f.z,
-            x1: t.x, y1: t.y + 1.1, z1: t.z,
-            width: 0.42,
-            col: [0.35, 2.35, 2.6],
-            life: 0.16,
-            maxLife: 0.16,
-          });
+          megaBeams.push({ x0: f.x, y0: f.y, z0: f.z, x1: t.x, y1: t.y + 1.1, z1: t.z, width: 0.42, col: [0.35, 2.35, 2.6], life: 0.16, maxLife: 0.16 });
           audio.beam(1.38, 0.06);
-          damageMech(t, 48, f.owner, { staggerDmg: 7 });
+          damageMech(t, 46, f.owner, { staggerDmg: 7 });
           spawnSparks(t.x, t.y + 1.1, t.z, 6, [0.4, 2.2, 2.5], 15);
         }
       } else {
-        // Return smoothly to player wings!
         const dx = player.x - f.x, dy = player.y + 1.8 - f.y, dz = player.z - f.z;
         f.vx += (dx * 16 - f.vx * 4) * dt;
         f.vy += (dy * 14 - f.vy * 4) * dt;
@@ -1357,7 +2103,6 @@ export function createGame3D(engine, audio) {
         f.yaw = Math.atan2(f.vx, f.vz);
         if (Math.hypot(dx, dz) < 2.2) { funnels.splice(i, 1); continue; }
       }
-
       f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
       f.trail.push({ x: f.x, y: f.y, z: f.z });
       if (f.trail.length > 12) f.trail.shift();
@@ -1366,22 +2111,10 @@ export function createGame3D(engine, audio) {
   }
 
   function stepEffects(dt) {
-    for (let i = megaBeams.length - 1; i >= 0; i--) {
-      megaBeams[i].life -= dt;
-      if (megaBeams[i].life <= 0) megaBeams.splice(i, 1);
-    }
-    for (let i = slashes.length - 1; i >= 0; i--) {
-      slashes[i].life -= dt;
-      if (slashes[i].life <= 0) slashes.splice(i, 1);
-    }
-    for (let i = rings.length - 1; i >= 0; i--) {
-      rings[i].life -= dt;
-      if (rings[i].life <= 0) rings.splice(i, 1);
-    }
-    for (let i = ghosts.length - 1; i >= 0; i--) {
-      ghosts[i].life -= dt;
-      if (ghosts[i].life <= 0) ghosts.splice(i, 1);
-    }
+    for (let i = megaBeams.length - 1; i >= 0; i--) { megaBeams[i].life -= dt; if (megaBeams[i].life <= 0) megaBeams.splice(i, 1); }
+    for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
+    for (let i = rings.length - 1; i >= 0; i--) { rings[i].life -= dt; if (rings[i].life <= 0) rings.splice(i, 1); }
+    for (let i = ghosts.length - 1; i >= 0; i--) { ghosts[i].life -= dt; if (ghosts[i].life <= 0) ghosts.splice(i, 1); }
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -1397,27 +2130,44 @@ export function createGame3D(engine, audio) {
     }
     for (let i = popups.length - 1; i >= 0; i--) {
       const p = popups[i];
-      p.life -= dt;
-      p.y += p.vy * dt;
-      p.vy *= Math.exp(-3.5 * dt);
+      p.life -= dt; p.y += p.vy * dt; p.vy *= Math.exp(-3.5 * dt);
       if (p.life <= 0) popups.splice(i, 1);
+    }
+    for (const em of nightEmbers) {
+      em.x += (em.vx + Math.sin(time * 1.4 + em.phase) * 0.9) * dt;
+      em.y += em.vy * dt;
+      em.z += (em.vz + Math.cos(time * 1.1 + em.phase) * 0.6) * dt;
+      if (em.y > 16 || em.x > 62) {
+        em.x = -58 + Math.random() * 90; em.y = 0.4 + Math.random() * 2.0; em.z = (Math.random() - 0.5) * 84;
+      }
     }
   }
 
   function stepCamera(rawDt) {
+    const aspect = input.viewW / Math.max(1, input.viewH);
+    // Live Heroic Close-Up 3D Orbit Camera in Title / Hangar / Codex!
+    if (mode === 'title' || mode === 'hangar' || mode === 'codex' || mode === 'sector_select' || mode === 'victory') {
+      cam.orbitAngle += rawDt * 0.45;
+      const dist = mode === 'title' ? 12.2 : mode === 'hangar' ? 10.6 : 10.0;
+      const height = mode === 'title' ? 6.8 : 5.4;
+      const lookOffX = mode === 'codex' ? -2.4 : 0; // Center mech in Hangar, frame squarely in open left 44% in Archive!
+      const px = player ? player.x : 0;
+      const pz = player ? player.z : 0;
+      cam.pos = [px + Math.sin(cam.orbitAngle) * dist, height, pz + Math.cos(cam.orbitAngle) * dist];
+      mat4Perspective(projMat, (40 * Math.PI) / 180, aspect, 0.5, 220.0);
+      mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], px + lookOffX, 1.8, pz, 0, 1, 0);
+      mat4Multiply(vpMat, projMat, viewMat);
+      mat4Invert(invVPMat, vpMat);
+      return;
+    }
+
     let tx = 0, tz = 0;
     if (!cam.lockedCenter && player.alive) {
       const locked = getLockedEnemy();
-      if (locked) {
-        tx = player.x * 0.65 + locked.x * 0.35;
-        tz = player.z * 0.65 + locked.z * 0.35;
-      } else {
-        tx = player.x * 0.85;
-        tz = player.z * 0.85;
-      }
+      if (locked) { tx = player.x * 0.65 + locked.x * 0.35; tz = player.z * 0.65 + locked.z * 0.35; }
+      else { tx = player.x * 0.85; tz = player.z * 0.85; }
     }
-    tx = clamp(tx, -28, 28);
-    tz = clamp(tz, -18, 20);
+    tx = clamp(tx, -28, 28); tz = clamp(tz, -18, 20);
     cam.x += (tx - cam.x) * Math.min(1, rawDt * 4.5);
     cam.z += (tz - cam.z) * Math.min(1, rawDt * 4.5);
 
@@ -1429,7 +2179,6 @@ export function createGame3D(engine, audio) {
       cam.shakeX = 0; cam.shakeZ = 0; cam.shakeMag = 0;
     }
 
-    const aspect = input.viewW / Math.max(1, input.viewH);
     const camH = cam.baseHeight * cam.zoom;
     const camB = cam.baseBackZ * cam.zoom;
     mat4Perspective(projMat, (40 * Math.PI) / 180, aspect, 1.0, 220.0);
@@ -1445,18 +2194,45 @@ export function createGame3D(engine, audio) {
     if (chroma > 0) chroma = Math.max(0, chroma - dt0 * 3.2);
     if (waveBannerT > 0) waveBannerT = Math.max(0, waveBannerT - dt0);
 
-    // Cool down glowing beam embers on the ground decal texture periodically
     decalFadeTimer += dt0;
-    if (decalFadeTimer > 0.12) {
-      decalFadeTimer = 0;
-      engine.fadeDecalEmbers();
-    }
+    if (decalFadeTimer > 0.12) { decalFadeTimer = 0; engine.fadeDecalEmbers(); }
 
-    if (hitstop > 0) {
-      hitstop -= dt0;
+    // Non-combat states: keep ambient embers, rings, and heroic mech idle breathing alive!
+    if (mode !== 'combat') {
+      time += dt0;
+      audio.setThruster(0);
+      if (player) {
+        player.y = 0.96 + Math.sin(time * 2.6) * 0.10;
+        player.wingOpen = 0.55 + Math.sin(time * 1.8) * 0.12;
+        const odCount = SLOTS.filter((s) => player.equipped[s].tier >= 2).length;
+        if (odCount >= 3 && Math.random() < 0.45) {
+          const a = Math.random() * Math.PI * 2;
+          const r = 0.8 + Math.random() * 1.4;
+          const isMA = PARTS_DB[player.equipped.backpack.id].meshId === 'ma';
+          particles.push({
+            kind: 'spark',
+            x: player.x + Math.cos(a) * r,
+            y: player.y + 0.2 + Math.random() * 1.4,
+            z: player.z + Math.sin(a) * r,
+            vx: Math.cos(a) * 1.2,
+            vy: 3.5 + Math.random() * 3.5,
+            vz: Math.sin(a) * 1.2,
+            r: isMA ? 2.6 : 0.65,
+            g: isMA ? 1.45 : 2.3,
+            b: isMA ? 0.35 : 2.6,
+            size: 0.24 + Math.random() * 0.24,
+            grow: -0.25,
+            life: 0.45 + Math.random() * 0.3,
+            maxLife: 0.75,
+          });
+        }
+      }
+      stepEffects(dt0);
       stepCamera(dt0);
       return;
     }
+
+    if (hitstop > 0) { hitstop -= dt0; stepCamera(dt0); return; }
 
     let timeScale = 1.0;
     if (slowMo > 0) {
@@ -1469,13 +2245,9 @@ export function createGame3D(engine, audio) {
 
     const dt = dt0 * timeScale;
     time += dt;
-    if (comboT > 0) {
-      comboT -= dt0;
-      if (comboT <= 0) combo = 0;
-    }
+    if (comboT > 0) { comboT -= dt0; if (comboT <= 0) combo = 0; }
 
     stepPlayer(dt);
-    stepAllies(dt);
     stepEnemies(dt);
     stepProjectilesAndFunnels(dt);
     stepEffects(dt);
@@ -1483,7 +2255,6 @@ export function createGame3D(engine, audio) {
   }
 
   // ─── 3D RENDERING ──────────────────────────────────────────────────────────
-
   function collectLights() {
     lights.length = 0;
     const addL = (x, y, z, r, cr, cg, cb, intensity) => {
@@ -1491,48 +2262,57 @@ export function createGame3D(engine, audio) {
       lights.push({ x, y, z, r, cr, cg, cb, intensity });
     };
 
-    // Hero cyan-white engine pool lighting up cracked night earth!
-    if (player.alive) {
+    if (player && player.alive) {
       const bx = player.x - Math.sin(player.aimYaw) * 1.6;
       const bz = player.z - Math.cos(player.aimYaw) * 1.6;
-      const boost = player.dashT > 0 ? 1.85 : 1.15;
-      addL(bx, player.y + 0.9, bz, player.dashT > 0 ? 18 : 13.5, 0.24, 0.85, 1.0, boost);
+      const boost = player.dashT > 0 ? 1.85 : mode !== 'combat' ? 1.45 : 1.15;
+      const overloaded = playerStats && playerStats.overloaded;
+      addL(bx, player.y + 0.9, bz, player.dashT > 0 ? 18 : 14, overloaded ? 1.0 : 0.28, overloaded ? 0.45 : 0.85, overloaded ? 0.22 : 1.0, boost);
+      if (mode !== 'combat') {
+        // Warm key rim spotlight in Hangar / Title showcase!
+        addL(player.x + 4.5, player.y + 4.2, player.z + 5.0, 22, 0.72, 0.88, 1.0, 1.5);
+        addL(player.x - 4.5, player.y + 2.2, player.z - 4.0, 18, 1.0, 0.52, 0.22, 1.1);
+      }
       if (input.chargeT > 0.3) {
-        const mx = player.x + Math.sin(player.aimYaw) * 2.0;
-        const mz = player.z + Math.cos(player.aimYaw) * 2.0;
-        addL(mx, player.y + 1.2, mz, 9, 1.0, 0.30, 0.88, 1.2);
+        addL(player.x + Math.sin(player.aimYaw) * 2.0, player.y + 1.2, player.z + Math.cos(player.aimYaw) * 2.0, 9, 1.0, 0.30, 0.88, 1.2);
+      }
+      if (player.guarding) {
+        const isJG = player.justGuardT > 0;
+        addL(player.x + Math.sin(player.aimYaw) * 1.8, player.y + 1.4, player.z + Math.cos(player.aimYaw) * 1.8, isJG ? 15 : 11, isJG ? 1.0 : 0.28, isJG ? 0.88 : 0.92, isJG ? 0.32 : 1.0, isJG ? 2.0 : 1.3);
+      }
+      if (player.muzzleT > 0) {
+        addL(player.x + Math.sin(player.aimYaw) * 2.4, player.y + 1.2, player.z + Math.cos(player.aimYaw) * 2.4, 10, 1.0, 0.48, 0.92, 1.4);
       }
     }
-    // Ally amber-gold engine pool!
-    for (const a of allies) {
-      if (!a.alive) continue;
-      addL(a.x - Math.sin(a.aimYaw) * 1.4, a.y + 0.9, a.z - Math.cos(a.aimYaw) * 1.4, 12.5, 1.0, 0.58, 0.16, 1.10);
-    }
-    // Boss crimson glow
+
     for (const e of enemies) {
-      if (e.alive && e.kind === 'boss') {
-        addL(e.x, e.y + 1.4, e.z, 13, 1.0, 0.30, 0.16, 1.2);
+      if (!e.alive) continue;
+      if (e.kind === 'boss' || e.kind === 'gundam' || e.kind === 'ally') {
+        addL(e.x, e.y + 1.4, e.z, 13, e.kind === 'gundam' ? 0.25 : 1.0, e.kind === 'gundam' ? 0.85 : 0.32, e.kind === 'gundam' ? 1.0 : 0.16, 1.2);
+      } else if (e.kind === 'ma_boss') {
+        const pulse = 1.4 + Math.sin(time * (e.phase === 2 ? 12 : 5)) * 0.3;
+        addL(e.x, e.y + 1.6, e.z, 26, 1.0, e.phase === 2 ? 0.48 : 0.30, 0.14, pulse * 1.35);
+        if (e.sweepActiveT > 0) {
+          const fx = Math.sin(e.sweepCurYaw), fz = Math.cos(e.sweepCurYaw);
+          addL(e.x + fx * 18, 1.8, e.z + fz * 18, 22, 1.0, 0.42, 0.16, 2.2);
+          addL(e.x + fx * 36, 1.8, e.z + fz * 36, 20, 1.0, 0.35, 0.12, 1.8);
+        }
       }
     }
-    // Melee neon-pink saber arcs!
     for (const s of slashes) {
       const k = s.life / s.maxLife;
-      addL(s.x, s.y + 0.5, s.z, s.heavy ? 18 : 13, 1.0, 0.25, 0.82, k * 2.4);
+      addL(s.x, s.y + 0.5, s.z, s.heavy ? 18 : 13, 1.0, s.warm ? 0.48 : 0.25, s.warm ? 0.16 : 0.82, k * 2.4);
     }
-    // Mega beams
     for (const b of megaBeams) {
       const k = b.life / b.maxLife;
       addL((b.x0 + b.x1) * 0.5, 1.5, (b.z0 + b.z1) * 0.5, 18, b.col[0] * 0.5, b.col[1] * 0.5, b.col[2] * 0.5, k * 1.8);
     }
-    // Explosions illuminating dark rocks & dust!
     let fireC = 0;
     for (const p of particles) {
       if (p.kind !== 'fire' || fireC >= 6) continue;
-      const k = p.life / p.maxLife;
-      addL(p.x, p.y + 1.0, p.z, 16, 1.0, 0.55, 0.15, k * 1.9);
+      addL(p.x, p.y + 1.0, p.z, 16, 1.0, 0.55, 0.15, (p.life / p.maxLife) * 1.9);
       fireC++;
     }
-    // Bright beams
     for (let i = 0; i < projectiles.length && lights.length < 22; i++) {
       const p = projectiles[i];
       addL(p.x, p.y, p.z, 8.5, p.col[0] * 0.45, p.col[1] * 0.45, p.col[2] * 0.45, 0.95);
@@ -1540,119 +2320,238 @@ export function createGame3D(engine, audio) {
     engine.setLights(lights);
   }
 
-  // Draw one fully articulated 3D Q-version SD mech (or hologram ghost)!
+  function drawColossalMABoss(ma) {
+    const model = assets.maBoss;
+    const outline = pixelateMode ? 0.065 : 0.036;
+    const drawOpts = { flash: ma.flashT > 0 ? 1.0 : 0.0, alpha: 1.0, outline };
+
+    mat4Identity(mRoot);
+    mat4Translate(mRoot, mRoot, ma.x, ma.y, ma.z);
+    mat4RotateY(mRoot, mRoot, ma.aimYaw);
+    mat4RotateZ(mRoot, mRoot, ma.bank);
+    mat4RotateX(mRoot, mRoot, ma.pitch);
+    engine.drawMesh(model.hull, mRoot, drawOpts);
+
+    const corePulse = 1.0 + Math.sin(time * (ma.brokenT > 0 ? 18 : ma.phase === 2 ? 10 : 4.5)) * 0.08;
+    mat4Scale(mPart, mRoot, corePulse, corePulse, corePulse);
+    engine.drawMesh(model.core, mPart, {
+      tint: ma.brokenT > 0 ? [1.4, 1.4, 0.6] : ma.phase === 2 ? [1.35, 0.85, 0.45] : [1, 1, 1],
+      flash: ma.flashT > 0 ? 1.0 : 0.0, alpha: 1.0, outline: 0,
+    });
+
+    const clawAngles = [0.68, -0.68, Math.PI - 0.68, -Math.PI + 0.68];
+    for (let i = 0; i < 4; i++) {
+      mat4RotateY(mPart, mRoot, clawAngles[i]);
+      mat4Translate(mPart, mPart, 0, -1.15, 2.35);
+      mat4RotateX(mPart, mPart, Math.sin(time * 3.2 + i * 1.57) * 0.12 + (ma.brokenT > 0 ? 0.25 : 0));
+      engine.drawMesh(model.clawLeg, mPart, drawOpts);
+    }
+
+    for (const [pod, podMesh, stumpMesh, side] of [
+      [ma.podL, model.wingPodL, model.podStumpL, 1],
+      [ma.podR, model.wingPodR, model.podStumpR, -1],
+    ]) {
+      mat4Translate(mPart, mRoot, side * 3.35, 0.55, -0.25);
+      if (pod && pod.alive) {
+        mat4RotateY(mPart, mPart, clamp(wrapAngle(pod.aimYaw - ma.aimYaw), -0.95, 0.95));
+        engine.drawMesh(podMesh, mPart, { flash: pod.flashT > 0 ? 1.0 : 0.0, alpha: 1.0, outline });
+      } else {
+        engine.drawMesh(stumpMesh, mPart, drawOpts);
+      }
+    }
+
+    const jetLen = (ma.phase === 2 ? 2.9 : 2.1) * (0.88 + Math.random() * 0.24);
+    for (const sx of [-0.85, 0.85]) {
+      mat4Translate(mPart, mRoot, sx, -0.15, -3.85);
+      mat4Scale(mPart, mPart, 2.4, 2.4, jetLen);
+      engine.drawMesh(assets.thrusterRed, mPart, { flash: 0, alpha: 0.92, outline: 0 });
+    }
+  }
+
+  // Resolve 5 modular slot models for Player (with live Hangar/Codex preview!) or Enemy!
+  function resolveMechModels(m) {
+    if (m.equipped) {
+      const getModel = (slot) => {
+        let partId = m.equipped[slot].id;
+        if (m === player && previewPartId && PARTS_DB[previewPartId] && PARTS_DB[previewPartId].slot === slot) {
+          partId = previewPartId;
+        }
+        const meshId = PARTS_DB[partId] ? PARTS_DB[partId].meshId : 'scrap';
+        return assets[meshId] || assets.scrap;
+      };
+      // Torso visually upgrades from Scrap chassis to highest non-scrap armor aesthetic!
+      const bpModel = getModel('backpack');
+      const armsModel = getModel('arms');
+      const legsModel = getModel('legs');
+      const headModel = getModel('head');
+      const wpnModel = getModel('weapon');
+      const torsoModel = m.equipped.arms.id !== 'arms_scrap' ? armsModel
+        : m.equipped.backpack.id !== 'bp_scrap' ? bpModel
+        : m.equipped.legs.id !== 'legs_scrap' ? legsModel
+        : assets.scrap;
+      return { headModel, torsoModel, legsModel, bpModel, armsModel, wpnModel };
+    }
+    const base = assets[m.kind] || assets.zaku;
+    return { headModel: base, torsoModel: base, legsModel: base, bpModel: base, armsModel: base, wpnModel: base };
+  }
+
   function drawArticulatedMech(m, isGhost = false, ghostCol = null, ghostAlpha = 1) {
-    const model = assets[m.kind] || assets.gundam;
+    if (m.kind === 'ma_boss') { if (!isGhost) drawColossalMABoss(m); return; }
+    if (m.kind === 'ma_pod') return;
+
+    const { headModel, torsoModel, legsModel, bpModel, armsModel, wpnModel } = resolveMechModels(m);
+    const bp = m.brokenParts || {};
     const outline = isGhost ? 0 : (pixelateMode ? 0.055 : 0.032);
     const drawOpts = isGhost
       ? { tint: ghostCol, alpha: ghostAlpha, outline: 0 }
       : { flash: m.flashT > 0 ? 1.0 : 0.0, alpha: 1.0, outline };
 
-    // Root transform (world position + lower body moveYaw + bank + pitch + scale)
     mat4Identity(mRoot);
-    mat4Translate(mRoot, mRoot, m.x, m.y + 0.78 * m.scale, m.z);
+    mat4Translate(mRoot, mRoot, m.x, m.y + 0.82 * m.scale, m.z);
     mat4RotateY(mRoot, mRoot, m.moveYaw);
     mat4RotateZ(mRoot, mRoot, m.bank);
     mat4RotateX(mRoot, mRoot, m.pitch);
     mat4Scale(mRoot, mRoot, m.scale, m.scale, m.scale);
 
-    // 1. Lower waist & skirts
-    engine.drawMesh(model.lower, mRoot, drawOpts);
+    // 1. LEGS SLOT (Lower Waist + Articulated 2-Segment Thighs & Shins)
+    engine.drawMesh(legsModel.lower, mRoot, drawOpts);
+    const swingL = -m.legSweep * 0.65 + Math.sin(time * 8) * 0.05;
+    const swingR = -m.legSweep * 0.42 - Math.sin(time * 8) * 0.05;
+    const kneeL = 0.22 + Math.abs(m.legSweep) * 0.58;
+    const kneeR = 0.16 + Math.abs(m.legSweep) * 0.42;
 
-    // 2. Articulated Left & Right Legs (kick back sleekly in flight!)
-    const swingL = -m.legSweep * 0.75 + Math.sin(time * 8) * 0.06;
-    const swingR = -m.legSweep * 0.55 - Math.sin(time * 8) * 0.06;
     mat4Translate(mPart, mRoot, 0.24, -0.05, 0);
     mat4RotateX(mPart, mPart, swingL);
-    engine.drawMesh(model.legL, mPart, drawOpts);
+    engine.drawMesh(legsModel.thighL, mPart, drawOpts);
+    if (!bp.legs) {
+      mat4Translate(mPart, mPart, 0, -0.34, 0);
+      mat4RotateX(mPart, mPart, kneeL);
+      engine.drawMesh(legsModel.shinL, mPart, drawOpts);
+    }
 
     mat4Translate(mPart, mRoot, -0.24, -0.05, 0);
     mat4RotateX(mPart, mPart, swingR);
-    engine.drawMesh(model.legR, mPart, drawOpts);
+    engine.drawMesh(legsModel.thighR, mPart, drawOpts);
+    mat4Translate(mPart, mPart, 0, -0.34, 0);
+    mat4RotateX(mPart, mPart, kneeR);
+    engine.drawMesh(legsModel.shinR, mPart, drawOpts);
 
-    // 3. Upper Torso + Oversized SD Head (rotates independently toward aimYaw!!)
+    // 2. CORE TORSO + INDEPENDENT HEAD SLOT
     const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw);
     mat4RotateY(mTorso, mRoot, torsoTwist);
-    engine.drawMesh(model.torso, mTorso, drawOpts);
+    engine.drawMesh(torsoModel.torso, mTorso, drawOpts);
+    if (!bp.head) {
+      engine.drawMesh(headModel.head, mTorso, drawOpts);
+    }
 
-    // 4. Articulated Wing Binders (spread wide during Boost / Aerial Hover / SPA!)
-    const wingAngle = m.wingOpen * 0.55;
-    mat4Translate(mPart, mTorso, 0.34, 0.46, -0.44);
-    mat4RotateY(mPart, mPart, -wingAngle * 0.5);
-    mat4RotateZ(mPart, mPart, wingAngle * 0.4);
-    engine.drawMesh(model.wingL, mPart, drawOpts);
+    // 3. BACKPACK SLOT (Backpack + Articulated Wings / Missile Pods / MA Wing Cannons!)
+    if (!bp.backpack) {
+      engine.drawMesh(bpModel.backpack, mTorso, drawOpts);
+      const wingAngle = m.wingOpen * 0.55;
+      mat4Translate(mPart, mTorso, 0.34, 0.46, -0.44);
+      mat4RotateY(mPart, mPart, -wingAngle * 0.5);
+      mat4RotateZ(mPart, mPart, wingAngle * 0.4);
+      engine.drawMesh(bpModel.wingL, mPart, drawOpts);
 
-    mat4Translate(mPart, mTorso, -0.34, 0.46, -0.44);
-    mat4RotateY(mPart, mPart, wingAngle * 0.5);
-    mat4RotateZ(mPart, mPart, -wingAngle * 0.4);
-    engine.drawMesh(model.wingR, mPart, drawOpts);
+      mat4Translate(mPart, mTorso, -0.34, 0.46, -0.44);
+      mat4RotateY(mPart, mPart, wingAngle * 0.5);
+      mat4RotateZ(mPart, mPart, -wingAngle * 0.4);
+      engine.drawMesh(bpModel.wingR, mPart, drawOpts);
+    }
 
-    // 5. Left Shield Arm
+    // 4. ARMS SLOT (Left Shield Arm + Optional 3D Hex Beam Shield)
+    const gp = m.guardPose || 0;
     mat4Translate(mPart, mTorso, 0.64, 0.52, 0);
-    mat4RotateY(mPart, mPart, 0.22);
-    engine.drawMesh(model.shieldArm, mPart, drawOpts);
+    mat4RotateY(mPart, mPart, 0.22 - gp * 0.88);
+    mat4RotateX(mPart, mPart, -gp * 0.38);
+    engine.drawMesh(armsModel.shoulderL, mPart, drawOpts);
+    if (!bp.arms) {
+      mat4Translate(mPart, mPart, 0.08, -0.24, 0.02);
+      mat4RotateX(mPart, mPart, -0.18 - gp * 0.42);
+      mat4RotateY(mPart, mPart, -gp * 0.32);
+      engine.drawMesh(armsModel.forearmL, mPart, drawOpts);
+    }
 
-    // 6. Right Weapon Arm + Ignitable 3D Beam Saber!
-    let armYaw = 0;
-    let armPitch = 0;
+    if (!isGhost && gp > 0.08 && m === player) {
+      const isJG = m.justGuardT > 0;
+      const shScale = gp * (isJG ? 1.24 : 1.05);
+      mat4Translate(mPart, mTorso, 0.0, 0.36, 1.35);
+      mat4RotateZ(mPart, mPart, time * (isJG ? 4.5 : 1.1));
+      mat4Scale(mPart, mPart, shScale, shScale, shScale);
+      engine.drawMesh(assets.beamShield, mPart, {
+        tint: isJG ? [2.1, 1.85, 0.45] : playerStats.beamShield ? [0.45, 1.35, 1.85] : [1.0, 0.65, 0.25],
+        alpha: (isJG ? 0.85 : 0.52) * gp,
+        outline: 0, doubleSided: true,
+      });
+    }
+
+    // 5. RIGHT ARM + INDEPENDENT WEAPON SLOT + MUZZLE FLASH + SABER!
+    let armYaw = 0, armPitch = 0;
+    const recoil = (m.recoilT || 0) * 1.4;
     if (m.meleeT > 0) {
       const u = 1 - m.meleeT / Math.max(0.01, m.meleeDur);
       const dir = m.meleeStep === 1 ? -1 : 1;
       armYaw = (-1.5 + u * 3.1) * dir;
       armPitch = -0.35 + u * 0.5;
     }
-    mat4Translate(mPart, mTorso, -0.64, 0.52, 0);
+    mat4Translate(mPart, mTorso, -0.64, 0.52, -recoil * 0.14);
     mat4RotateY(mPart, mPart, armYaw);
-    mat4RotateX(mPart, mPart, armPitch);
-    engine.drawMesh(model.weaponArm, mPart, drawOpts);
+    mat4RotateX(mPart, mPart, armPitch - recoil * 0.25);
+    engine.drawMesh(armsModel.shoulderR, mPart, drawOpts);
 
-    if (!isGhost && m.saberGlow > 0.05) {
-      mat4Translate(mPart, mPart, -0.10, -0.22, 0.42);
-      mat4Scale(mPart, mPart, 1, 1, m.saberGlow);
-      engine.drawMesh(model.saberBlade, mPart, { flash: 0, alpha: 1, outline: 0 });
+    mat4Translate(mPart, mPart, -0.08, -0.24, 0.02);
+    mat4RotateX(mPart, mPart, -0.10 - recoil * 0.35);
+    engine.drawMesh(armsModel.forearmR, mPart, drawOpts);
+
+    if (!bp.weapon) {
+      engine.drawMesh(wpnModel.weapon, mPart, drawOpts);
+      if (!isGhost && m.muzzleT > 0 && m.meleeT <= 0) {
+        const ms = (m.muzzleT / 0.085) * 1.15;
+        mat4Translate(mPart, mPart, 0.0, -0.01, 1.62);
+        mat4RotateZ(mPart, mPart, time * 24);
+        mat4Scale(mPart, mPart, ms, ms, ms);
+        engine.drawMesh(assets.muzzleFlash, mPart, {
+          tint: m.team === 'player' ? [1.2, 0.9, 1.2] : [1.3, 0.7, 0.3],
+          alpha: 0.92, outline: 0, doubleSided: true,
+        });
+      }
     }
 
-    // 7. Animated Glowing Jet Thruster Cones on Backpack!
-    if (!isGhost) {
+    if (!isGhost && m.saberGlow > 0.05) {
+      mat4Translate(mPart, mTorso, -0.64, 0.52, 0);
+      mat4RotateY(mPart, mPart, armYaw);
+      mat4RotateX(mPart, mPart, armPitch);
+      mat4Translate(mPart, mPart, -0.08, -0.28, 0.44);
+      mat4Scale(mPart, mPart, 1, 1, m.saberGlow);
+      engine.drawMesh(armsModel.saberBlade, mPart, { flash: 0, alpha: 1, outline: 0 });
+    }
+
+    // 6. JET THRUSTER CONES (Hidden on Scrap bareback!)
+    const hasThrusters = m === player
+      ? (PARTS_DB[m.equipped.backpack.id].rarity > 0 || PARTS_DB[m.equipped.legs.id].rarity > 0 || (previewPartId && PARTS_DB[previewPartId].rarity > 0))
+      : !bp.backpack;
+    if (!isGhost && hasThrusters) {
       const spd = Math.hypot(m.vx, m.vz);
-      const jetLen = (m.dashT > 0 ? 2.4 : 0.85 + Math.min(1.1, spd / 36)) * (0.85 + Math.random() * 0.3);
-      const coneMesh = m.kind === 'gundam' ? assets.thrusterCyan : m.kind === 'ally' ? assets.thrusterAmber : assets.thrusterRed;
-      for (const sx of [-0.22, 0.22]) {
-        mat4Translate(mPart, mTorso, sx, 0.20, -0.62);
+      const odBoost = (m === player && SLOTS.filter((s) => m.equipped[s].tier >= 2).length >= 3) ? 1.45 : 1.0;
+      const jetLen = (m.dashT > 0 ? 2.4 : 0.85 + Math.min(1.1, spd / 36)) * odBoost * (0.85 + Math.random() * 0.3);
+      const tKind = bpModel.thrusterKind || 'cyan';
+      const coneMesh = tKind === 'cyan' ? assets.thrusterCyan : tKind === 'amber' ? assets.thrusterAmber : assets.thrusterRed;
+      for (const sx of [-0.23, 0.23]) {
+        mat4Translate(mPart, mTorso, sx, 0.20, -0.64);
         mat4RotateX(mPart, mPart, -0.28);
-        mat4Scale(mPart, mPart, m.dashT > 0 ? 1.35 : 0.95, m.dashT > 0 ? 1.35 : 0.95, jetLen);
+        mat4Scale(mPart, mPart, (m.dashT > 0 ? 1.35 : 0.95) * (odBoost > 1 ? 1.2 : 1), (m.dashT > 0 ? 1.35 : 0.95) * (odBoost > 1 ? 1.2 : 1), jetLen);
         engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.92, outline: 0 });
       }
     }
   }
 
-  // Build camera-facing billboard quad on XZ/camera basis
   function pushBillboard(x, y, z, size, r, g, b, a) {
-    // Camera right is (1, 0, 0); camera up is approximately (0, 0.42, -0.90) for steep 65° view!
-    const rx = size * 0.5;
-    const uy = size * 0.24;
-    const uz = -size * 0.44;
-    engine.fxQuad(
-      [x - rx, y - uy, z - uz],
-      [x + rx, y - uy, z - uz],
-      [x + rx, y + uy, z + uz],
-      [x - rx, y + uy, z + uz],
-      r, g, b, a
-    );
+    const rx = size * 0.5, uy = size * 0.24, uz = -size * 0.44;
+    engine.fxQuad([x - rx, y - uy, z - uz], [x + rx, y - uy, z - uz], [x + rx, y + uy, z + uz], [x - rx, y + uy, z + uz], r, g, b, a);
   }
-
-  // Build flat horizontal quad at altitude y (for ground shadows & shockwave rings!)
   function pushGroundQuad(x, y, z, rad, r, g, b, a) {
-    engine.fxQuad(
-      [x - rad, y, z - rad],
-      [x + rad, y, z - rad],
-      [x + rad, y, z + rad],
-      [x - rad, y, z + rad],
-      r, g, b, a
-    );
+    engine.fxQuad([x - rad, y, z - rad], [x + rad, y, z - rad], [x + rad, y, z + rad], [x - rad, y, z + rad], r, g, b, a);
   }
-
-  // Build 3D ribbon segment between two points (faces upward toward steep camera!)
   function pushRibbon(points, r, g, b, baseAlpha, baseWidth) {
     if (points.length < 2) return;
     for (let i = 1; i < points.length; i++) {
@@ -1660,82 +2559,66 @@ export function createGame3D(engine, audio) {
       const dx = p1.x - p0.x, dz = p1.z - p0.z;
       const l = Math.hypot(dx, dz) || 1;
       const nx = -dz / l, nz = dx / l;
-      const t0 = (i - 1) / (points.length - 1);
-      const t1 = i / (points.length - 1);
-      const w0 = (p0.w ?? baseWidth) * t0;
-      const w1 = (p1.w ?? baseWidth) * t1;
-      const a = baseAlpha * t1;
+      const t0 = (i - 1) / (points.length - 1), t1 = i / (points.length - 1);
+      const w0 = (p0.w ?? baseWidth) * t0, w1 = (p1.w ?? baseWidth) * t1;
       engine.fxQuad(
         [p0.x - nx * w0, p0.y, p0.z - nz * w0],
         [p1.x - nx * w1, p1.y, p1.z - nz * w1],
         [p1.x + nx * w1, p1.y, p1.z + nz * w1],
         [p0.x + nx * w0, p0.y, p0.z + nz * w0],
-        r, g, b, a
+        r, g, b, baseAlpha * t1
       );
     }
   }
-
   function pushBeamQuad(x0, y0, z0, x1, y1, z1, width, r, g, b, a) {
     const dx = x1 - x0, dz = z1 - z0;
     const l = Math.hypot(dx, dz) || 1;
-    const nx = (-dz / l) * width * 0.5;
-    const nz = (dx / l) * width * 0.5;
-    engine.fxQuad(
-      [x0 - nx, y0, z0 - nz],
-      [x1 - nx, y1, z1 - nz],
-      [x1 + nx, y1, z1 + nz],
-      [x0 + nx, y0, z0 + nz],
-      r, g, b, a
-    );
+    const nx = (-dz / l) * width * 0.5, nz = (dx / l) * width * 0.5;
+    engine.fxQuad([x0 - nx, y0, z0 - nz], [x1 - nx, y1, z1 - nz], [x1 + nx, y1, z1 + nz], [x0 + nx, y0, z0 + nz], r, g, b, a);
   }
 
   function render() {
     collectLights();
     engine.beginScene(vpMat, cam.pos);
-
-    // 1. High-res Normal-Mapped Night Wasteland + Persistent Scorched Tracks
     engine.drawTerrain();
 
-    // 2. Solid 3D Meshes: Central Basalt Rock Ridge + Articulated 3D SD Mechs + 3D Funnels
     engine.beginMeshes();
     mat4Identity(mRock);
-    engine.drawMesh(assets.rocks.mesh, mRock, { outline: 0 });
+    if (mode === 'combat' || mode === 'gameover') {
+      engine.drawMesh(activeRocks().mesh, mRock, { outline: 0 });
+    }
 
     const allMechs = [];
-    if (player.alive) allMechs.push(player);
-    for (const a of allies) if (a.alive) allMechs.push(a);
-    for (const e of enemies) if (e.alive) allMechs.push(e);
+    if (player && player.alive) allMechs.push(player);
+    if (mode === 'combat' || mode === 'gameover') {
+      for (const e of enemies) if (e.alive) allMechs.push(e);
+    }
     for (const m of allMechs) drawArticulatedMech(m, false);
 
-    // 3D Floating Funnels!
     for (const f of funnels) {
       mat4Identity(mPart);
       mat4Translate(mPart, mPart, f.x, f.y, f.z);
       mat4RotateY(mPart, mPart, f.yaw);
       engine.drawMesh(assets.funnel, mPart, { outline: 0.025 });
     }
+    for (const g of ghosts) drawArticulatedMech(g, true, g.col, (g.life / g.maxLife) * 0.45);
 
-    // 3D Hologram Cyan/Red Afterimages!
-    for (const g of ghosts) {
-      drawArticulatedMech(g, true, g.col, (g.life / g.maxLife) * 0.45);
-    }
-
-    // 3. Soft Ground Shadows beneath every hovering SD mech (shows true 3D aerial altitude when pressing Space!)
+    // Ground shadows
     engine.fxReset();
     for (const m of allMechs) {
-      const altShrink = Math.max(0.45, 1.0 - m.y * 0.08);
-      const rad = 1.65 * m.scale * altShrink;
-      pushGroundQuad(m.x, 0.06, m.z, rad, 0.01, 0.02, 0.03, 0.62 * altShrink);
+      if (m.kind === 'ma_pod') continue;
+      const altShrink = Math.max(0.45, 1.0 - m.y * 0.07);
+      const rad = (m.kind === 'ma_boss' ? 5.6 : 1.65 * m.scale) * altShrink;
+      pushGroundQuad(m.x, 0.06, m.z, rad, 0.01, 0.02, 0.03, 0.68 * altShrink);
     }
     engine.fxFlush(vpMat, 1, false);
 
-    // 4. Soft Lit Volumetric Ochre Dust & Smoke Puffs (absorb nearby dynamic point lights!!)
+    // Dust puffs
     engine.fxReset();
     for (const p of particles) {
       if (p.kind !== 'dust') continue;
       const k = p.life / p.maxLife;
       let r = p.r * 0.32, g = p.g * 0.34, b = p.b * 0.40;
-      // Dynamically illuminate dust clouds from nearby cyan thrusters & fiery explosions!
       for (let i = 0; i < lights.length; i++) {
         const L = lights[i];
         const d = Math.hypot(p.x - L.x, p.z - L.z);
@@ -1748,51 +2631,52 @@ export function createGame3D(engine, audio) {
     }
     engine.fxFlush(vpMat, 1, false);
 
-    // 5. Additive Glowing 3D Ribbons: Thruster Contrails, Missile Smoke, Funnel Trails, Beams, Saber Arcs, Sniper Warnings!
+    // Ribbons, beams, saber arcs & telegraphs
     engine.fxReset();
-
-    // Thruster ribbons
-    if (player.alive) pushRibbon(player.thrusterTrail, 0.35, 1.6, 2.2, 0.62, 0.42);
-    for (const a of allies) if (a.alive) pushRibbon(a.thrusterTrail, 2.1, 1.1, 0.28, 0.55, 0.35);
-    for (const e of enemies) if (e.alive && e.kind === 'boss') pushRibbon(e.thrusterTrail, 2.2, 0.35, 0.2, 0.5, 0.42);
-
-    // Curling white/cyan missile smoke ribbons!
-    for (const ms of missiles) {
-      if (ms.cyan) pushRibbon(ms.trail, 0.45, 2.0, 2.5, 0.85, 0.48);
-      else pushRibbon(ms.trail, 1.05, 1.08, 1.15, 0.72, 0.42);
-    }
-    // Funnel light ribbons
+    if (player && player.alive && mode === 'combat') pushRibbon(player.thrusterTrail, 0.35, 1.6, 2.2, 0.62, 0.42);
+    for (const e of enemies) if (e.alive && (e.kind === 'boss' || e.kind === 'gundam' || e.kind === 'ally')) pushRibbon(e.thrusterTrail, 2.2, 0.35, 0.2, 0.5, 0.42);
+    for (const ms of missiles) pushRibbon(ms.trail, ms.cyan ? 0.45 : 1.05, ms.cyan ? 2.0 : 1.08, ms.cyan ? 2.5 : 1.15, ms.cyan ? 0.85 : 0.72, 0.44);
     for (const f of funnels) pushRibbon(f.trail, 0.35, 1.9, 2.4, 0.75, 0.25);
 
-    // Glowing plasma beam projectiles (outer colored halo + white-hot core!)
     for (const p of projectiles) {
       const sp = Math.hypot(p.vx, p.vz) || 1;
-      const bx = p.x - (p.vx / sp) * p.len;
-      const bz = p.z - (p.vz / sp) * p.len;
+      const bx = p.x - (p.vx / sp) * p.len, bz = p.z - (p.vz / sp) * p.len;
       pushBeamQuad(bx, p.y, bz, p.x, p.y, p.z, p.width * 2.2, p.col[0], p.col[1], p.col[2], 0.9);
       pushBeamQuad(bx, p.y + 0.05, bz, p.x, p.y + 0.05, p.z, p.width * 0.75, 2.8, 2.6, 2.8, 1.0);
     }
-
-    // Piercing Mega Beams & Funnel Lasers!
     for (const b of megaBeams) {
       const k = b.life / b.maxLife;
       pushBeamQuad(b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, b.width * (0.6 + 0.7 * k), b.col[0], b.col[1], b.col[2], k);
       pushBeamQuad(b.x0, b.y0 + 0.06, b.z0, b.x1, b.y1 + 0.06, b.z1, b.width * 0.38 * k, 3.0, 2.9, 3.0, k);
     }
 
-    // Enemy Sniper & Boss Red Telegraph Warning Laser Sightlines!
-    for (const e of enemies) {
-      if (!e.alive || e.telegraphT <= 0) continue;
-      const blink = 0.55 + 0.45 * Math.sin(time * 38);
-      const urgency = 1.0 - e.telegraphT / e.telegraphMax;
-      const x0 = e.x + Math.sin(e.telegraphYaw) * 1.8;
-      const z0 = e.z + Math.cos(e.telegraphYaw) * 1.8;
-      const x1 = x0 + Math.sin(e.telegraphYaw) * 56;
-      const z1 = z0 + Math.cos(e.telegraphYaw) * 56;
-      pushBeamQuad(x0, e.y + 1.1, z0, x1, e.y + 1.1, z1, 0.22 + urgency * 0.22, 2.5, 0.18, 0.14, 0.55 * blink + 0.35 * urgency);
+    if (mode === 'combat') {
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        if (e.telegraphT > 0) {
+          const blink = 0.55 + 0.45 * Math.sin(time * 38);
+          const urgency = 1.0 - e.telegraphT / e.telegraphMax;
+          const x0 = e.x + Math.sin(e.telegraphYaw) * 1.8, z0 = e.z + Math.cos(e.telegraphYaw) * 1.8;
+          pushBeamQuad(x0, e.y + 1.1, z0, x0 + Math.sin(e.telegraphYaw) * 56, e.y + 1.1, z0 + Math.cos(e.telegraphYaw) * 56, 0.22 + urgency * 0.22, 2.5, 0.18, 0.14, 0.55 * blink + 0.35 * urgency);
+        }
+        if (e.kind === 'ma_boss' && e.sweepTelegraphT > 0) {
+          const blink = 0.5 + 0.5 * Math.sin(time * 42);
+          const urgency = 1.0 - e.sweepTelegraphT / 1.05;
+          for (const a of [e.sweepStartYaw, wrapAngle(e.sweepStartYaw + e.sweepDir * e.sweepSpan)]) {
+            const x0 = e.x + Math.sin(a) * 4.2, z0 = e.z + Math.cos(a) * 4.2;
+            pushBeamQuad(x0, 1.15, z0, x0 + Math.sin(a) * 54, 1.15, z0 + Math.cos(a) * 54, 0.45 + urgency * 0.35, 2.6, 0.22, 0.12, 0.45 + 0.45 * blink);
+          }
+        }
+        if (e.kind === 'ma_boss' && e.sweepActiveT > 0) {
+          const fx = Math.sin(e.sweepCurYaw), fz = Math.cos(e.sweepCurYaw);
+          const x0 = e.x + fx * 4.2, z0 = e.z + fz * 4.2;
+          const pulse = 0.88 + 0.24 * Math.sin(time * 55);
+          pushBeamQuad(x0, 1.15, z0, x0 + fx * 54, 1.15, z0 + fz * 54, 3.2 * pulse, 2.7, 0.42, 0.14, 0.96);
+          pushBeamQuad(x0, 1.24, z0, x0 + fx * 54, 1.24, z0 + fz * 54, 1.25 * pulse, 3.2, 2.9, 2.4, 1.0);
+        }
+      }
     }
 
-    // 3D Curved Neon-Pink Beam Saber Crescent Ribbon Arcs!
     for (const s of slashes) {
       const u = 1 - s.life / s.maxLife;
       const alpha = (1 - u * u) * 0.95;
@@ -1800,121 +2684,159 @@ export function createGame3D(engine, audio) {
       const a0 = s.yaw - s.span * 0.5 * s.sweepDir;
       const a1 = s.yaw + s.span * 0.5 * s.sweepDir;
       const rad = s.radius * (0.85 + 0.22 * u);
-      const ptsOuter = [];
-      const ptsCore = [];
+      const ptsOuter = [], ptsCore = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const a = a0 + (a1 - a0) * t;
         const taper = Math.sin(t * Math.PI);
-        const px = s.x + Math.sin(a) * rad;
-        const pz = s.z + Math.cos(a) * rad;
+        const px = s.x + Math.sin(a) * rad, pz = s.z + Math.cos(a) * rad;
         ptsOuter.push({ x: px, y: s.y, z: pz, w: (s.heavy ? 1.85 : 1.25) * taper });
         ptsCore.push({ x: px, y: s.y + 0.08, z: pz, w: (s.heavy ? 0.65 : 0.45) * taper });
       }
-      pushRibbon(ptsOuter, 2.5, 0.25, 1.85, alpha, 1.2);
+      pushRibbon(ptsOuter, 2.5, s.warm ? 0.65 : 0.25, s.warm ? 0.18 : 1.85, alpha, 1.2);
       pushRibbon(ptsCore, 3.0, 2.7, 3.0, alpha, 0.5);
     }
     engine.fxFlush(vpMat, 0, true);
 
-    // 6. Additive Glowing Fireballs & Bright Sparks
+    // Fireballs, sparks, charge orb & night embers
     engine.fxReset();
     for (const p of particles) {
       if (p.kind === 'dust') continue;
       const k = p.life / p.maxLife;
-      if (p.kind === 'fire') {
-        pushBillboard(p.x, p.y, p.z, p.size * 1.4, p.r * k, p.g * k * k, p.b * k * k, k * 0.92);
-      } else {
-        pushBillboard(p.x, p.y, p.z, p.size, p.r, p.g, p.b, k);
-      }
+      if (p.kind === 'fire') pushBillboard(p.x, p.y, p.z, p.size * 1.4, p.r * k, p.g * k * k, p.b * k * k, k * 0.92);
+      else pushBillboard(p.x, p.y, p.z, p.size, p.r, p.g, p.b, k);
     }
-    // Player Charge-Up Muzzle Orb (when holding LMB > 0.25s!)
-    if (player.alive && input.chargeT > 0.22) {
+    if (mode === 'combat' && player.alive && input.chargeT > 0.22 && playerStats.chargeMode !== 'none') {
       const ch = clamp((input.chargeT - 0.22) / 0.25, 0, 1);
-      const mx = player.x + Math.sin(player.aimYaw) * 2.1;
-      const mz = player.z + Math.cos(player.aimYaw) * 2.1;
-      pushBillboard(mx, player.y + 1.15, mz, 0.9 + ch * 1.6, 2.4, 0.55 + ch * 1.6, 2.4, 0.9);
+      pushBillboard(player.x + Math.sin(player.aimYaw) * 2.1, player.y + 1.15, player.z + Math.cos(player.aimYaw) * 2.1, 0.9 + ch * 1.6, 2.4, 0.55 + ch * 1.6, 2.4, 0.9);
+    }
+    for (const em of nightEmbers) {
+      const flicker = 0.6 + 0.4 * Math.sin(time * 6 + em.phase);
+      pushBillboard(em.x, em.y, em.z, em.size, 2.2 * flicker, 0.85 * flicker, 0.25 * flicker, 0.65);
     }
     engine.fxFlush(vpMat, 1, true);
 
-    // 7. Expanding Glowing 3D Shockwave Rings!
+    // Shockwave rings + Hangar turntable pedestal glow ring!
     engine.fxReset();
     for (const r of rings) {
       const u = 1 - r.life / r.maxLife;
       const rad = r.r0 + (r.r1 - r.r0) * (1 - (1 - u) * (1 - u));
       pushGroundQuad(r.x, r.y, r.z, rad, r.col[0], r.col[1], r.col[2], (1 - u) * 0.85);
     }
+    if (mode === 'hangar' || mode === 'codex' || mode === 'title') {
+      pushGroundQuad(player.x, 0.14, player.z, 3.2, 0.35, 1.75, 2.2, 0.55);
+      pushGroundQuad(player.x, 0.15, player.z, 2.2, 1.8, 1.35, 0.45, 0.32);
+    }
+    if (mode === 'combat') {
+      for (const e of enemies) {
+        if (e.alive && e.kind === 'ma_boss' && e.repulsorT > 0) {
+          const u = 1 - e.repulsorT / 0.85;
+          pushGroundQuad(e.x, 0.25, e.z, 15.0, 2.6, 0.35, 0.14, 0.35 + 0.55 * u);
+          pushGroundQuad(e.x, 0.28, e.z, 3.5 + 11.5 * u, 2.8, 1.4, 0.3, 0.85);
+        }
+      }
+    }
     engine.fxFlush(vpMat, 2, true);
 
-    // 8. HDR Gaussian Bloom + ACES Filmic Tone Mapping + Optional HD-2D Pixelate Composite!
-    engine.endSceneAndPost({
-      pixelate: pixelateMode,
-      chroma,
-      flash: screenFlash,
-      slowMo: slowMoBlend,
-      time,
-    });
+    engine.endSceneAndPost({ pixelate: pixelateMode, chroma, flash: screenFlash, slowMo: slowMoBlend, time });
+  }
+
+  function getCampaignState() {
+    return {
+      mode,
+      stage,
+      currentSector,
+      nextSectorChoices,
+      reactorCap,
+      energyCores,
+      lootPool,
+      lootClaimed,
+      previewPartId,
+      equipped: player ? player.equipped : null,
+      stats: playerStats,
+      hp: player ? player.hp : 0,
+      maxHp: player ? player.maxHp : 680,
+      kills,
+      evades,
+      parries,
+      partBreaksRun,
+      victoryAchieved,
+      devUnlocked,
+      devPresetName: devPresetIdx >= 0 ? ULTIMATE_BUILDS[devPresetIdx].name : null,
+      meta,
+      evolveCosts: SLOTS.reduce((acc, s) => { acc[s] = getEvolveCost(s); return acc; }, {}),
+    };
   }
 
   function getHudData(w, h) {
+    if (mode !== 'combat') return { mode };
+
     const locked = getLockedEnemy();
-    const playerScreen = player.alive
-      ? projectPoint(vpMat, player.x, player.y + 1.1, player.z, w, h)
-      : null;
+    const playerScreen = player.alive ? projectPoint(vpMat, player.x, player.y + 1.1, player.z, w, h) : null;
 
     let lockScreen = null;
     const otherEnemyMarkers = [];
-    const kindNames = { zaku: 'ZAKU II', sniper: 'DOM SNIPER', boss: 'CRIMSON ACE' };
+    const kindNames = {
+      zaku: 'ZAKU II', sniper: 'DOM SNIPER', ally: 'ROGUE RED WING',
+      gundam: 'ROGUE RX-F', boss: 'CRIMSON ACE', ma_boss: 'MA-09 ECLIPSE',
+    };
 
     for (const e of enemies) {
       if (!e.alive) continue;
-      const p = projectPoint(vpMat, e.x, e.y + 1.2, e.z, w, h);
+      const yOff = e.kind === 'ma_boss' ? 1.8 : 1.2;
+      const p = projectPoint(vpMat, e.x, e.y + yOff, e.z, w, h);
       if (!p) continue;
+      const isBossLike = e.kind === 'boss' || e.kind === 'ma_boss';
+      const eName = e.kind === 'ma_pod'
+        ? (e.podSide > 0 ? 'ECLIPSE · L-POD' : 'ECLIPSE · R-POD')
+        : (kindNames[e.kind] || 'ENEMY MS');
       if (locked && e.id === locked.id) {
+        const canTagPart = e.kind !== 'ma_boss' && e.kind !== 'ma_pod';
         lockScreen = {
-          x: p.x,
-          y: p.y,
+          x: p.x, y: p.y,
           dist: Math.round(Math.hypot(e.x - player.x, e.z - player.z) * 1.8),
-          isBoss: e.kind === 'boss',
+          isBoss: isBossLike,
+          isMA: e.kind === 'ma_boss',
           broken: e.brokenT > 0,
           hpRatio: e.hp / e.maxHp,
-          name: kindNames[e.kind] || 'ENEMY MS',
+          name: eName,
           snap: lockSnapT / 0.30,
+          canTagPart,
+          breakSlot: breakTargetSlot,
+          breakSlotCn: SLOT_META[breakTargetSlot].cn,
+          breakAlreadyDone: canTagPart && !!e.brokenParts[breakTargetSlot],
+          breakRatio: canTagPart ? clamp(e.partBreakProg / Math.max(1, e.partBreakMax), 0, 1) : 0,
+          brokenParts: e.brokenParts,
         };
       } else {
-        otherEnemyMarkers.push({
-          x: p.x,
-          y: p.y,
-          hpRatio: e.hp / e.maxHp,
-          isBoss: e.kind === 'boss',
-        });
+        otherEnemyMarkers.push({ x: p.x, y: p.y, hpRatio: e.hp / e.maxHp, isBoss: isBossLike, isPod: e.kind === 'ma_pod' });
       }
     }
 
-    const boss = enemies.find((e) => e.alive && e.kind === 'boss') || null;
+    const boss = enemies.find((e) => e.alive && (e.kind === 'ma_boss' || e.kind === 'boss' || e.kind === 'gundam' || e.kind === 'ally')) || null;
     const screenPopups = [];
     for (const p of popups) {
       const sp = projectPoint(vpMat, p.x, p.y, p.z, w, h);
-      if (sp) {
-        screenPopups.push({
-          x: sp.x, y: sp.y,
-          text: p.text, color: p.color, big: p.big,
-          alpha: clamp(p.life / (p.maxLife * 0.45), 0, 1),
-        });
-      }
+      if (sp) screenPopups.push({ x: sp.x, y: sp.y, text: p.text, color: p.color, big: p.big, alpha: clamp(p.life / (p.maxLife * 0.45), 0, 1) });
     }
 
     return {
+      mode,
       time,
-      wave,
+      wave: stage,
+      sectorTitle: currentSector.title,
       waveBannerT,
+      waveBannerText,
       kills,
       combo,
       comboT,
       evades,
-      gameOver,
+      parries,
+      partBreaksRun,
+      energyCores,
       pixelateMode,
       lockOnEnabled,
-      chargeRatio: input.chargeT > 0.22 ? clamp((input.chargeT - 0.22) / 0.23, 0, 1) : 0,
+      chargeRatio: (playerStats.chargeMode !== 'none' && input.chargeT > 0.22) ? clamp((input.chargeT - 0.22) / 0.23, 0, 1) : 0,
       playerScreen,
       lockScreen,
       otherEnemyMarkers,
@@ -1925,13 +2847,25 @@ export function createGame3D(engine, audio) {
         reloadT: player.reloadT,
         funnelCd: player.funnelCd, funnelMaxCd: player.funnelMaxCd,
         spa: player.spa,
+        guarding: player.guarding,
+        justGuardActive: player.justGuardT > 0,
+        guardBreakT: player.guardBreakT,
         altitude: Math.round((player.y - 0.8) * 10),
+        equipped: player.equipped,
+        stats: playerStats,
       },
-      allies: allies.map((a) => ({ hp: a.hp, maxHp: a.maxHp, alive: a.alive })),
       boss: boss ? {
+        name: kindNames[boss.kind] || 'ACE TARGET',
+        isMA: boss.kind === 'ma_boss',
+        phase: boss.phase,
         hp: boss.hp, maxHp: boss.maxHp,
         stagger: boss.stagger, maxStagger: boss.maxStagger,
         brokenT: boss.brokenT,
+        brokenMax: boss.kind === 'ma_boss' ? 6.0 : 5.0,
+        podLAlive: boss.podL ? boss.podL.alive : false,
+        podRAlive: boss.podR ? boss.podR.alive : false,
+        podLRatio: boss.podL && boss.podL.alive ? boss.podL.hp / boss.podL.maxHp : 0,
+        podRRatio: boss.podR && boss.podR.alive ? boss.podR.hp / boss.podR.maxHp : 0,
       } : null,
       popups: screenPopups,
     };
@@ -1941,10 +2875,33 @@ export function createGame3D(engine, audio) {
     input,
     step,
     render,
-    reset,
+    getHudData,
+    getCampaignState,
+    setOnStateChange(fn) { onStateChange = fn; fn(getCampaignState()); },
+    get mode() { return mode; },
+    // Campaign & Hangar actions
+    startNewRun,
+    reset: () => startNewRun(),
+    spawnMABossEncounter,
+    pickLoot,
+    salvageAllLoot,
+    evolveSlot,
+    expandReactor,
+    proceedFromHangar,
+    continueEndless,
+    selectSector,
+    openCodex,
+    closeCodex,
+    setStarterBlueprint,
+    setPreviewPart,
+    devCycleUltimateBuild,
+    devUnlockAllAndOpenArchive,
+    devEquipPart,
+    // Combat controls
     cycleTarget,
     toggleLockOn,
-    getHudData,
+    cycleBreakTargetSlot,
+    setBreakTargetSlot,
     togglePixelMode() { pixelateMode = !pixelateMode; return pixelateMode; },
     toggleLockedCam() { cam.lockedCenter = !cam.lockedCenter; return cam.lockedCenter; },
     adjustZoom(delta) { cam.zoom = clamp(cam.zoom + delta, 0.72, 1.45); return cam.zoom; },
