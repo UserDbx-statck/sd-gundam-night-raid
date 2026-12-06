@@ -271,7 +271,7 @@ export function createGame3D(engine, audio) {
       x: -20, z: 10, y: 0.9,
       yaw: 1.0,
       hp: 680,
-      scale: 1.08,
+      scale: 0.96,
       radius: 1.35,
       equipped,
     });
@@ -2145,17 +2145,18 @@ export function createGame3D(engine, audio) {
 
   function stepCamera(rawDt) {
     const aspect = input.viewW / Math.max(1, input.viewH);
-    // Live Heroic Close-Up 3D Orbit Camera in Title / Hangar / Codex!
+    // Live Heroic Medium-Wide Atmospheric Orbit Camera in Title / Hangar / Codex!
+    // Pulled back so sharp real-scale silhouettes, wings & night lighting look sleek and cinematic!
     if (mode === 'title' || mode === 'hangar' || mode === 'codex' || mode === 'sector_select' || mode === 'victory') {
-      cam.orbitAngle += rawDt * 0.45;
-      const dist = mode === 'title' ? 12.2 : mode === 'hangar' ? 10.6 : 10.0;
-      const height = mode === 'title' ? 6.8 : 5.4;
-      const lookOffX = mode === 'codex' ? -2.4 : 0; // Center mech in Hangar, frame squarely in open left 44% in Archive!
+      cam.orbitAngle += rawDt * 0.42;
+      const dist = mode === 'title' ? 18.2 : mode === 'hangar' ? 16.0 : 15.8;
+      const height = mode === 'title' ? 11.4 : 9.6;
+      const lookOffX = mode === 'codex' ? -3.8 : 0; // Center in Hangar, open left 44% in Archive!
       const px = player ? player.x : 0;
       const pz = player ? player.z : 0;
       cam.pos = [px + Math.sin(cam.orbitAngle) * dist, height, pz + Math.cos(cam.orbitAngle) * dist];
       mat4Perspective(projMat, (40 * Math.PI) / 180, aspect, 0.5, 220.0);
-      mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], px + lookOffX, 1.8, pz, 0, 1, 0);
+      mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], px + lookOffX, 1.85, pz, 0, 1, 0);
       mat4Multiply(vpMat, projMat, viewMat);
       mat4Invert(invVPMat, vpMat);
       return;
@@ -2407,36 +2408,36 @@ export function createGame3D(engine, audio) {
       : { flash: m.flashT > 0 ? 1.0 : 0.0, alpha: 1.0, outline };
 
     mat4Identity(mRoot);
-    mat4Translate(mRoot, mRoot, m.x, m.y + 0.82 * m.scale, m.z);
+    mat4Translate(mRoot, mRoot, m.x, m.y + 1.44 * m.scale, m.z);
     mat4RotateY(mRoot, mRoot, m.moveYaw);
     mat4RotateZ(mRoot, mRoot, m.bank);
     mat4RotateX(mRoot, mRoot, m.pitch);
     mat4Scale(mRoot, mRoot, m.scale, m.scale, m.scale);
 
-    // 1. LEGS SLOT (Lower Waist + Articulated 2-Segment Thighs & Shins)
+    // 1. LEGS SLOT (Lower Waist + Long 5.5-Head Articulated 2-Segment Thighs & Shins!)
     engine.drawMesh(legsModel.lower, mRoot, drawOpts);
-    const swingL = -m.legSweep * 0.65 + Math.sin(time * 8) * 0.05;
-    const swingR = -m.legSweep * 0.42 - Math.sin(time * 8) * 0.05;
-    const kneeL = 0.22 + Math.abs(m.legSweep) * 0.58;
+    const swingL = -m.legSweep * 0.62 + Math.sin(time * 8) * 0.04;
+    const swingR = -m.legSweep * 0.40 - Math.sin(time * 8) * 0.04;
+    const kneeL = 0.24 + Math.abs(m.legSweep) * 0.55;
     const kneeR = 0.16 + Math.abs(m.legSweep) * 0.42;
 
-    mat4Translate(mPart, mRoot, 0.24, -0.05, 0);
+    mat4Translate(mPart, mRoot, 0.22, -0.06, 0);
     mat4RotateX(mPart, mPart, swingL);
     engine.drawMesh(legsModel.thighL, mPart, drawOpts);
     if (!bp.legs) {
-      mat4Translate(mPart, mPart, 0, -0.34, 0);
+      mat4Translate(mPart, mPart, 0, -0.62, 0);
       mat4RotateX(mPart, mPart, kneeL);
       engine.drawMesh(legsModel.shinL, mPart, drawOpts);
     }
 
-    mat4Translate(mPart, mRoot, -0.24, -0.05, 0);
+    mat4Translate(mPart, mRoot, -0.22, -0.06, 0);
     mat4RotateX(mPart, mPart, swingR);
     engine.drawMesh(legsModel.thighR, mPart, drawOpts);
-    mat4Translate(mPart, mPart, 0, -0.34, 0);
+    mat4Translate(mPart, mPart, 0, -0.62, 0);
     mat4RotateX(mPart, mPart, kneeR);
     engine.drawMesh(legsModel.shinR, mPart, drawOpts);
 
-    // 2. CORE TORSO + INDEPENDENT HEAD SLOT
+    // 2. CORE TORSO + INDEPENDENT REAL-SCALE HEAD SLOT
     const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw);
     mat4RotateY(mTorso, mRoot, torsoTwist);
     engine.drawMesh(torsoModel.torso, mTorso, drawOpts);
@@ -2444,29 +2445,29 @@ export function createGame3D(engine, audio) {
       engine.drawMesh(headModel.head, mTorso, drawOpts);
     }
 
-    // 3. BACKPACK SLOT (Backpack + Articulated Wings / Missile Pods / MA Wing Cannons!)
+    // 3. BACKPACK SLOT (Backpack + Wide-Span Swept Wings / Over-the-Shoulder MA Pods!)
     if (!bp.backpack) {
       engine.drawMesh(bpModel.backpack, mTorso, drawOpts);
-      const wingAngle = m.wingOpen * 0.55;
-      mat4Translate(mPart, mTorso, 0.34, 0.46, -0.44);
-      mat4RotateY(mPart, mPart, -wingAngle * 0.5);
-      mat4RotateZ(mPart, mPart, wingAngle * 0.4);
+      const wingAngle = m.wingOpen * 0.52;
+      mat4Translate(mPart, mTorso, 0.34, 0.68, -0.38);
+      mat4RotateY(mPart, mPart, -wingAngle * 0.45);
+      mat4RotateZ(mPart, mPart, wingAngle * 0.35);
       engine.drawMesh(bpModel.wingL, mPart, drawOpts);
 
-      mat4Translate(mPart, mTorso, -0.34, 0.46, -0.44);
-      mat4RotateY(mPart, mPart, wingAngle * 0.5);
-      mat4RotateZ(mPart, mPart, -wingAngle * 0.4);
+      mat4Translate(mPart, mTorso, -0.34, 0.68, -0.38);
+      mat4RotateY(mPart, mPart, wingAngle * 0.45);
+      mat4RotateZ(mPart, mPart, -wingAngle * 0.35);
       engine.drawMesh(bpModel.wingR, mPart, drawOpts);
     }
 
     // 4. ARMS SLOT (Left Shield Arm + Optional 3D Hex Beam Shield)
     const gp = m.guardPose || 0;
-    mat4Translate(mPart, mTorso, 0.64, 0.52, 0);
-    mat4RotateY(mPart, mPart, 0.22 - gp * 0.88);
+    mat4Translate(mPart, mTorso, 0.68, 0.76, 0);
+    mat4RotateY(mPart, mPart, 0.20 - gp * 0.88);
     mat4RotateX(mPart, mPart, -gp * 0.38);
     engine.drawMesh(armsModel.shoulderL, mPart, drawOpts);
     if (!bp.arms) {
-      mat4Translate(mPart, mPart, 0.08, -0.24, 0.02);
+      mat4Translate(mPart, mPart, 0.08, -0.38, 0.02);
       mat4RotateX(mPart, mPart, -0.18 - gp * 0.42);
       mat4RotateY(mPart, mPart, -gp * 0.32);
       engine.drawMesh(armsModel.forearmL, mPart, drawOpts);
@@ -2475,7 +2476,7 @@ export function createGame3D(engine, audio) {
     if (!isGhost && gp > 0.08 && m === player) {
       const isJG = m.justGuardT > 0;
       const shScale = gp * (isJG ? 1.24 : 1.05);
-      mat4Translate(mPart, mTorso, 0.0, 0.36, 1.35);
+      mat4Translate(mPart, mTorso, 0.0, 0.56, 1.45);
       mat4RotateZ(mPart, mPart, time * (isJG ? 4.5 : 1.1));
       mat4Scale(mPart, mPart, shScale, shScale, shScale);
       engine.drawMesh(assets.beamShield, mPart, {
@@ -2485,7 +2486,7 @@ export function createGame3D(engine, audio) {
       });
     }
 
-    // 5. RIGHT ARM + INDEPENDENT WEAPON SLOT + MUZZLE FLASH + SABER!
+    // 5. RIGHT ARM + INDEPENDENT REAL-SCALE WEAPON SLOT + MUZZLE FLASH + SABER!
     let armYaw = 0, armPitch = 0;
     const recoil = (m.recoilT || 0) * 1.4;
     if (m.meleeT > 0) {
@@ -2494,12 +2495,12 @@ export function createGame3D(engine, audio) {
       armYaw = (-1.5 + u * 3.1) * dir;
       armPitch = -0.35 + u * 0.5;
     }
-    mat4Translate(mPart, mTorso, -0.64, 0.52, -recoil * 0.14);
+    mat4Translate(mPart, mTorso, -0.68, 0.76, -recoil * 0.14);
     mat4RotateY(mPart, mPart, armYaw);
     mat4RotateX(mPart, mPart, armPitch - recoil * 0.25);
     engine.drawMesh(armsModel.shoulderR, mPart, drawOpts);
 
-    mat4Translate(mPart, mPart, -0.08, -0.24, 0.02);
+    mat4Translate(mPart, mPart, -0.08, -0.38, 0.02);
     mat4RotateX(mPart, mPart, -0.10 - recoil * 0.35);
     engine.drawMesh(armsModel.forearmR, mPart, drawOpts);
 
@@ -2507,7 +2508,7 @@ export function createGame3D(engine, audio) {
       engine.drawMesh(wpnModel.weapon, mPart, drawOpts);
       if (!isGhost && m.muzzleT > 0 && m.meleeT <= 0) {
         const ms = (m.muzzleT / 0.085) * 1.15;
-        mat4Translate(mPart, mPart, 0.0, -0.01, 1.62);
+        mat4Translate(mPart, mPart, 0.0, -0.01, 2.08);
         mat4RotateZ(mPart, mPart, time * 24);
         mat4Scale(mPart, mPart, ms, ms, ms);
         engine.drawMesh(assets.muzzleFlash, mPart, {
@@ -2518,10 +2519,10 @@ export function createGame3D(engine, audio) {
     }
 
     if (!isGhost && m.saberGlow > 0.05) {
-      mat4Translate(mPart, mTorso, -0.64, 0.52, 0);
+      mat4Translate(mPart, mTorso, -0.68, 0.76, 0);
       mat4RotateY(mPart, mPart, armYaw);
       mat4RotateX(mPart, mPart, armPitch);
-      mat4Translate(mPart, mPart, -0.08, -0.28, 0.44);
+      mat4Translate(mPart, mPart, -0.08, -0.40, 0.50);
       mat4Scale(mPart, mPart, 1, 1, m.saberGlow);
       engine.drawMesh(armsModel.saberBlade, mPart, { flash: 0, alpha: 1, outline: 0 });
     }
@@ -2536,8 +2537,8 @@ export function createGame3D(engine, audio) {
       const jetLen = (m.dashT > 0 ? 2.4 : 0.85 + Math.min(1.1, spd / 36)) * odBoost * (0.85 + Math.random() * 0.3);
       const tKind = bpModel.thrusterKind || 'cyan';
       const coneMesh = tKind === 'cyan' ? assets.thrusterCyan : tKind === 'amber' ? assets.thrusterAmber : assets.thrusterRed;
-      for (const sx of [-0.23, 0.23]) {
-        mat4Translate(mPart, mTorso, sx, 0.20, -0.64);
+      for (const sx of [-0.22, 0.22]) {
+        mat4Translate(mPart, mTorso, sx, 0.36, -0.58);
         mat4RotateX(mPart, mPart, -0.28);
         mat4Scale(mPart, mPart, (m.dashT > 0 ? 1.35 : 0.95) * (odBoost > 1 ? 1.2 : 1), (m.dashT > 0 ? 1.35 : 0.95) * (odBoost > 1 ? 1.2 : 1), jetLen);
         engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.92, outline: 0 });
