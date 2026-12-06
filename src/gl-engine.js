@@ -1,0 +1,1051 @@
+// Zero-Dependency WebGL 2 High-End 3D Renderer + Night Normal-Mapped Terrain + HDR Bloom Pipeline
+//
+// Features:
+// - Real 3D geometry with per-vertex color/emissive, Fresnel rim lighting, cold moonlight & 24 dynamic 3D point lights!
+// - Inverted-hull crisp 3D dark silhouette outline pass for Q-version SD mechs (HD-2D anime mecha punch!)
+// - High-res procedural Normal-Mapped cracked desert/ash wasteland + real-time GPU scorched drift-track decal canvas!
+// - 3D additive & alpha-blended volumetric ribbon trails (saber arcs, thruster contrails, curling missile smoke, lasers)
+// - Soft lit volumetric dust & smoke billboards that glow dynamically from nearby thrusters & explosions!
+// - Multi-pass HDR Gaussian Bloom + ACES Filmic Tone Mapping + Vignette + Chromatic Aberration + Optional HD-2D Pixelate mode!
+
+import { mat4Create, mat4Multiply } from './math.js';
+
+const MAX_LIGHTS = 24;
+
+// ─── SHADER SOURCES ──────────────────────────────────────────────────────────
+
+const MESH_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec3 aCol;
+layout(location=3) in float aEmissive;
+
+uniform mat4 uVP;
+uniform mat4 uModel;
+uniform float uOutlineExpand;
+
+out vec3 vWorldPos;
+out vec3 vNorm;
+out vec3 vCol;
+out float vEmissive;
+
+void main() {
+  vec4 wp = uModel * vec4(aPos + aNorm * uOutlineExpand, 1.0);
+  vWorldPos = wp.xyz;
+  vNorm = normalize(mat3(uModel) * aNorm);
+  vCol = aCol;
+  vEmissive = aEmissive;
+  gl_Position = uVP * wp;
+}
+`;
+
+const MESH_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNorm;
+in vec3 vCol;
+in float vEmissive;
+
+uniform vec3 uCamPos;
+uniform vec3 uTint;
+uniform float uFlash;
+uniform float uAlpha;
+uniform float uOutlineMode;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[${MAX_LIGHTS}]; // xyz = pos, w = radius
+uniform vec4 uLightColInt[${MAX_LIGHTS}]; // rgb = color, a = intensity
+
+out vec4 fragColor;
+
+void main() {
+  if (uOutlineMode > 0.5) {
+    fragColor = vec4(0.03, 0.04, 0.06, uAlpha);
+    return;
+  }
+
+  vec3 N = normalize(vNorm);
+  vec3 V = normalize(uCamPos - vWorldPos);
+
+  // Base armor color with optional tint
+  vec3 albedo = vCol * uTint;
+
+  // Emissive parts (eyes, vernier glow, beam saber core) bypass shadow & go straight into HDR!
+  if (vEmissive > 0.05) {
+    vec3 em = albedo * (1.0 + vEmissive * 2.4);
+    em = mix(em, vec3(3.2, 3.0, 2.8), uFlash);
+    fragColor = vec4(em, uAlpha);
+    return;
+  }
+
+  // Cold atmospheric night moonlight key light + deep shadow fill (true linear-space night values!)
+  vec3 Lmoon = normalize(vec3(-0.45, 0.85, -0.35));
+  float ndl = dot(N, Lmoon);
+  float diff = mix(0.16, 0.72, smoothstep(-0.25, 0.55, ndl));
+  vec3 Hmoon = normalize(Lmoon + V);
+  float specMoon = pow(max(0.0, dot(N, Hmoon)), 28.0) * 0.28;
+
+  // Deep moody night ambient (keeps dark basalt rocks dark & white SD Gundam crisp!)
+  vec3 ambient = mix(vec3(0.015, 0.022, 0.036), vec3(0.045, 0.062, 0.095), N.y * 0.5 + 0.5);
+  vec3 col = albedo * (ambient + vec3(0.28, 0.36, 0.50) * diff) + vec3(0.32, 0.44, 0.62) * specMoon;
+
+  // Crisp Fresnel rim light so dark mechs & rocks silhouette sharply against dark night terrain!
+  float rim = pow(1.0 - max(0.0, dot(N, V)), 3.5);
+  col += vec3(0.16, 0.28, 0.44) * rim * 0.48;
+
+  // Dynamic 3D combat point lights (cyan thrusters, explosions, neon saber, beams!)
+  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+    if (i >= uLightCount) break;
+    vec3 lPos = uLightPosRad[i].xyz;
+    float lRad = uLightPosRad[i].w;
+    vec3 lVec = lPos - vWorldPos;
+    float dist = length(lVec);
+    if (dist < lRad) {
+      vec3 L = lVec / max(dist, 0.001);
+      float att = 1.0 - dist / lRad;
+      att = att * att * uLightColInt[i].a;
+      float ld = max(0.14, dot(N, L) * 0.86 + 0.14);
+      vec3 H = normalize(L + V);
+      float sp = pow(max(0.0, dot(N, H)), 22.0) * 0.42;
+      col += (albedo * ld + vec3(sp * 0.6)) * uLightColInt[i].rgb * att * 0.55;
+    }
+  }
+
+  // Hit-flash white-hot metallic impact
+  col = mix(col, vec3(2.8, 2.7, 2.5), uFlash);
+  fragColor = vec4(col, uAlpha);
+}
+`;
+
+// High-craft Normal-Mapped Night Wasteland Terrain Shader + Persistent Scorched Decal Tracks!
+const TERRAIN_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec2 aUV;
+
+uniform mat4 uVP;
+out vec3 vWorldPos;
+out vec2 vUV;
+
+void main() {
+  vWorldPos = aPos;
+  vUV = aUV;
+  gl_Position = uVP * vec4(aPos, 1.0);
+}
+`;
+
+const TERRAIN_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec2 vUV;
+
+uniform sampler2D uAlbedoTex;
+uniform sampler2D uNormalTex;
+uniform sampler2D uDecalTex;
+uniform vec3 uCamPos;
+uniform vec2 uArenaHalf;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[${MAX_LIGHTS}];
+uniform vec4 uLightColInt[${MAX_LIGHTS}];
+
+out vec4 fragColor;
+
+void main() {
+  vec3 baseCol = texture(uAlbedoTex, vUV).rgb;
+  vec3 nMap = texture(uNormalTex, vUV).rgb * 2.0 - 1.0;
+  // Convert tangent-space normal (x, y, z) onto horizontal XZ ground plane (N = x, z, y)
+  vec3 N = normalize(vec3(nMap.x * 1.45, max(0.22, nMap.z), nMap.y * 1.45));
+
+  // Persistent scorched boost-drift skid tracks & crater blast burns (darkens & roughens ground!)
+  vec4 decal = texture(uDecalTex, vUV);
+  float scorch = decal.r;
+  float glowEmber = decal.g;
+  baseCol *= (1.0 - scorch * 0.82);
+
+  vec3 V = normalize(uCamPos - vWorldPos);
+  vec3 Lmoon = normalize(vec3(-0.42, 0.72, -0.52));
+  float moonDiff = max(0.0, dot(N, Lmoon));
+  vec3 Hmoon = normalize(Lmoon + V);
+  float moonSpec = pow(max(0.0, dot(N, Hmoon)), 34.0) * (1.0 - scorch) * 0.09;
+
+  // TRUE DEEP NIGHT DOOMSDAY WASTELAND (linear ~0.02-0.06 -> sRGB dark slate-charcoal like Douyin video!)
+  vec3 col = baseCol * (vec3(0.022, 0.030, 0.046) + vec3(0.065, 0.082, 0.112) * moonDiff)
+           + vec3(0.12, 0.16, 0.24) * moonSpec;
+
+  // Subtle glowing heat embers along fresh mega-beam burns
+  col += vec3(2.8, 0.72, 0.18) * glowEmber;
+
+  // 24 Real-time Dynamic 3D Point Lights illuminating every micro-crack & sand ridge!
+  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+    if (i >= uLightCount) break;
+    vec3 lPos = uLightPosRad[i].xyz;
+    float lRad = uLightPosRad[i].w;
+    vec3 lVec = lPos - vWorldPos;
+    float dist = length(lVec);
+    if (dist < lRad) {
+      vec3 L = lVec / max(dist, 0.001);
+      float att = 1.0 - dist / lRad;
+      att = att * att * uLightColInt[i].a;
+      float ld = max(0.16, dot(N, L));
+      vec3 H = normalize(L + V);
+      float sp = pow(max(0.0, dot(N, H)), 24.0) * (1.0 - scorch * 0.65) * 0.28;
+      col += (baseCol * 0.62 * ld + vec3(sp)) * uLightColInt[i].rgb * att;
+    }
+  }
+
+  // Subtle tactical hazard border line near arena edge
+  float edge = min(uArenaHalf.x - abs(vWorldPos.x), uArenaHalf.y - abs(vWorldPos.z));
+  if (edge < 2.2) {
+    float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.35));
+    float line = smoothstep(0.6, 0.0, abs(edge - 0.8));
+    col += vec3(0.95, 0.38, 0.14) * line * (0.4 + 0.6 * stripe);
+    col *= smoothstep(-2.0, 1.2, edge) * 0.6 + 0.4;
+  }
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// Volumetric 3D Effects Shader (Ribbons, Soft Lit Dust Puffs, Sparks, Rings, Laser Beams)
+const FX_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec2 aUV;
+layout(location=2) in vec4 aCol;
+
+uniform mat4 uVP;
+out vec2 vUV;
+out vec4 vCol;
+
+void main() {
+  vUV = aUV;
+  vCol = aCol;
+  gl_Position = uVP * vec4(aPos, 1.0);
+}
+`;
+
+const FX_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec4 vCol;
+uniform int uMode; // 0 = ribbon/solid, 1 = soft radial smoke/dust puff, 2 = sharp glowing ring
+
+out vec4 fragColor;
+
+void main() {
+  if (uMode == 1) {
+    vec2 d = vUV * 2.0 - 1.0;
+    float r2 = dot(d, d);
+    if (r2 > 1.0) discard;
+    float soft = pow(1.0 - r2, 1.65);
+    fragColor = vec4(vCol.rgb, vCol.a * soft);
+  } else if (uMode == 2) {
+    vec2 d = vUV * 2.0 - 1.0;
+    float r = length(d);
+    float ring = smoothstep(0.18, 0.0, abs(r - 0.82));
+    if (ring < 0.01) discard;
+    fragColor = vec4(vCol.rgb * ring, vCol.a * ring);
+  } else {
+    // Ribbon cross-section soft core fade (vUV.y = 0..1 across width)
+    float edge = sin(clamp(vUV.y, 0.0, 1.0) * 3.14159265);
+    float core = pow(edge, 0.65);
+    fragColor = vec4(vCol.rgb, vCol.a * core);
+  }
+}
+`;
+
+// Fullscreen Quad Vertex Shader
+const QUAD_VS = `#version 300 es
+precision highp float;
+out vec2 vUV;
+void main() {
+  vec2 p = vec2((gl_VertexID & 1) * 4 - 1, (gl_VertexID & 2) * 2 - 1);
+  vUV = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+
+const BLOOM_EXTRACT_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uScene;
+out vec4 fragColor;
+void main() {
+  vec3 c = texture(uScene, vUV).rgb;
+  float lum = max(c.r, max(c.g, c.b));
+  float soft = smoothstep(0.92, 1.85, lum);
+  fragColor = vec4(c * soft * 0.85, 1.0);
+}
+`;
+
+const BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 fragColor;
+void main() {
+  vec3 sum = texture(uTex, vUV).rgb * 0.227027;
+  sum += texture(uTex, vUV + uDir * 1.384615).rgb * 0.316216;
+  sum += texture(uTex, vUV - uDir * 1.384615).rgb * 0.316216;
+  sum += texture(uTex, vUV + uDir * 3.230769).rgb * 0.070270;
+  sum += texture(uTex, vUV - uDir * 3.230769).rgb * 0.070270;
+  fragColor = vec4(sum, 1.0);
+}
+`;
+
+const COMPOSITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform vec2 uRes;
+uniform float uPixelate; // 0 = crisp HD 3D, 1 = HD-2D crisp pixel art (640x360 style!)
+uniform float uChroma;
+uniform float uFlash;
+uniform float uSlowMo;
+uniform float uTime;
+
+out vec4 fragColor;
+
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+void main() {
+  vec2 uv = vUV;
+  if (uPixelate > 0.5) {
+    vec2 grid = vec2(600.0, 600.0 * (uRes.y / max(1.0, uRes.x)));
+    uv = (floor(uv * grid) + 0.5) / grid;
+  }
+
+  // Subtle chromatic aberration pulse on heavy impacts / BREAK / SPA
+  vec2 off = (uv - 0.5) * uChroma * 0.014;
+  float r = texture(uScene, uv + off).r;
+  float g = texture(uScene, uv).g;
+  float b = texture(uScene, uv - off).b;
+  vec3 scene = vec3(r, g, b);
+
+  vec3 bloom = texture(uBloom, uv).rgb;
+  vec3 col = scene + bloom * 0.92;
+
+  // Newtype Just-Evade / BREAK cool cyan-silver cinematic tint
+  if (uSlowMo > 0.01) {
+    float gray = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 cool = vec3(gray * 0.72, gray * 0.98, gray * 1.28);
+    col = mix(col, mix(col, cool, 0.42), uSlowMo);
+  }
+
+  // Explosion screen flash
+  col += vec3(1.1, 0.92, 0.78) * uFlash * 0.32;
+
+  // ACES Filmic Tone Mapping + Gamma
+  col = aces(col * 1.12);
+  col = pow(col, vec3(1.0 / 2.2));
+
+  // Crisp subtle color quantization in HD-2D pixel mode for authentic 32-bit retro feel
+  if (uPixelate > 0.5) {
+    col = floor(col * 28.0 + 0.5) / 28.0;
+  }
+
+  // Subtle cinematic dark vignette
+  vec2 d = (vUV - 0.5) * 1.45;
+  float vig = 1.0 - dot(d, d) * 0.34;
+  col *= clamp(vig, 0.45, 1.0);
+
+  // Micro film grain (adds subtle tactile richness to dark night wasteland)
+  float grain = fract(sin(dot(gl_FragCoord.xy + uTime * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+  col += (grain - 0.5) * 0.016;
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// ─── GEOMETRY BUILDER ────────────────────────────────────────────────────────
+
+export class MeshBuilder {
+  constructor() {
+    this.verts = []; // interleaved: px, py, pz, nx, ny, nz, r, g, b, emissive (10 floats)
+  }
+
+  pushTri(p0, p1, p2, col, emissive = 0) {
+    const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+    const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const [r, g, b] = col;
+    this.verts.push(
+      p0[0], p0[1], p0[2], nx, ny, nz, r, g, b, emissive,
+      p1[0], p1[1], p1[2], nx, ny, nz, r, g, b, emissive,
+      p2[0], p2[1], p2[2], nx, ny, nz, r, g, b, emissive
+    );
+  }
+
+  pushQuad(p0, p1, p2, p3, col, emissive = 0) {
+    this.pushTri(p0, p1, p2, col, emissive);
+    this.pushTri(p0, p2, p3, col, emissive);
+  }
+
+  // Oriented box centered at (cx, cy, cz) with half-extents (hx, hy, hz), optional tilt around X/Z
+  addBox(cx, cy, cz, sx, sy, sz, col, emissive = 0, rotX = 0, rotY = 0, rotZ = 0) {
+    const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
+    const corners = [
+      [-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz],
+      [-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz],
+    ];
+    const cxR = Math.cos(rotX), sxR = Math.sin(rotX);
+    const cyR = Math.cos(rotY), syR = Math.sin(rotY);
+    const czR = Math.cos(rotZ), szR = Math.sin(rotZ);
+
+    const pts = corners.map(([x, y, z]) => {
+      // rotZ
+      let x1 = x * czR - y * szR, y1 = x * szR + y * czR, z1 = z;
+      // rotX
+      let y2 = y1 * cxR - z1 * sxR, z2 = y1 * sxR + z1 * cxR, x2 = x1;
+      // rotY
+      let x3 = x2 * cyR + z2 * syR, z3 = -x2 * syR + z2 * cyR, y3 = y2;
+      return [x3 + cx, y3 + cy, z3 + cz];
+    });
+
+    // 6 faces (CCW outward)
+    this.pushQuad(pts[4], pts[5], pts[6], pts[7], col, emissive); // +Z front
+    this.pushQuad(pts[1], pts[0], pts[3], pts[2], col, emissive); // -Z back
+    this.pushQuad(pts[5], pts[1], pts[2], pts[6], col, emissive); // +X right
+    this.pushQuad(pts[0], pts[4], pts[7], pts[3], col, emissive); // -X left
+    this.pushQuad(pts[7], pts[6], pts[2], pts[3], col, emissive); // +Y top
+    this.pushQuad(pts[0], pts[1], pts[5], pts[4], col, emissive); // -Y bottom
+  }
+
+  // Tapered prism / beveled armor piece (top width/depth can differ from bottom!)
+  addFrustum(cx, cy, cz, bw, bd, tw, td, h, col, emissive = 0, rotX = 0, rotY = 0, rotZ = 0) {
+    const hbw = bw * 0.5, hbd = bd * 0.5;
+    const htw = tw * 0.5, htd = td * 0.5;
+    const hh = h * 0.5;
+    const corners = [
+      [-hbw, -hh, -hbd], [hbw, -hh, -hbd], [htw, hh, -htd], [-htw, hh, -htd],
+      [-hbw, -hh, hbd], [hbw, -hh, hbd], [htw, hh, htd], [-htw, hh, htd],
+    ];
+    const cxR = Math.cos(rotX), sxR = Math.sin(rotX);
+    const cyR = Math.cos(rotY), syR = Math.sin(rotY);
+    const czR = Math.cos(rotZ), szR = Math.sin(rotZ);
+    const pts = corners.map(([x, y, z]) => {
+      let x1 = x * czR - y * szR, y1 = x * szR + y * czR, z1 = z;
+      let y2 = y1 * cxR - z1 * sxR, z2 = y1 * sxR + z1 * cxR, x2 = x1;
+      let x3 = x2 * cyR + z2 * syR, z3 = -x2 * syR + z2 * cyR, y3 = y2;
+      return [x3 + cx, y3 + cy, z3 + cz];
+    });
+    this.pushQuad(pts[4], pts[5], pts[6], pts[7], col, emissive);
+    this.pushQuad(pts[1], pts[0], pts[3], pts[2], col, emissive);
+    this.pushQuad(pts[5], pts[1], pts[2], pts[6], col, emissive);
+    this.pushQuad(pts[0], pts[4], pts[7], pts[3], col, emissive);
+    this.pushQuad(pts[7], pts[6], pts[2], pts[3], col, emissive);
+    this.pushQuad(pts[0], pts[1], pts[5], pts[4], col, emissive);
+  }
+
+  // Octagonal cylinder / cone along Y or Z axis (great for Zaku domes, pipes, thruster cones, cannons!)
+  addCylinder(cx, cy, cz, rBot, rTop, len, segs, col, emissive = 0, axis = 'y') {
+    const half = len * 0.5;
+    const ring = (r, pos) => {
+      const arr = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const c = Math.cos(a) * r, s = Math.sin(a) * r;
+        if (axis === 'y') arr.push([cx + c, cy + pos, cz + s]);
+        else if (axis === 'z') arr.push([cx + c, cy + s, cz + pos]);
+        else arr.push([cx + pos, cy + c, cz + s]);
+      }
+      return arr;
+    };
+    const bRing = ring(rBot, -half);
+    const tRing = ring(rTop, half);
+    const bCenter = axis === 'y' ? [cx, cy - half, cz] : axis === 'z' ? [cx, cy, cz - half] : [cx - half, cy, cz];
+    const tCenter = axis === 'y' ? [cx, cy + half, cz] : axis === 'z' ? [cx, cy, cz + half] : [cx + half, cy, cz];
+
+    for (let i = 0; i < segs; i++) {
+      const ni = (i + 1) % segs;
+      this.pushQuad(bRing[i], bRing[ni], tRing[ni], tRing[i], col, emissive);
+      if (rTop > 0.001) this.pushTri(tCenter, tRing[i], tRing[ni], col, emissive);
+      if (rBot > 0.001) this.pushTri(bCenter, bRing[ni], bRing[i], col, emissive);
+    }
+  }
+
+  upload(gl) {
+    const vao = gl.createVertexArray();
+    const vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    const data = new Float32Array(this.verts);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const stride = 10 * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 36);
+    gl.bindVertexArray(null);
+    return { vao, vbo, count: data.length / 10 };
+  }
+}
+
+// ─── ENGINE FACTORY ──────────────────────────────────────────────────────────
+
+export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, stencil: false });
+  if (!gl) throw new Error('WebGL 2 is required');
+
+  const extFloat = gl.getExtension('EXT_color_buffer_float');
+  const hdrInternal = extFloat ? gl.RGBA16F : gl.RGBA8;
+  const hdrType = extFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+  function compile(type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(sh));
+    }
+    return sh;
+  }
+
+  function createProg(vsSrc, fsSrc) {
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(prog));
+    }
+    const u = {};
+    const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) {
+      const info = gl.getActiveUniform(prog, i);
+      const cleanName = info.name.replace(/\[0\]$/, '');
+      u[cleanName] = gl.getUniformLocation(prog, info.name);
+    }
+    return { prog, u };
+  }
+
+  const meshProg = createProg(MESH_VS, MESH_FS);
+  const terrainProg = createProg(TERRAIN_VS, TERRAIN_FS);
+  const fxProg = createProg(FX_VS, FX_FS);
+  const bloomExtractProg = createProg(QUAD_VS, BLOOM_EXTRACT_FS);
+  const blurProg = createProg(QUAD_VS, BLUR_FS);
+  const compositeProg = createProg(QUAD_VS, COMPOSITE_FS);
+
+  // Fullscreen empty VAO for post passes
+  const emptyVAO = gl.createVertexArray();
+
+  // Dynamic FX streaming VAO/VBO (pos3 + uv2 + rgba4 = 9 floats per vertex)
+  const fxVAO = gl.createVertexArray();
+  const fxVBO = gl.createBuffer();
+  const FX_MAX_VERTS = 18000;
+  const fxBuf = new Float32Array(FX_MAX_VERTS * 9);
+  gl.bindVertexArray(fxVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, fxVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, fxBuf.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 36, 12);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 20);
+  gl.bindVertexArray(null);
+
+  // ─── PROCEDURAL 1024x1024 NIGHT WASTELAND ALBEDO + NORMAL MAP + DECAL CANVAS ─
+  const TEX_SIZE = 1024;
+  const albedoData = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
+  const normalData = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
+  const heightField = new Float32Array(TEX_SIZE * TEX_SIZE);
+
+  function hash2(x, y) {
+    let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function vNoise(x, y, s) {
+    const sx = x / s, sy = y / s;
+    const ix = Math.floor(sx), iy = Math.floor(sy);
+    const fx = sx - ix, fy = sy - iy;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+
+  // Craters in UV space (0..1)
+  const craters = [
+    { u: 0.16, v: 0.78, r: 0.085 },
+    { u: 0.84, v: 0.20, r: 0.095 },
+    { u: 0.86, v: 0.76, r: 0.062 },
+    { u: 0.14, v: 0.22, r: 0.058 },
+    { u: 0.48, v: 0.86, r: 0.050 },
+  ];
+
+  const CELL = 68;
+  for (let y = 0; y < TEX_SIZE; y++) {
+    for (let x = 0; x < TEX_SIZE; x++) {
+      const n1 = vNoise(x, y, 86);
+      const n2 = vNoise(x + 211, y + 83, 28);
+      const n3 = vNoise(x + 17, y + 311, 8);
+      const fineSand = vNoise(x + 503, y + 127, 3);
+      // Wind-blown night desert sand dunes & fine gravel ripples (Douyin video texture!)
+      const ripple = Math.sin((x * 0.19 + y * 0.08) + n1 * 11.0 + n2 * 3.0) * 0.5 + 0.5;
+
+      // Subtle sporadic dry-earth fracture lines (only in dry low-sand basins, NOT a grid!)
+      const px = (x + (n2 - 0.5) * 18) / CELL;
+      const py = (y + (n2 - 0.5) * 18) / CELL;
+      const cx = Math.floor(px), cy = Math.floor(py);
+      let d1 = 9, d2 = 9;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const gx = cx + ox, gy = cy + oy;
+          const sx = gx + 0.12 + hash2(gx * 17 + 3, gy * 31 + 9) * 0.76;
+          const sy = gy + 0.12 + hash2(gx * 29 + 11, gy * 13 + 5) * 0.76;
+          const d = Math.hypot(px - sx, py - sy);
+          if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+        }
+      }
+      const dryMask = Math.max(0, 1.0 - n1 * 1.65);
+      const crackDepth = d2 - d1 < 0.028 ? (1.0 - (d2 - d1) / 0.028) * dryMask * 0.55 : 0.0;
+
+      // Scattered tiny pebbles
+      const pebble = fineSand > 0.87 ? (fineSand - 0.87) * 4.5 : 0.0;
+
+      let h = n1 * 0.42 + n2 * 0.24 + n3 * 0.14 + ripple * 0.20 + pebble * 0.35 - crackDepth * 0.55;
+
+      // Carve impact craters
+      const uvX = x / TEX_SIZE, uvY = y / TEX_SIZE;
+      let craterDark = 1.0;
+      for (const cr of craters) {
+        const d = Math.hypot(uvX - cr.u, uvY - cr.v) / cr.r;
+        if (d < 1.35) {
+          if (d < 0.85) {
+            const bowl = Math.cos((d / 0.85) * Math.PI * 0.5);
+            h -= bowl * 1.8;
+            craterDark *= 0.38 + 0.62 * (d / 0.85);
+          } else {
+            const rim = Math.exp(-Math.pow((d - 0.96) / 0.14, 2));
+            h += rim * 0.48;
+          }
+        }
+      }
+
+      const idx = y * TEX_SIZE + x;
+      heightField[idx] = h;
+
+      // Rich gritty night desert/ash dust albedo (warm sandy hints mixed with cold dark basalt ash)
+      const shade = (0.58 + h * 0.36 - crackDepth * 0.32) * craterDark;
+      const o = idx * 4;
+      albedoData[o] = Math.max(18, Math.min(255, (142 * shade + ripple * 12) | 0));
+      albedoData[o + 1] = Math.max(20, Math.min(255, (138 * shade + ripple * 10) | 0));
+      albedoData[o + 2] = Math.max(24, Math.min(255, (148 * shade) | 0));
+      albedoData[o + 3] = 255;
+    }
+  }
+
+  // Derive crisp tangent-space Normal Map from heightField!
+  for (let y = 0; y < TEX_SIZE; y++) {
+    for (let x = 0; x < TEX_SIZE; x++) {
+      const xm = (x - 1 + TEX_SIZE) & (TEX_SIZE - 1);
+      const xp = (x + 1) & (TEX_SIZE - 1);
+      const ym = (y - 1 + TEX_SIZE) & (TEX_SIZE - 1);
+      const yp = (y + 1) & (TEX_SIZE - 1);
+      const dx = (heightField[y * TEX_SIZE + xp] - heightField[y * TEX_SIZE + xm]) * 3.8;
+      const dy = (heightField[yp * TEX_SIZE + x] - heightField[ym * TEX_SIZE + x]) * 3.8;
+      let nx = -dx, ny = -dy, nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      const o = (y * TEX_SIZE + x) * 4;
+      normalData[o] = ((nx * 0.5 + 0.5) * 255) | 0;
+      normalData[o + 1] = ((ny * 0.5 + 0.5) * 255) | 0;
+      normalData[o + 2] = ((nz * 0.5 + 0.5) * 255) | 0;
+      normalData[o + 3] = 255;
+    }
+  }
+
+  function makeTex2D(w, h, data, filter = gl.LINEAR) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  const albedoTex = makeTex2D(TEX_SIZE, TEX_SIZE, albedoData, gl.LINEAR);
+  const normalTex = makeTex2D(TEX_SIZE, TEX_SIZE, normalData, gl.LINEAR);
+
+  // Real-time persistent scorched drift tracks & crater scorch decal canvas (1024x1024)!
+  const decalCanvas = document.createElement('canvas');
+  decalCanvas.width = 1024;
+  decalCanvas.height = 1024;
+  const decalCtx = decalCanvas.getContext('2d');
+  decalCtx.fillStyle = '#000000';
+  decalCtx.fillRect(0, 0, 1024, 1024);
+  const decalTex = makeTex2D(1024, 1024, decalCanvas, gl.LINEAR);
+  let decalDirty = false;
+
+  // Ground quad VAO covering [-arenaW/2..arenaW/2] x [-arenaH/2..arenaH/2] at y = 0
+  const hw = arenaW * 0.5, hh = arenaH * 0.5;
+  const groundVerts = new Float32Array([
+    -hw, 0, -hh, 0, 0,
+    -hw, 0, hh, 0, 1,
+    hw, 0, hh, 1, 1,
+    -hw, 0, -hh, 0, 0,
+    hw, 0, hh, 1, 1,
+    hw, 0, -hh, 1, 0,
+  ]);
+  const groundVAO = gl.createVertexArray();
+  const groundVBO = gl.createBuffer();
+  gl.bindVertexArray(groundVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, groundVBO);
+  gl.bufferData(gl.ARRAY_BUFFER, groundVerts, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+  gl.bindVertexArray(null);
+
+  // ─── HDR SCENE + BLOOM FRAMEBUFFERS ──────────────────────────────────────────
+  let viewW = 1, viewH = 1;
+  let sceneFBO = null, sceneTex = null, depthRB = null;
+  let bloomFBO = [null, null], bloomTex = [null, null];
+  let bloomW = 1, bloomH = 1;
+
+  function resize(w, h) {
+    if (w === viewW && h === viewH && sceneFBO) return;
+    viewW = Math.max(2, w);
+    viewH = Math.max(2, h);
+    bloomW = Math.max(2, viewW >> 1);
+    bloomH = Math.max(2, viewH >> 1);
+
+    const del = (f, t, r) => {
+      if (f) gl.deleteFramebuffer(f);
+      if (t) gl.deleteTexture(t);
+      if (r) gl.deleteRenderbuffer(r);
+    };
+    del(sceneFBO, sceneTex, depthRB);
+    del(bloomFBO[0], bloomTex[0], null);
+    del(bloomFBO[1], bloomTex[1], null);
+
+    sceneFBO = gl.createFramebuffer();
+    sceneTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, hdrInternal, viewW, viewH, 0, gl.RGBA, hdrType, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    depthRB = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthRB);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, viewW, viewH);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRB);
+
+    for (let i = 0; i < 2; i++) {
+      bloomFBO[i] = gl.createFramebuffer();
+      bloomTex[i] = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, bloomTex[i]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, hdrInternal, bloomW, bloomH, 0, gl.RGBA, hdrType, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFBO[i]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTex[i], 0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  // Light uniform upload buffers
+  const lightPosRad = new Float32Array(MAX_LIGHTS * 4);
+  const lightColInt = new Float32Array(MAX_LIGHTS * 4);
+  let lightCount = 0;
+
+  function setLights(lights) {
+    lightCount = Math.min(MAX_LIGHTS, lights.length);
+    for (let i = 0; i < lightCount; i++) {
+      const L = lights[i];
+      const o = i * 4;
+      lightPosRad[o] = L.x;
+      lightPosRad[o + 1] = L.y;
+      lightPosRad[o + 2] = L.z;
+      lightPosRad[o + 3] = L.r;
+      lightColInt[o] = L.cr;
+      lightColInt[o + 1] = L.cg;
+      lightColInt[o + 2] = L.cb;
+      lightColInt[o + 3] = L.intensity;
+    }
+  }
+
+  // Persistent scorched boost-drift tracks on ground decal canvas!
+  function worldToDecal(x, z) {
+    return [((x / arenaW) + 0.5) * 1024, ((z / arenaH) + 0.5) * 1024];
+  }
+
+  function stampDriftLine(x0, z0, x1, z1, width = 4.5, alpha = 0.52, ember = false) {
+    const [u0, v0] = worldToDecal(x0, z0);
+    const [u1, v1] = worldToDecal(x1, z1);
+    decalCtx.save();
+    decalCtx.globalCompositeOperation = 'lighter';
+    decalCtx.strokeStyle = ember
+      ? `rgba(${Math.round(alpha * 255)}, 220, 0, 1)`
+      : `rgba(${Math.round(alpha * 255)}, 0, 0, 1)`;
+    decalCtx.lineWidth = width;
+    decalCtx.lineCap = 'round';
+    decalCtx.beginPath();
+    decalCtx.moveTo(u0, v0);
+    decalCtx.lineTo(u1, v1);
+    decalCtx.stroke();
+    decalCtx.restore();
+    decalDirty = true;
+  }
+
+  function stampScorchBlast(x, z, radWorld = 2.6, alpha = 0.65) {
+    const [u, v] = worldToDecal(x, z);
+    const r = (radWorld / arenaW) * 1024;
+    const grad = decalCtx.createRadialGradient(u, v, r * 0.1, u, v, r);
+    grad.addColorStop(0, `rgba(${Math.round(alpha * 255)}, 95, 0, 1)`);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    decalCtx.save();
+    decalCtx.globalCompositeOperation = 'lighter';
+    decalCtx.fillStyle = grad;
+    decalCtx.beginPath();
+    decalCtx.arc(u, v, r, 0, Math.PI * 2);
+    decalCtx.fill();
+    decalCtx.restore();
+    decalDirty = true;
+  }
+
+  function fadeDecalEmbers() {
+    // Gently cool down glowing orange beam embers (green channel) while keeping black scorch tracks (red channel)!
+    decalCtx.save();
+    decalCtx.globalCompositeOperation = 'multiply';
+    decalCtx.fillStyle = 'rgb(254, 232, 255)';
+    decalCtx.fillRect(0, 0, 1024, 1024);
+    decalCtx.restore();
+    decalDirty = true;
+  }
+
+  function clearDecals() {
+    decalCtx.fillStyle = '#000000';
+    decalCtx.fillRect(0, 0, 1024, 1024);
+    decalDirty = true;
+  }
+
+  // FX batch helper
+  let fxCount = 0;
+  function fxReset() { fxCount = 0; }
+  function fxPushVert(x, y, z, u, v, r, g, b, a) {
+    if (fxCount >= FX_MAX_VERTS) return;
+    const o = fxCount * 9;
+    fxBuf[o] = x; fxBuf[o + 1] = y; fxBuf[o + 2] = z;
+    fxBuf[o + 3] = u; fxBuf[o + 4] = v;
+    fxBuf[o + 5] = r; fxBuf[o + 6] = g; fxBuf[o + 7] = b; fxBuf[o + 8] = a;
+    fxCount++;
+  }
+  function fxQuad(p0, p1, p2, p3, r, g, b, a) {
+    if (fxCount + 6 > FX_MAX_VERTS) return;
+    fxPushVert(p0[0], p0[1], p0[2], 0, 0, r, g, b, a);
+    fxPushVert(p1[0], p1[1], p1[2], 1, 0, r, g, b, a);
+    fxPushVert(p2[0], p2[1], p2[2], 1, 1, r, g, b, a);
+    fxPushVert(p0[0], p0[1], p0[2], 0, 0, r, g, b, a);
+    fxPushVert(p2[0], p2[1], p2[2], 1, 1, r, g, b, a);
+    fxPushVert(p3[0], p3[1], p3[2], 0, 1, r, g, b, a);
+  }
+  function fxFlush(vp, mode, additive) {
+    if (fxCount === 0) return;
+    gl.useProgram(fxProg.prog);
+    gl.uniformMatrix4fv(fxProg.u.uVP, false, vp);
+    gl.uniform1i(fxProg.u.uMode, mode);
+    gl.enable(gl.BLEND);
+    if (additive) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+
+    gl.bindVertexArray(fxVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, fxVBO);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxBuf.subarray(0, fxCount * 9));
+    gl.drawArrays(gl.TRIANGLES, 0, fxCount);
+    gl.bindVertexArray(null);
+
+    gl.depthMask(true);
+    gl.enable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    fxCount = 0;
+  }
+
+  let curVP = null;
+  let curCamPos = [0, 30, 15];
+
+  function beginScene(vp, camPos) {
+    curVP = vp;
+    curCamPos = camPos;
+    if (decalDirty) {
+      gl.bindTexture(gl.TEXTURE_2D, decalTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, decalCanvas);
+      decalDirty = false;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
+    gl.viewport(0, 0, viewW, viewH);
+    gl.clearColor(0.025, 0.035, 0.055, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+  }
+
+  function drawTerrain() {
+    gl.useProgram(terrainProg.prog);
+    gl.uniformMatrix4fv(terrainProg.u.uVP, false, curVP);
+    gl.uniform3fv(terrainProg.u.uCamPos, curCamPos);
+    gl.uniform2f(terrainProg.u.uArenaHalf, arenaW * 0.5, arenaH * 0.5);
+    gl.uniform1i(terrainProg.u.uLightCount, lightCount);
+    gl.uniform4fv(terrainProg.u.uLightPosRad, lightPosRad);
+    gl.uniform4fv(terrainProg.u.uLightColInt, lightColInt);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, albedoTex);
+    gl.uniform1i(terrainProg.u.uAlbedoTex, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, normalTex);
+    gl.uniform1i(terrainProg.u.uNormalTex, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, decalTex);
+    gl.uniform1i(terrainProg.u.uDecalTex, 2);
+
+    gl.bindVertexArray(groundVAO);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.bindVertexArray(null);
+  }
+
+  function beginMeshes() {
+    gl.useProgram(meshProg.prog);
+    gl.uniformMatrix4fv(meshProg.u.uVP, false, curVP);
+    gl.uniform3fv(meshProg.u.uCamPos, curCamPos);
+    gl.uniform1i(meshProg.u.uLightCount, lightCount);
+    gl.uniform4fv(meshProg.u.uLightPosRad, lightPosRad);
+    gl.uniform4fv(meshProg.u.uLightColInt, lightColInt);
+  }
+
+  function drawMesh(mesh, modelMat, opts = {}) {
+    const tint = opts.tint || [1, 1, 1];
+    const flash = opts.flash || 0;
+    const alpha = opts.alpha ?? 1;
+    const outline = opts.outline || 0;
+
+    gl.bindVertexArray(mesh.vao);
+    gl.uniformMatrix4fv(meshProg.u.uModel, false, modelMat);
+
+    if (alpha < 0.99) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.depthMask(false);
+    }
+
+    // Optional inverted-hull crisp dark silhouette outline for Q-version anime mecha pop!
+    if (outline > 0 && alpha >= 0.99) {
+      gl.cullFace(gl.FRONT);
+      gl.uniform1f(meshProg.u.uOutlineMode, 1.0);
+      gl.uniform1f(meshProg.u.uOutlineExpand, outline);
+      gl.uniform1f(meshProg.u.uAlpha, 1.0);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      gl.cullFace(gl.BACK);
+    }
+
+    gl.uniform1f(meshProg.u.uOutlineMode, 0.0);
+    gl.uniform1f(meshProg.u.uOutlineExpand, 0.0);
+    gl.uniform3fv(meshProg.u.uTint, tint);
+    gl.uniform1f(meshProg.u.uFlash, flash);
+    gl.uniform1f(meshProg.u.uAlpha, alpha);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+
+    if (alpha < 0.99) {
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  function endSceneAndPost(postOpts) {
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(emptyVAO);
+
+    // 1. Bright-pass extract -> bloomFBO[0]
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFBO[0]);
+    gl.viewport(0, 0, bloomW, bloomH);
+    gl.useProgram(bloomExtractProg.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+    gl.uniform1i(bloomExtractProg.u.uScene, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // 2. Two-round separable Gaussian blur for silky HDR glow
+    gl.useProgram(blurProg.prog);
+    for (let pass = 0; pass < 2; pass++) {
+      const spread = pass === 0 ? 1.0 : 2.1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFBO[1]);
+      gl.bindTexture(gl.TEXTURE_2D, bloomTex[0]);
+      gl.uniform1i(blurProg.u.uTex, 0);
+      gl.uniform2f(blurProg.u.uDir, spread / bloomW, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFBO[0]);
+      gl.bindTexture(gl.TEXTURE_2D, bloomTex[1]);
+      gl.uniform2f(blurProg.u.uDir, 0, spread / bloomH);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // 3. Final ACES Filmic Composite to screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, viewW, viewH);
+    gl.useProgram(compositeProg.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+    gl.uniform1i(compositeProg.u.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, bloomTex[0]);
+    gl.uniform1i(compositeProg.u.uBloom, 1);
+    gl.uniform2f(compositeProg.u.uRes, viewW, viewH);
+    gl.uniform1f(compositeProg.u.uPixelate, postOpts.pixelate ? 1.0 : 0.0);
+    gl.uniform1f(compositeProg.u.uChroma, postOpts.chroma || 0);
+    gl.uniform1f(compositeProg.u.uFlash, postOpts.flash || 0);
+    gl.uniform1f(compositeProg.u.uSlowMo, postOpts.slowMo || 0);
+    gl.uniform1f(compositeProg.u.uTime, postOpts.time || 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindVertexArray(null);
+  }
+
+  return {
+    gl,
+    arenaW,
+    arenaH,
+    resize,
+    setLights,
+    beginScene,
+    drawTerrain,
+    beginMeshes,
+    drawMesh,
+    fxReset,
+    fxQuad,
+    fxFlush,
+    stampDriftLine,
+    stampScorchBlast,
+    fadeDecalEmbers,
+    clearDecals,
+    endSceneAndPost,
+  };
+}

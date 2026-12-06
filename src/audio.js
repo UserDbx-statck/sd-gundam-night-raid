@@ -1,0 +1,304 @@
+// Zero-dependency Procedural Web Audio Synthesizer for Hardcore Mecha Impact Feel
+
+export function createAudio() {
+  let ctx = null;
+  let noiseBuf = null;
+  let thrusterGain = null;
+  let thrusterFilter = null;
+  let muted = false;
+
+  function ensure() {
+    if (muted) return false;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      const len = Math.floor(ctx.sampleRate * 1.5);
+      noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      src.loop = true;
+      thrusterFilter = ctx.createBiquadFilter();
+      thrusterFilter.type = 'bandpass';
+      thrusterFilter.frequency.value = 240;
+      thrusterFilter.Q.value = 1.5;
+      thrusterGain = ctx.createGain();
+      thrusterGain.gain.value = 0.0001;
+      src.connect(thrusterFilter);
+      thrusterFilter.connect(thrusterGain);
+      thrusterGain.connect(ctx.destination);
+      src.start();
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return true;
+  }
+
+  function setThruster(level) {
+    if (!ctx || !thrusterGain || muted) return;
+    const now = ctx.currentTime;
+    thrusterGain.gain.setTargetAtTime(0.003 + Math.min(1, level) * 0.05, now, 0.05);
+    thrusterFilter.frequency.setTargetAtTime(170 + Math.min(1, level) * 680, now, 0.05);
+  }
+
+  function beam(pitchMul = 1.0, vol = 0.12) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc.frequency.setValueAtTime(1580 * pitchMul, now);
+    osc.frequency.exponentialRampToValueAtTime(240 * pitchMul, now + 0.11);
+    osc2.frequency.setValueAtTime(2350 * pitchMul, now);
+    osc2.frequency.exponentialRampToValueAtTime(380 * pitchMul, now + 0.09);
+
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(1650 * pitchMul, now);
+    filt.Q.value = 1.3;
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+    osc.connect(filt); osc2.connect(filt); filt.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc2.start(now); osc.stop(now + 0.14); osc2.stop(now + 0.14);
+  }
+
+  function megaBeam() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    sub.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.42);
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.42);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    osc.connect(g); sub.connect(g); g.connect(ctx.destination);
+    osc.start(now); sub.start(now); osc.stop(now + 0.45); sub.stop(now + 0.45);
+    explosion(false);
+  }
+
+  function saberSlash(comboIdx = 0) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const base = 360 + comboIdx * 105;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(base * 1.7, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.42, now + 0.18);
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const nf = ctx.createBiquadFilter();
+    nf.type = 'bandpass';
+    nf.frequency.setValueAtTime(2100 + comboIdx * 450, now);
+    nf.frequency.exponentialRampToValueAtTime(420, now + 0.17);
+    nf.Q.value = 2.0;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    osc.connect(g); src.connect(nf); nf.connect(g); g.connect(ctx.destination);
+    osc.start(now); src.start(now); osc.stop(now + 0.2); src.stop(now + 0.2);
+  }
+
+  function hitImpact(heavy = false) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(heavy ? 185 : 290, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + (heavy ? 0.17 : 0.08));
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(heavy ? 2600 : 1400, now);
+    f.frequency.exponentialRampToValueAtTime(200, now + (heavy ? 0.18 : 0.09));
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.28 : 0.13, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.19 : 0.1));
+    osc.connect(g); src.connect(f); f.connect(g); g.connect(ctx.destination);
+    osc.start(now); src.start(now); osc.stop(now + 0.2); src.stop(now + 0.2);
+  }
+
+  function boostDash() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(1150, now);
+    f.frequency.exponentialRampToValueAtTime(220, now + 0.20);
+    f.Q.value = 1.6;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(185, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.16);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    src.connect(f); f.connect(g); osc.connect(g); g.connect(ctx.destination);
+    src.start(now); osc.start(now); src.stop(now + 0.23); osc.stop(now + 0.23);
+  }
+
+  function newtypeEvade() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    [880, 1318.5, 1760].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.03);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + i * 0.03 + 0.22);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, now + i * 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.26);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now + i * 0.03); osc.stop(now + i * 0.03 + 0.27);
+    });
+  }
+
+  function funnelDeploy() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(620 + i * 190, now + i * 0.035);
+      osc.frequency.exponentialRampToValueAtTime(1480 + i * 160, now + i * 0.035 + 0.08);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, now + i * 0.035);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.035 + 0.1);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now + i * 0.035); osc.stop(now + i * 0.035 + 0.11);
+    }
+  }
+
+  function missileLaunch() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.setValueAtTime(1200, now);
+    f.frequency.exponentialRampToValueAtTime(3400, now + 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.10, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(f); f.connect(g); g.connect(ctx.destination);
+    src.start(now); src.stop(now + 0.15);
+  }
+
+  function explosion(big = false) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const dur = big ? 0.58 : 0.28;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(big ? 960 : 680, now);
+    f.frequency.exponentialRampToValueAtTime(65, now + dur);
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(big ? 115 : 92, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(big ? 0.34 : 0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(f); f.connect(g); sub.connect(g); g.connect(ctx.destination);
+    src.start(now); sub.start(now); src.stop(now + dur + 0.02); sub.stop(now + dur + 0.02);
+  }
+
+  function staggerBreak() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    [523.25, 783.99, 1046.5, 1567.98].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.04);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.18, now + idx * 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.04 + 0.3);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now + idx * 0.04); osc.stop(now + idx * 0.04 + 0.32);
+    });
+  }
+
+  function spaBurst() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(1120, now + 0.30);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.4);
+    explosion(true);
+  }
+
+  function warnBeep() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1180, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.055, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.08);
+  }
+
+  function lockBeep() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1820, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.05);
+  }
+
+  return {
+    unlock: ensure,
+    setThruster,
+    beam,
+    megaBeam,
+    saberSlash,
+    hitImpact,
+    boostDash,
+    newtypeEvade,
+    funnelDeploy,
+    missileLaunch,
+    explosion,
+    staggerBreak,
+    spaBurst,
+    warnBeep,
+    lockBeep,
+    toggleMute() {
+      muted = !muted;
+      if (muted && thrusterGain && ctx) thrusterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
+      return muted;
+    },
+    get muted() { return muted; },
+  };
+}
