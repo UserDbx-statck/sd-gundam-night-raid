@@ -13,6 +13,7 @@ import {
   projectPoint, clamp, wrapAngle,
 } from './math.js';
 import { createSDAssets } from './sd-models.js';
+import { loadGLB } from './glb-loader.js';
 import {
   SLOTS, SLOT_META, PARTS_DB, ENEMY_PART_TABLES,
   createStarterLoadout, computeLoadoutStats, getSectorChoices,
@@ -24,6 +25,26 @@ export function createGame3D(engine, audio) {
   const assets = createSDAssets(gl);
   const arenaHalfX = engine.arenaW * 0.5 - 3.5;
   const arenaHalfZ = engine.arenaH * 0.5 - 3.5;
+
+  // Load Aureate Guardian (金翼机甲.glb) split into 9 articulated rigid-body joint assemblies!
+  let goldWingModel = null;
+  let useGoldWingGLB = true;
+  loadGLB(gl, './assets/models/gold-wing-mecha.glb', {
+    classify(name) {
+      if (name.includes('Sunburst wing')) return name.startsWith('L') ? 'wingL' : 'wingR';
+      if (name.includes('Helmet')) return 'head';
+      if (name.includes('Pelvis')) return 'pelvis';
+      if (name.includes('Leg L') || name.includes('Boot L')) return 'legL';
+      if (name.includes('Leg R') || name.includes('Boot R')) return 'legR';
+      if (name.includes('L · Articulated arm') || name.includes('L · Dragon pauldron') || name.includes('L · Ceremonial staff')) return 'armWeapon';
+      if (name.includes('R · Articulated arm') || name.includes('R · Dragon pauldron') || name.includes('R · Sun guard')) return 'armShield';
+      return 'torso'; // Spine + Torso + Backpack
+    },
+  }).then((m) => {
+    goldWingModel = m;
+  }).catch((err) => {
+    console.warn('Gold Wing GLB load failed, falling back to procedural mech:', err);
+  });
 
   // Reusable matrices
   const projMat = mat4Create();
@@ -247,6 +268,32 @@ export function createGame3D(engine, audio) {
     if (!player) return;
     const prevMaxHp = player.maxHp || 680;
     playerStats = computeLoadoutStats(player.equipped, reactorCap);
+    // Aureate Guardian (金翼机甲) comes flight-ready from Sector 1: Dash, Hover, 3-Hit Halberd Combo, Guard & Funnels unlocked!
+    if (useGoldWingGLB) {
+      playerStats.canDash = true;
+      playerStats.dashSpd = Math.max(playerStats.dashSpd || 0, 46);
+      playerStats.canHover = true;
+      playerStats.hoverY = Math.max(playerStats.hoverY || 0, 5.4);
+      playerStats.canGuard = true;
+      playerStats.jgWindow = Math.max(playerStats.jgWindow || 0, 0.24);
+      playerStats.beamShield = true;
+      playerStats.meleeSteps = Math.max(playerStats.meleeSteps || 1, 3);
+      playerStats.meleeDmg = Math.max(playerStats.meleeDmg || 0, 52);
+      playerStats.meleeRange = Math.max(playerStats.meleeRange || 0, 6.2);
+      playerStats.speedMul = Math.max(playerStats.speedMul || 0, 1.12);
+      playerStats.maxBoost = Math.max(playerStats.maxBoost || 0, 115);
+      playerStats.boostRegen = Math.max(playerStats.boostRegen || 0, 26);
+      if (playerStats.bpSkill === 'none') {
+        playerStats.bpSkill = 'funnels';
+        playerStats.bpSkillCount = 4;
+        playerStats.bpSkillCd = 4.5;
+      }
+      if (playerStats.chargeMode === 'none') {
+        playerStats.chargeMode = 'mega';
+        playerStats.chargeDmg = 220;
+      }
+      playerStats.canSpa = true;
+    }
     const hpDiff = playerStats.maxHp - prevMaxHp;
     player.maxHp = playerStats.maxHp;
     if (hpDiff > 0) player.hp = Math.min(player.maxHp, player.hp + hpDiff);
@@ -918,6 +965,7 @@ export function createGame3D(engine, audio) {
 
   function spawnGhost(m, col = [0.22, 0.92, 1.0]) {
     ghosts.push({
+      team: m.team,
       kind: m.kind,
       equipped: m.equipped ? { ...m.equipped } : null,
       brokenParts: m.brokenParts ? { ...m.brokenParts } : null,
@@ -925,6 +973,8 @@ export function createGame3D(engine, audio) {
       moveYaw: m.moveYaw, aimYaw: m.aimYaw,
       bank: m.bank, pitch: m.pitch,
       wingOpen: m.wingOpen, legSweep: m.legSweep,
+      guardPose: m.guardPose || 0,
+      meleeT: m.meleeT || 0, meleeDur: m.meleeDur || 0.24, meleeStep: m.meleeStep || 0,
       scale: m.scale, col,
       life: 0.24, maxLife: 0.24,
     });
@@ -1684,15 +1734,23 @@ export function createGame3D(engine, audio) {
     }
 
     const fwdDot = (player.vx * Math.sin(player.moveYaw) + player.vz * Math.cos(player.moveYaw)) / 32;
-    const latDot = (player.vx * Math.cos(player.aimYaw) - player.vz * Math.sin(player.aimYaw)) / 32;
-    player.bank += (clamp(-latDot * 0.52, -0.58, 0.58) - player.bank) * Math.min(1, dt * 12);
-    player.pitch += (clamp(fwdDot * 0.42 + (player.meleeT > 0 ? 0.35 : 0), -0.35, 0.55) - player.pitch) * Math.min(1, dt * 12);
-    const targetWing = hovering || player.dashT > 0 ? 1.05 : 0.28 + Math.min(0.45, spd / 55);
-    player.wingOpen += (targetWing - player.wingOpen) * Math.min(1, dt * 10);
+    const aimFwdDot = (player.vx * Math.sin(player.aimYaw) + player.vz * Math.cos(player.aimYaw)) / 30;
+    const latDot = (player.vx * Math.cos(player.aimYaw) - player.vz * Math.sin(player.aimYaw)) / 30;
+    player.aimFwdDot = aimFwdDot;
+    player.aimLatDot = latDot;
+    const dashBankBoost = player.dashT > 0 ? 1.45 : 1.0;
+    player.bank += (clamp(-latDot * 0.56 * dashBankBoost, -0.68, 0.68) - player.bank) * Math.min(1, dt * 13);
+    // Forward thrust leans forward (+pitch), reverse retreat leans backward (-pitch) for authentic flight feel!
+    const wantPitch = (locked ? aimFwdDot * 0.44 : fwdDot * 0.42) + (player.meleeT > 0 ? 0.34 : 0);
+    player.pitch += (clamp(wantPitch, -0.38, 0.56) - player.pitch) * Math.min(1, dt * 13);
+    const targetWing = hovering || player.dashT > 0 ? 1.15 : 0.30 + Math.min(0.55, spd / 42);
+    player.wingOpen += (targetWing - player.wingOpen) * Math.min(1, dt * 11);
     const targetLeg = playerStats.canDash
-      ? clamp(spd / 32 + (hovering ? 0.35 : 0), 0, 0.85)
-      : Math.sin(time * 10) * clamp(spd / 14, 0, 0.35); // Heavy walking stride on Scrap Legs!
-    player.legSweep += (targetLeg - player.legSweep) * Math.min(1, dt * 10);
+      ? (locked && aimFwdDot < -0.18
+          ? clamp(aimFwdDot * 0.65, -0.58, 0) // Reverse braking: legs kick forward!
+          : clamp(spd / 28 + (hovering ? 0.35 : 0), 0, 0.92))
+      : Math.sin(time * 10) * clamp(spd / 14, 0, 0.35);
+    player.legSweep += (targetLeg - player.legSweep) * Math.min(1, dt * 11);
 
     player.prevX = player.x; player.prevZ = player.z;
     player.x = clamp(player.x + player.vx * dt, -arenaHalfX, arenaHalfX);
@@ -2396,9 +2454,155 @@ export function createGame3D(engine, audio) {
     return { headModel: base, torsoModel: base, legsModel: base, bpModel: base, armsModel: base, wpnModel: base };
   }
 
+  // Real-Time Articulated Aureate Guardian (金翼机甲.glb) Renderer:
+  // Independently drives Pelvis, L/R Legs+Boots, Torso+Backpack, Helmet, L/R Sunburst Wings,
+  // Golden Halberd Weapon Arm (3-hit melee combo + beam recoil), and Sun-Guard Shield Arm!
+  function drawGoldWingGLB(m, isGhost = false, ghostCol = null, ghostAlpha = 1) {
+    const G = goldWingModel.groups;
+    const glbScale = 0.72 * m.scale;
+    const pbrOpts = isGhost
+      ? { tint: ghostCol, alpha: ghostAlpha, flash: 0 }
+      : { tint: [1, 1, 1], alpha: 1.0, flash: m.flashT > 0 ? 1.0 : 0.0 };
+
+    const drawPivoted = (parent, px, py, pz, rx, ry, rz, bucket) => {
+      if (!bucket) return;
+      mat4Translate(mPart, parent, px, py, pz);
+      if (ry) mat4RotateY(mPart, mPart, ry);
+      if (rx) mat4RotateX(mPart, mPart, rx);
+      if (rz) mat4RotateZ(mPart, mPart, rz);
+      mat4Translate(mPart, mPart, -px, -py, -pz);
+      engine.drawPBRMesh(bucket, mPart, pbrOpts);
+    };
+
+    engine.beginPBRMeshes();
+
+    // Root transform anchored cleanly under feet (Y = m.y - 0.85 hover base so feet sit right at floor height!)
+    const baseY = Math.max(0.05, m.y - 0.72);
+    mat4Identity(mRoot);
+    mat4Translate(mRoot, mRoot, m.x, baseY, m.z);
+    mat4RotateY(mRoot, mRoot, m.moveYaw);
+    mat4RotateZ(mRoot, mRoot, m.bank);
+    mat4RotateX(mRoot, mRoot, m.pitch);
+    mat4Scale(mRoot, mRoot, glbScale, glbScale, glbScale);
+
+    // 1. LOWER BODY: Pelvis + Dynamic Flight/Reverse-Brake Leg Sweep!
+    engine.drawPBRMesh(G.pelvis, mRoot, pbrOpts);
+    const legAngL = m.legSweep * 0.58 + Math.sin(time * 7.5) * 0.04;
+    const legAngR = m.legSweep * 0.42 - Math.sin(time * 7.5) * 0.04;
+    const legSplay = Math.abs(m.bank) * 0.18;
+    drawPivoted(mRoot, -0.95, 1.32, 0.05, legAngL, 0, -legSplay, G.legL);
+    drawPivoted(mRoot,  0.95, 1.32, 0.05, legAngR, 0,  legSplay, G.legR);
+
+    // 2. UPPER BODY: Independent Target-Tracking Waist Twist + Melee Follow-Through!
+    let meleeTorsoYaw = 0;
+    let armPitch = 0, armYaw = 0, armRoll = 0;
+    const recoil = (m.recoilT || 0) * 1.4;
+    if (m.meleeT > 0) {
+      const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1);
+      // Smooth ease-out whip curve for crisp martial weight
+      const ease = 1 - Math.pow(1 - u, 3);
+      if (m.meleeStep === 0) {
+        // Hit 1: Wide horizontal sweep (right-to-left)
+        armYaw = -1.25 + ease * 2.55;
+        armPitch = -0.78 + ease * 0.42;
+        armRoll = 0.65 - ease * 0.35;
+        meleeTorsoYaw = -0.45 + ease * 0.95;
+      } else if (m.meleeStep === 1) {
+        // Hit 2: Reverse backhand upward slash
+        armYaw = 1.35 - ease * 2.65;
+        armPitch = 0.25 - ease * 1.15;
+        armRoll = -0.58 + ease * 0.45;
+        meleeTorsoYaw = 0.50 - ease * 1.0;
+      } else {
+        // Hit 3: Heroic overhead slam finisher cleave!
+        armPitch = -1.75 + ease * 2.55;
+        armYaw = -0.35 + ease * 0.72;
+        armRoll = 0.28 - ease * 0.52;
+        meleeTorsoYaw = -0.25 + ease * 0.55;
+      }
+    } else if (recoil > 0.01 || (m === player && input.chargeT > 0.15)) {
+      // Aiming / shooting poise with crisp recoil kick!
+      armPitch = -0.82 - recoil * 0.32;
+      armYaw = 0.14;
+      armRoll = 0.12;
+    }
+
+    const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw;
+    mat4Translate(mTorso, mRoot, 0, 1.62, 0);
+    mat4RotateY(mTorso, mTorso, torsoTwist);
+    mat4Translate(mTorso, mTorso, 0, -1.62, 0);
+    engine.drawPBRMesh(G.torso, mTorso, pbrOpts);
+
+    // 3. HEAD: Subtle dynamic look-into-turn anticipation
+    const headYaw = clamp(-meleeTorsoYaw * 0.45 - (m.aimLatDot || 0) * 0.18, -0.35, 0.35);
+    const headPitch = clamp(-m.pitch * 0.35, -0.22, 0.22);
+    drawPivoted(mTorso, 0, 2.72, 0.08, headPitch, headYaw, 0, G.head);
+
+    // 4. SUNBURST GOLDEN WINGS: Dynamic Boost Flare + Alive Hover Flutter + Drift Roll!
+    const wingFlare = 0.08 + m.wingOpen * 0.46 + Math.sin(time * 4.2) * 0.04;
+    const driftWing = clamp((m.aimLatDot || 0) * 0.14, -0.18, 0.18);
+    drawPivoted(mTorso, -0.68, 2.25, -0.65, 0.06 * m.wingOpen, -wingFlare,  wingFlare * 0.28 + driftWing, G.wingL);
+    drawPivoted(mTorso,  0.68, 2.25, -0.65, 0.06 * m.wingOpen,  wingFlare, -wingFlare * 0.28 + driftWing, G.wingR);
+
+    // 5. RIGHT WEAPON ARM + GOLDEN HALBERD (in GLB coords: -X side!)
+    drawPivoted(mTorso, -1.25, 2.28, 0.15, armPitch, armYaw, armRoll, G.armWeapon);
+
+    // 6. LEFT SHIELD ARM + SUN GUARD (+X side: snaps across chest during Just Guard!)
+    const gp = m.guardPose || 0;
+    const shYaw = -gp * 1.05 + Math.sin(time * 3.0) * 0.03;
+    const shPitch = -gp * 0.58 - m.pitch * 0.18;
+    const shRoll = gp * 0.42;
+    drawPivoted(mTorso, 1.25, 2.28, 0.15, shPitch, shYaw, shRoll, G.armShield);
+
+    // Restore standard mesh shader for Hex Beam Shield, Muzzle Flash, Thruster Cones & other units!
+    engine.beginMeshes();
+
+    if (!isGhost && gp > 0.08 && m === player) {
+      const isJG = m.justGuardT > 0;
+      const shScale = (gp * (isJG ? 1.48 : 1.24)) / glbScale;
+      mat4Translate(mPart, mTorso, 0.0, 2.25, 2.25);
+      mat4RotateZ(mPart, mPart, time * (isJG ? 4.5 : 1.1));
+      mat4Scale(mPart, mPart, shScale, shScale, shScale);
+      engine.drawMesh(assets.beamShield, mPart, {
+        tint: isJG ? [2.2, 1.9, 0.45] : [0.45, 1.85, 1.15],
+        alpha: (isJG ? 0.88 : 0.54) * gp,
+        outline: 0, doubleSided: true,
+      });
+    }
+
+    if (!isGhost && m.muzzleT > 0 && m.meleeT <= 0) {
+      const ms = (m.muzzleT / 0.085) * 1.65;
+      mat4Translate(mPart, mTorso, -1.85, 2.45, 2.35);
+      mat4RotateZ(mPart, mPart, time * 24);
+      mat4Scale(mPart, mPart, ms, ms, ms);
+      engine.drawMesh(assets.muzzleFlash, mPart, {
+        tint: [1.4, 1.15, 0.45],
+        alpha: 0.92, outline: 0, doubleSided: true,
+      });
+    }
+
+    // Twin Backpack Thruster Exhaust Cones mounted directly behind Backpack | wing mount!
+    if (!isGhost) {
+      const spd = Math.hypot(m.vx, m.vz);
+      const jetLen = (m.dashT > 0 ? 3.2 : 1.05 + Math.min(1.4, spd / 28)) * (0.86 + Math.random() * 0.28);
+      const jetW = m.dashT > 0 ? 1.55 : 1.05;
+      const coneMesh = m.dashT > 0 ? assets.thrusterAmber : assets.thrusterCyan;
+      for (const sx of [-0.36, 0.36]) {
+        mat4Translate(mPart, mTorso, sx, 2.02, -1.08);
+        mat4RotateX(mPart, mPart, -0.26);
+        mat4Scale(mPart, mPart, jetW, jetW, jetLen);
+        engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.92, outline: 0 });
+      }
+    }
+  }
+
   function drawArticulatedMech(m, isGhost = false, ghostCol = null, ghostAlpha = 1) {
     if (m.kind === 'ma_boss') { if (!isGhost) drawColossalMABoss(m); return; }
     if (m.kind === 'ma_pod') return;
+    if ((m === player || (isGhost && m.team === 'player')) && goldWingModel && useGoldWingGLB) {
+      drawGoldWingGLB(m, isGhost, ghostCol, ghostAlpha);
+      return;
+    }
 
     const { headModel, torsoModel, legsModel, bpModel, armsModel, wpnModel } = resolveMechModels(m);
     const bp = m.brokenParts || {};

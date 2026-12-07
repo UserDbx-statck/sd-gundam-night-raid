@@ -125,6 +125,123 @@ void main() {
 }
 `;
 
+// High-Craft PBR Clearcoat Shader for Modular .glb Mecha Models (24 Dynamic Night Point Lights + HDR Bloom!)
+const PBR_GLB_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in vec3 aCol;
+layout(location=3) in vec3 aPbr; // x=metallic, y=roughness, z=emissive
+
+uniform mat4 uVP;
+uniform mat4 uModel;
+
+out vec3 vWorldPos;
+out vec3 vNorm;
+out vec3 vCol;
+out vec3 vPbr;
+
+void main() {
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vNorm = normalize(mat3(uModel) * aNorm);
+  vCol = aCol;
+  vPbr = aPbr;
+  gl_Position = uVP * wp;
+}
+`;
+
+const PBR_GLB_FS = `#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vNorm;
+in vec3 vCol;
+in vec3 vPbr;
+
+uniform vec3 uCamPos;
+uniform vec3 uTint;
+uniform float uFlash;
+uniform float uAlpha;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[${MAX_LIGHTS}];
+uniform vec4 uLightColInt[${MAX_LIGHTS}];
+
+out vec4 fragColor;
+
+vec3 evalPBR(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 albedo, float met, float rough) {
+  vec3 H = normalize(L + V);
+  float ndl = max(dot(N, L), 0.0);
+  if (ndl <= 0.0) return vec3(0.0);
+  float ndh = max(dot(N, H), 0.0);
+  float vdh = max(dot(V, H), 0.0);
+  vec3 F0 = mix(vec3(0.04), albedo, met);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
+  float specPow = mix(150.0, 16.0, rough * rough);
+  float specNorm = (specPow + 8.0) / 25.1327;
+  vec3 spec = F * pow(ndh, specPow) * specNorm * 0.42;
+  float coat = pow(ndh, 108.0) * 0.42;
+  vec3 diff = albedo * (1.0 - met * 0.82) * 0.96;
+  return (diff + spec + vec3(coat)) * lCol * ndl;
+}
+
+void main() {
+  vec3 N = normalize(vNorm);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(uCamPos - vWorldPos);
+  float ndv = max(dot(N, V), 0.001);
+
+  // Ghost afterimage translucent holographic trail
+  if (uAlpha < 0.98) {
+    float rim = pow(1.0 - ndv, 2.0);
+    vec3 gCol = uTint * (0.45 + rim * 1.65);
+    fragColor = vec4(gCol, uAlpha * (0.35 + rim * 0.65));
+    return;
+  }
+
+  vec3 albedo = vCol * uTint; // Linear RGB directly from glTF 2.0
+  float met = vPbr.x;
+  float rough = clamp(vPbr.y, 0.08, 0.95);
+  float em = vPbr.z;
+
+  // Dramatic night hemisphere + metallic clearcoat reflection band
+  vec3 hemi = mix(vec3(0.032, 0.044, 0.068), vec3(0.11, 0.16, 0.27), N.y * 0.5 + 0.5);
+  vec3 R = reflect(-V, N);
+  float envBand = smoothstep(0.08, 0.65, R.y) * 0.20 + smoothstep(-0.12, 0.14, R.y) * smoothstep(0.38, 0.12, R.y) * 0.25;
+  vec3 col = albedo * hemi * (1.0 - met * 0.38) + mix(vec3(0.55, 0.72, 1.0), albedo * 1.45, met) * envBand * 0.92;
+
+  // Cold night moonlight key + warm horizon counter-rim
+  col += evalPBR(N, V, normalize(vec3(-0.38, 0.84, 0.42)), vec3(1.12, 1.22, 1.48), albedo, met, rough);
+  col += evalPBR(N, V, normalize(vec3(0.62, 0.22, -0.74)), vec3(0.45, 0.68, 0.96), albedo, met, rough);
+
+  // Crisp Fresnel silhouette rim so gold & crimson armor pops sharply against dark wasteland!
+  float rim = pow(1.0 - ndv, 3.0);
+  col += mix(vec3(0.28, 0.62, 0.96), albedo * 1.45 + 0.14, 0.42) * rim * 0.56;
+
+  // 24 Real-time Dynamic 3D Combat Point Lights!
+  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+    if (i >= uLightCount) break;
+    vec3 lPos = uLightPosRad[i].xyz;
+    float lRad = uLightPosRad[i].w;
+    vec3 lVec = lPos - vWorldPos;
+    float dist = length(lVec);
+    if (dist < lRad) {
+      vec3 L = lVec / max(dist, 0.001);
+      float att = 1.0 - dist / lRad;
+      att = att * att * uLightColInt[i].a;
+      col += evalPBR(N, V, L, uLightColInt[i].rgb * att * 0.72, albedo, met, rough);
+    }
+  }
+
+  // HDR Emissive gems/eyes (emerald crown, piercing green eyes, belly core!)
+  if (em > 0.01) {
+    col += albedo * em * 2.4;
+  }
+
+  col = mix(col, vec3(2.8, 2.7, 2.5), uFlash);
+  fragColor = vec4(col, 1.0);
+}
+`;
+
 // High-craft Normal-Mapped Night Wasteland Terrain Shader + Persistent Scorched Decal Tracks!
 const TERRAIN_VS = `#version 300 es
 precision highp float;
@@ -581,6 +698,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   }
 
   const meshProg = createProg(MESH_VS, MESH_FS);
+  const pbrProg = createProg(PBR_GLB_VS, PBR_GLB_FS);
   const terrainProg = createProg(TERRAIN_VS, TERRAIN_FS);
   const fxProg = createProg(FX_VS, FX_FS);
   const bloomExtractProg = createProg(QUAD_VS, BLOOM_EXTRACT_FS);
@@ -1030,6 +1148,43 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.bindVertexArray(null);
   }
 
+  function beginPBRMeshes() {
+    gl.useProgram(pbrProg.prog);
+    gl.uniformMatrix4fv(pbrProg.u.uVP, false, curVP);
+    gl.uniform3fv(pbrProg.u.uCamPos, curCamPos);
+    gl.uniform1i(pbrProg.u.uLightCount, lightCount);
+    gl.uniform4fv(pbrProg.u.uLightPosRad, lightPosRad);
+    gl.uniform4fv(pbrProg.u.uLightColInt, lightColInt);
+  }
+
+  function drawPBRMesh(bucket, modelMat, opts = {}) {
+    if (!bucket || !bucket.indexCount) return;
+    const tint = opts.tint || [1, 1, 1];
+    const flash = opts.flash || 0;
+    const alpha = opts.alpha ?? 1;
+
+    gl.bindVertexArray(bucket.vao);
+    gl.uniformMatrix4fv(pbrProg.u.uModel, false, modelMat);
+    gl.uniform3fv(pbrProg.u.uTint, tint);
+    gl.uniform1f(pbrProg.u.uFlash, flash);
+    gl.uniform1f(pbrProg.u.uAlpha, alpha);
+
+    // GLB materials are double-sided; support translucent dash ghosts seamlessly!
+    gl.disable(gl.CULL_FACE);
+    if (alpha < 0.99) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.depthMask(false);
+    }
+    gl.drawElements(gl.TRIANGLES, bucket.indexCount, gl.UNSIGNED_INT, 0);
+    if (alpha < 0.99) {
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+    gl.enable(gl.CULL_FACE);
+    gl.bindVertexArray(null);
+  }
+
   function endSceneAndPost(postOpts) {
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -1091,6 +1246,8 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     drawTerrain,
     beginMeshes,
     drawMesh,
+    beginPBRMeshes,
+    drawPBRMesh,
     fxReset,
     fxQuad,
     fxFlush,
