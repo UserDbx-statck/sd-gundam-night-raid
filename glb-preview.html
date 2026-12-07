@@ -59,6 +59,12 @@
       border-color: #ffcf5c;
       box-shadow: 0 0 12px rgba(255, 180, 50, 0.3);
     }
+    .btn.active-red {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(210, 28, 45, 0.72), rgba(20, 118, 148, 0.72));
+      border-color: #4ef2ff;
+      box-shadow: 0 0 12px rgba(78, 242, 255, 0.3);
+    }
     .link {
       pointer-events: auto; text-decoration: none; color: #9ab4d6; font-size: 12px; font-weight: 600;
       padding: 8px 12px; background: rgba(8, 13, 24, 0.80); border: 1px solid rgba(110, 190, 255, 0.28);
@@ -77,7 +83,8 @@
   <header class="top">
     <div class="panel">
       <span class="badge">REAL GLB · PBR</span>
-      <span class="title">金翼机甲（Aureate Guardian）实机引擎检视</span>
+      <button class="btn active" id="btnModelGold">金翼机甲</button>
+      <button class="btn" id="btnModelCrimson">赤曜机甲-游戏版</button>
       <span class="stats" id="stats">LOADING...</span>
     </div>
     <a class="link" href="./index.html">← 返回主游戏</a>
@@ -86,7 +93,8 @@
   <footer class="bottom">
     <button class="btn active" data-preset="hero">英雄 3/4</button>
     <button class="btn" data-preset="front">正面特写</button>
-    <button class="btn" data-preset="back">背部金翼</button>
+    <button class="btn" data-preset="side">侧面 90°</button>
+    <button class="btn" data-preset="back">背部检视</button>
     <button class="btn" data-preset="game56">★ 56° 实机战场视角</button>
     <button class="btn active" id="btnLight">暗夜废土光 [L]</button>
     <button class="btn" id="btnPixel">HD-2D 伪像素 [P]: 关</button>
@@ -106,6 +114,8 @@
     const btnLight = document.getElementById('btnLight');
     const btnPixel = document.getElementById('btnPixel');
     const btnSpin = document.getElementById('btnSpin');
+    const btnModelGold = document.getElementById('btnModelGold');
+    const btnModelCrimson = document.getElementById('btnModelCrimson');
     const presetBtns = [...document.querySelectorAll('[data-preset]')];
 
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -342,16 +352,37 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    // Load 金翼机甲.glb split into articulated sub-assemblies (body + L/R sunburst wings!)
-    const model = await loadGLB(gl, './assets/models/gold-wing-mecha.glb', {
-      classify(name) {
-        if (name.includes('L · Sunburst wing')) return 'wingL';
-        if (name.includes('R · Sunburst wing')) return 'wingR';
-        return 'body';
-      },
-    });
-    loading.style.display = 'none';
-    statsEl.textContent = `${model.totalTris.toLocaleString()} TRIS · 16 PBR MATS · 17 ASSEMBLIES`;
+    // Load both GLBs on demand & allow instant switching!
+    const MODELS = {
+      gold: { url: './assets/models/gold-wing-mecha.glb', label: '16 PBR MATS · 17 ASSEMBLIES', ty: 2.65, distMul: 1.0 },
+      crimson: { url: './assets/models/crimson-mecha.glb', label: '18 PBR MATS · 16 NODES · 1.67MB', ty: 2.15, distMul: 0.92 },
+    };
+    const cache = {};
+    let activeKey = new URLSearchParams(location.search).get('model') === 'crimson' ? 'crimson' : 'gold';
+    let model = null;
+
+    async function selectModel(key) {
+      activeKey = key;
+      btnModelGold.className = 'btn' + (key === 'gold' ? ' active' : '');
+      btnModelCrimson.className = 'btn' + (key === 'crimson' ? ' active-red' : '');
+      if (!cache[key]) {
+        loading.style.display = 'flex';
+        loading.textContent = `正在加载 ${key === 'crimson' ? '赤曜机甲-游戏版.glb' : '金翼机甲.glb'}...`;
+        cache[key] = await loadGLB(gl, MODELS[key].url, {
+          classify(name) {
+            if (name.includes('L · Sunburst wing')) return 'wingL';
+            if (name.includes('R · Sunburst wing')) return 'wingR';
+            return 'body';
+          },
+        });
+        loading.style.display = 'none';
+      }
+      model = cache[key];
+      statsEl.textContent = `${model.totalTris.toLocaleString()} TRIS · ${MODELS[key].label}`;
+      setPreset(st.preset);
+    }
+    btnModelGold.addEventListener('click', () => selectModel('gold'));
+    btnModelCrimson.addEventListener('click', () => selectModel('crimson'));
 
     const st = {
       lightMode: 0, pixelate: 0, autoSpin: true, preset: 'hero',
@@ -362,14 +393,18 @@
 
     function setPreset(p) {
       st.preset = p;
+      const dm = MODELS[activeKey].distMul;
+      const baseTy = MODELS[activeKey].ty;
       for (const b of presetBtns) b.classList.toggle('active', b.dataset.preset === p);
-      if (p === 'hero') { st.tYaw = 0.32; st.tPitch = 0.22; st.tDist = 12.6; st.tTy = 2.65; st.autoSpin = true; }
-      else if (p === 'front') { st.tYaw = 0.0; st.tPitch = 0.14; st.tDist = 11.4; st.tTy = 2.65; st.autoSpin = false; }
-      else if (p === 'back') { st.tYaw = Math.PI - 0.28; st.tPitch = 0.20; st.tDist = 12.8; st.tTy = 2.65; st.autoSpin = false; }
-      else if (p === 'game56') { st.tYaw = 0.25; st.tPitch = (56 * Math.PI) / 180; st.tDist = 24.0; st.tTy = 1.6; st.autoSpin = true; }
+      if (p === 'hero') { st.tYaw = 0.36; st.tPitch = 0.22; st.tDist = 12.4 * dm; st.tTy = baseTy; st.autoSpin = true; }
+      else if (p === 'front') { st.tYaw = 0.0; st.tPitch = 0.14; st.tDist = 11.2 * dm; st.tTy = baseTy; st.autoSpin = false; }
+      else if (p === 'side') { st.tYaw = Math.PI * 0.5; st.tPitch = 0.14; st.tDist = 11.4 * dm; st.tTy = baseTy; st.autoSpin = false; }
+      else if (p === 'back') { st.tYaw = Math.PI - 0.22; st.tPitch = 0.20; st.tDist = 12.4 * dm; st.tTy = baseTy; st.autoSpin = false; }
+      else if (p === 'game56') { st.tYaw = 0.25; st.tPitch = (56 * Math.PI) / 180; st.tDist = 22.0 * dm; st.tTy = baseTy * 0.62; st.autoSpin = true; }
       btnSpin.textContent = st.autoSpin ? '自动旋转 [Space]: 开' : '自动旋转 [Space]: 关';
       btnSpin.classList.toggle('active', st.autoSpin);
     }
+    await selectModel(activeKey);
     for (const b of presetBtns) b.addEventListener('click', () => setPreset(b.dataset.preset));
     btnLight.addEventListener('click', () => {
       st.lightMode = st.lightMode ? 0 : 1;
