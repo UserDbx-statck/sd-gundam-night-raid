@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>国风机甲 360° 3D模型实机对比 — 方案A (MNP曹仁) vs 方案B (MNM吕布)</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --panel: rgba(8, 14, 26, 0.78);
+      --border: rgba(105, 195, 255, 0.28);
+      --accent-a: #ff8e3c;
+      --accent-a2: #a96bff;
+      --accent-b: #2be4ff;
+      --accent-b2: #ff3545;
+      --text: #eaf3ff;
+      --muted: #8ea6c8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+    #viewport:active { cursor: grabbing; }
+
+    /* Sleek 45°-chamfered military mecha HUD chrome */
+    .hud-top {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .brand-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+      backdrop-filter: blur(8px);
+    }
+
+    .brand-tag {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: #5cd6ff;
+      padding: 2px 7px;
+      border: 1px solid rgba(92, 214, 255, 0.45);
+      background: rgba(92, 214, 255, 0.10);
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .mode-switch {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+      backdrop-filter: blur(8px);
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid rgba(140, 180, 230, 0.22);
+      background: rgba(16, 26, 46, 0.65);
+      color: var(--muted);
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+      white-space: nowrap;
+    }
+    .btn:hover {
+      color: #fff;
+      border-color: rgba(120, 210, 255, 0.6);
+      background: rgba(28, 46, 78, 0.85);
+    }
+    .btn.active {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(40, 118, 198, 0.65), rgba(22, 62, 128, 0.78));
+      border-color: #5cd6ff;
+      box-shadow: 0 0 14px rgba(55, 190, 255, 0.28);
+    }
+    .btn.active-a {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(225, 108, 30, 0.65), rgba(118, 42, 195, 0.72));
+      border-color: var(--accent-a);
+      box-shadow: 0 0 14px rgba(255, 140, 60, 0.32);
+    }
+    .btn.active-b {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(205, 34, 48, 0.68), rgba(16, 138, 168, 0.72));
+      border-color: var(--accent-b);
+      box-shadow: 0 0 14px rgba(43, 228, 255, 0.32);
+    }
+
+    .back-link {
+      pointer-events: auto;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 13px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+      transition: all 0.16s ease;
+    }
+    .back-link:hover {
+      color: #fff;
+      border-color: #5cd6ff;
+    }
+
+    /* Pedestal Spec Badges (left = Plan A, right = Plan B) */
+    .spec-plate {
+      position: fixed;
+      bottom: 84px;
+      width: 276px;
+      padding: 11px 14px;
+      background: rgba(7, 12, 24, 0.72);
+      border-left: 3px solid var(--accent-a);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(7px);
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      z-index: 8;
+    }
+    .spec-plate.plan-a {
+      left: 20px;
+      border-left-color: var(--accent-a);
+    }
+    .spec-plate.plan-b {
+      right: 20px;
+      border-left: 1px solid rgba(255, 255, 255, 0.08);
+      border-right: 3px solid var(--accent-b);
+      text-align: right;
+    }
+    .spec-plate.hidden {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    .spec-code {
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+    .plan-a .spec-code { color: var(--accent-a); }
+    .plan-b .spec-code { color: var(--accent-b); }
+
+    .spec-name {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #fff;
+    }
+    .spec-desc {
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .spec-meta {
+      margin-top: 6px;
+      font-family: ui-monospace, "SF Mono", Menlo, monospace;
+      font-size: 10px;
+      color: rgba(175, 210, 255, 0.72);
+    }
+
+    /* Bottom Floating Control Dock */
+    .hud-bottom {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      padding: 7px 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%, 0 12px);
+      backdrop-filter: blur(8px);
+      z-index: 10;
+      max-width: calc(100vw - 24px);
+    }
+
+    .sep {
+      width: 1px;
+      height: 20px;
+      background: rgba(140, 190, 255, 0.22);
+      margin: 0 2px;
+    }
+
+    .hint {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: rgba(185, 212, 245, 0.72);
+      background: rgba(6, 11, 22, 0.54);
+      padding: 4px 12px;
+      border-radius: 99px;
+      border: 1px solid rgba(110, 180, 255, 0.18);
+      pointer-events: none;
+      z-index: 6;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 900px) {
+      .brand-title { display: none; }
+      .spec-plate { width: 210px; bottom: 98px; padding: 8px 10px; }
+      .spec-desc { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewport"></canvas>
+
+  <header class="hud-top">
+    <div class="brand-bar">
+      <span class="brand-tag">360° 3D INSPECTOR</span>
+      <span class="brand-title">国风机甲方案对比 · 实机 WebGL2 建模预览</span>
+    </div>
+
+    <div class="mode-switch" role="group" aria-label="View Mode">
+      <button class="btn active" data-mode="split">双机同屏对比 [3]</button>
+      <button class="btn" data-mode="planA">方案 A · MNP 曹仁 [1]</button>
+      <button class="btn" data-mode="planB">方案 B · MNM 吕布 [2]</button>
+    </div>
+
+    <a class="back-link" href="./index.html">← 返回实机游戏</a>
+  </header>
+
+  <div class="hint">🖱️ 鼠标左键拖拽 360° 自由旋转 · 滚轮缩放 · 快捷键 [1/2/3] 切换方案 · [Space] 暂停自转</div>
+
+  <aside class="spec-plate plan-a" id="plateA">
+    <div class="spec-code">PLAN A · MNP-XH02CE · 6.5 HEAD REAL SCALE</div>
+    <div class="spec-name">天速星·玉罗刹·曹仁（星辰色）</div>
+    <div class="spec-desc">修长真比例战甲 · 琥珀橙/冰银/绯红流线装甲 · 双层蓝紫星辰光翼 · 三条凤羽银鞭尾 · 巨岚星辰大剑</div>
+    <div class="spec-meta" id="metaA">GEOMETRY: SCULPTED LOFT + FACET CRYSTAL</div>
+  </aside>
+
+  <aside class="spec-plate plan-b" id="plateB">
+    <div class="spec-code">PLAN B · MNM-XH07 · 2.5 HEAD CHIBI SD</div>
+    <div class="spec-name">星甲魂将·赤黑吕布（高锐SD）</div>
+    <div class="spec-desc">摩动核尖锐SD头身 · 电镀赤红/曜黑鳞甲 · 巨型黑冠+双长白雉鸡翎 · 冰青透晶肩焰与方天画戟 · 金晶背翼</div>
+    <div class="spec-meta" id="metaB">GEOMETRY: SCULPTED LOFT + FACET CRYSTAL</div>
+  </aside>
+
+  <footer class="hud-bottom">
+    <button class="btn active" data-preset="hero">英雄 3/4</button>
+    <button class="btn" data-preset="front">正面</button>
+    <button class="btn" data-preset="back">背部翼展</button>
+    <button class="btn" data-preset="game56">★ 56° 实机俯视角</button>
+    <span class="sep"></span>
+    <button class="btn active" id="btnLight">暗夜废土光</button>
+    <button class="btn active" id="btnOutline">锐利勾边: 开</button>
+    <button class="btn active" id="btnSpin">自动旋转: 开</button>
+  </footer>
+
+  <script type="module">
+    import { initShowcase } from './src/showcase-app.js';
+
+    const canvas = document.getElementById('viewport');
+    const modeBtns = [...document.querySelectorAll('[data-mode]')];
+    const presetBtns = [...document.querySelectorAll('[data-preset]')];
+    const btnLight = document.getElementById('btnLight');
+    const btnOutline = document.getElementById('btnOutline');
+    const btnSpin = document.getElementById('btnSpin');
+    const plateA = document.getElementById('plateA');
+    const plateB = document.getElementById('plateB');
+    const metaA = document.getElementById('metaA');
+    const metaB = document.getElementById('metaB');
+
+    function syncUI(state) {
+      for (const b of modeBtns) {
+        const m = b.dataset.mode;
+        b.classList.remove('active', 'active-a', 'active-b');
+        if (m === state.viewMode) {
+          b.classList.add(m === 'planA' ? 'active-a' : (m === 'planB' ? 'active-b' : 'active'));
+        }
+      }
+      for (const b of presetBtns) {
+        b.classList.toggle('active', b.dataset.preset === state.camPreset);
+      }
+      btnLight.textContent = state.lightMode === 0 ? '暗夜废土光 [L]' : '模玩棚拍光 [L]';
+      btnLight.classList.toggle('active', state.lightMode === 0);
+      btnOutline.textContent = state.outline ? '锐利勾边: 开' : '锐利勾边: 关';
+      btnOutline.classList.toggle('active', state.outline);
+      btnSpin.textContent = state.autoRotate ? '自动旋转: 开' : '自动旋转: 关';
+      btnSpin.classList.toggle('active', state.autoRotate);
+
+      plateA.classList.toggle('hidden', state.viewMode === 'planB');
+      plateB.classList.toggle('hidden', state.viewMode === 'planA');
+    }
+
+    const app = initShowcase(canvas, { onStateChange: syncUI });
+    metaA.textContent = `TRIS: ${app.stats.planATris.toLocaleString()} · ZERO CUBES · STAR CRYSTAL`;
+    metaB.textContent = `TRIS: ${app.stats.planBTris.toLocaleString()} · ZERO CUBES · ICE CRYSTAL`;
+    syncUI(app.state);
+
+    for (const b of modeBtns) {
+      b.addEventListener('click', () => app.setViewMode(b.dataset.mode));
+    }
+    for (const b of presetBtns) {
+      b.addEventListener('click', () => app.applyPreset(b.dataset.preset));
+    }
+    btnLight.addEventListener('click', () => app.setLightMode(app.state.lightMode === 0 ? 1 : 0));
+    btnOutline.addEventListener('click', () => app.setOutline(!app.state.outline));
+    btnSpin.addEventListener('click', () => app.setAutoRotate(!app.state.autoRotate));
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '1') app.setViewMode('planA');
+      else if (e.key === '2') app.setViewMode('planB');
+      else if (e.key === '3') app.setViewMode('split');
+      else if (e.key === 'g' || e.key === 'G') app.applyPreset('game56');
+      else if (e.key === 'r' || e.key === 'R') app.applyPreset('hero');
+      else if (e.key === 'l' || e.key === 'L') app.setLightMode(app.state.lightMode === 0 ? 1 : 0);
+      else if (e.key === 'o' || e.key === 'O') app.setOutline(!app.state.outline);
+      else if (e.code === 'Space') {
+        e.preventDefault();
+        app.setAutoRotate(!app.state.autoRotate);
+      }
+    });
+  </script>
+</body>
+</html>
