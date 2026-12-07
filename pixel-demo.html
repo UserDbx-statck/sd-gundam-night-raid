@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>国风机甲 · 复古像素实机试玩版 (Retro Pixel Combat Demo)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06080f;
+      color: #e6f2ff;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", monospace;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #06080f;
+    }
+    #screen {
+      width: 100vw;
+      height: 100vh;
+      object-fit: contain;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      display: block;
+    }
+    .bar-top {
+      position: fixed;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .group {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(8, 12, 22, 0.84);
+      border: 2px solid #2b3a58;
+      padding: 4px 8px;
+    }
+    .tag {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #66f0ff;
+      padding-right: 6px;
+      border-right: 2px solid #26334d;
+    }
+    .pbtn {
+      appearance: none;
+      border: 2px solid #304163;
+      background: #121a2c;
+      color: #9bb3d6;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      cursor: pointer;
+    }
+    .pbtn:hover { color: #fff; border-color: #68d8ff; }
+    .pbtn.active {
+      background: #1c4e75;
+      border-color: #6ef6ff;
+      color: #fff;
+    }
+    .pbtn.active-lubu {
+      background: #7a1424;
+      border-color: #ff5868;
+      color: #fff;
+    }
+    .pbtn.active-caoren {
+      background: #5c2288;
+      border-color: #f068d8;
+      color: #fff;
+    }
+    .link {
+      pointer-events: auto;
+      text-decoration: none;
+      border: 2px solid #304163;
+      background: rgba(12, 18, 32, 0.88);
+      color: #9bb3d6;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 10px;
+    }
+    .link:hover { color: #fff; border-color: #6ef6ff; }
+    .bar-bottom {
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(8, 12, 22, 0.84);
+      border: 2px solid #2b3a58;
+      padding: 5px 12px;
+      font-size: 11px;
+      color: #b8cde8;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .bar-bottom b { color: #6ef6ff; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="screen"></canvas>
+  </div>
+
+  <div class="bar-top">
+    <div class="group">
+      <span class="tag">RETRO PIXEL LIVE</span>
+      <button class="pbtn active-lubu" id="btnLubu">[1] 赤黑吕布 (SD大头)</button>
+      <button class="pbtn" id="btnCaoren">[2] 星辰曹仁 (修长)</button>
+      <button class="pbtn active" id="btnRes">[P] 颗粒度: 复古粗像素</button>
+    </div>
+    <div class="group">
+      <a class="link" href="./showcase.html">3D展示页</a>
+      <a class="link" href="./index.html">原3D主游戏</a>
+    </div>
+  </div>
+
+  <div class="bar-bottom">
+    <b>WASD/方向键</b> 移动 · <b>Shift/L</b> 喷射残影垫步 · <b>K</b> 画戟/巨剑三连斩 · <b>J</b> 光束连射(长按蓄力) · <b>U</b> 浮游炮 · <b>1/2</b> 切换机体 · <b>P</b> 切换像素颗粒度
+  </div>
+
+  <script type="module">
+    import { buildPixelSpriteBank } from './src/pixel-sprites.js';
+    import { createAudio } from './src/audio.js';
+
+    const screen = document.getElementById('screen');
+    const sctx = screen.getContext('2d');
+    const btnLubu = document.getElementById('btnLubu');
+    const btnCaoren = document.getElementById('btnCaoren');
+    const btnRes = document.getElementById('btnRes');
+
+    const sprites = buildPixelSpriteBank();
+    const sfx = createAudio();
+
+    // Native low-res retro pixel buffer (strictly 1:1 square pixels!)
+    let hiRes = false; // false = 360x202 chunky retro grain, true = 480x270 crisp 32-bit
+    let VW = 360, VH = 202;
+    const buf = document.createElement('canvas');
+    const ctx = buf.getContext('2d');
+
+    // Arena world dimensions in native pixels
+    const WORLD_W = 540, WORLD_H = 340;
+    const ground = document.createElement('canvas');
+    ground.width = WORLD_W;
+    ground.height = WORLD_H;
+    const gctx = ground.getContext('2d');
+
+    const decals = document.createElement('canvas');
+    decals.width = WORLD_W;
+    decals.height = WORLD_H;
+    const dctx = decals.getContext('2d');
+
+    function setResolution(isHi) {
+      hiRes = isHi;
+      VH = hiRes ? 270 : 202;
+      const asp = Math.max(1.1, Math.min(2.4, window.innerWidth / Math.max(1, window.innerHeight)));
+      VW = Math.round(VH * asp);
+      buf.width = VW;
+      buf.height = VH;
+      screen.width = VW;
+      screen.height = VH;
+      ctx.imageSmoothingEnabled = false;
+      sctx.imageSmoothingEnabled = false;
+      btnRes.textContent = hiRes ? '[P] 颗粒度: 精细32-bit' : '[P] 颗粒度: 复古粗像素';
+    }
+    setResolution(false);
+    window.addEventListener('resize', () => setResolution(hiRes));
+
+    // Deterministic seeded PRNG for crisp pixel wasteland rocks & cracks
+    let seed = 1337;
+    function rand() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+
+    // Rock pillars & glowing night braziers in world coordinates
+    const rocks = [
+      { x: 52, y: 48, w: 34, h: 24 },
+      { x: 185, y: 34, w: 42, h: 20 },
+      { x: 420, y: 42, w: 44, h: 26 },
+      { x: 46, y: 230, w: 38, h: 28 },
+      { x: 446, y: 244, w: 46, h: 30 },
+      { x: 252, y: 284, w: 40, h: 22 },
+      { x: 120, y: 158, w: 22, h: 16 },
+      { x: 392, y: 152, w: 24, h: 16 },
+    ];
+    const braziers = [
+      { x: 96, y: 66 },
+      { x: 448, y: 102 },
+      { x: 416, y: 268 },
+    ];
+
+    // Bake authentic 16-bit dark cracked basalt night wasteland floor
+    function bakeGround() {
+      gctx.fillStyle = '#121826';
+      gctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+      // Subtle dithered stone elevation patches
+      for (let i = 0; i < 65; i++) {
+        const px = (rand() * WORLD_W) | 0;
+        const py = (rand() * WORLD_H) | 0;
+        const rx = 14 + ((rand() * 28) | 0);
+        const ry = 8 + ((rand() * 16) | 0);
+        gctx.fillStyle = rand() > 0.5 ? '#161e30' : '#0e1320';
+        for (let y = -ry; y <= ry; y++) {
+          for (let x = -rx; x <= rx; x++) {
+            const d = (x * x) / (rx * rx) + (y * y) / (ry * ry);
+            if (d < 0.75 || (d < 1.0 && ((px + x + py + y) & 1) === 0)) {
+              gctx.fillRect(px + x, py + y, 1, 1);
+            }
+          }
+        }
+      }
+
+      // Jagged dark pixel cracks crisscrossing the arena
+      gctx.fillStyle = '#080b13';
+      for (let c = 0; c < 34; c++) {
+        let cx = (rand() * WORLD_W) | 0;
+        let cy = (rand() * WORLD_H) | 0;
+        let dir = rand() * Math.PI * 2;
+        const steps = 16 + ((rand() * 26) | 0);
+        for (let s = 0; s < steps; s++) {
+          gctx.fillRect(cx, cy, 1, 1);
+          if (rand() < 0.28) gctx.fillRect(cx + 1, cy, 1, 1);
+          // 1px faint highlight edge on lower-right side of crack
+          if (rand() < 0.45) {
+            gctx.fillStyle = '#1b253b';
+            gctx.fillRect(cx, cy + 1, 1, 1);
+            gctx.fillStyle = '#080b13';
+          }
+          dir += (rand() - 0.5) * 0.9;
+          cx += Math.round(Math.cos(dir));
+          cy += Math.round(Math.sin(dir) * 0.72);
+        }
+      }
+
+      // Tiny pixel pebbles
+      for (let i = 0; i < 180; i++) {
+        const x = (rand() * WORLD_W) | 0;
+        const y = (rand() * WORLD_H) | 0;
+        gctx.fillStyle = rand() > 0.4 ? '#1e283e' : '#090c14';
+        gctx.fillRect(x, y, rand() > 0.7 ? 2 : 1, 1);
+      }
+
+      // Arena perimeter dark border rocks
+      gctx.strokeStyle = '#070910';
+      gctx.lineWidth = 4;
+      gctx.strokeRect(2, 2, WORLD_W - 4, WORLD_H - 4);
+    }
+    bakeGround();
+
+    // Draw crisp Bayer-dithered retro pixel glow pool (NO blurry smooth gradients!)
+    function drawDitherGlow(c, cx, cy, r, colInner, colOuter) {
+      const x0 = Math.round(cx), y0 = Math.round(cy);
+      const r2 = r * r;
+      const rIn2 = (r * 0.46) * (r * 0.46);
+      const rMid2 = (r * 0.76) * (r * 0.76);
+      for (let dy = -r; dy <= r; dy++) {
+        const y = y0 + dy;
+        if (y < 0 || y >= VH) continue;
+        // Squash Y slightly for 56° top-down ellipse feel!
+        const ey = dy * 1.35;
+        const ey2 = ey * ey;
+        for (let dx = -r; dx <= r; dx++) {
+          const x = x0 + dx;
+          if (x < 0 || x >= VW) continue;
+          const d2 = dx * dx + ey2;
+          if (d2 > r2) continue;
+          const bayer = ((x & 1) << 1) | ((y & 1) ^ (x & 1));
+          if (d2 < rIn2) {
+            if (bayer < 3) { c.fillStyle = colInner; c.fillRect(x, y, 1, 1); }
+          } else if (d2 < rMid2) {
+            if (((x + y) & 1) === 0) { c.fillStyle = colOuter; c.fillRect(x, y, 1, 1); }
+          } else {
+            if ((x & 1) === 0 && (y & 1) === 0) { c.fillStyle = colOuter; c.fillRect(x, y, 1, 1); }
+          }
+        }
+      }
+    }
+
+    // Crisp Bresenham pixel line helper (zero anti-aliasing!)
+    function pixelLine(c, x0, y0, x1, y1, col, thick = 1) {
+      x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
+      const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+      const dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      c.fillStyle = col;
+      while (true) {
+        c.fillRect(x0 - (thick >> 1), y0 - (thick >> 1), thick, thick);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+    }
+
+    // Draw craggy multi-tiered jagged retro basalt rock formation (zero plain boxes!)
+    function drawRock(c, rk, ox, oy) {
+      const x = Math.round(rk.x - ox), y = Math.round(rk.y - oy);
+      const w = rk.w, h = rk.h;
+      if (x + w < -8 || x > VW + 8 || y + h < -10 || y > VH + 8) return;
+      // Stepped irregular rock lobes
+      const lobes = [
+        { dx: 0, dy: 2, lw: Math.round(w * 0.62), lh: h - 2 },
+        { dx: Math.round(w * 0.34), dy: -5, lw: Math.round(w * 0.48), lh: h + 3 },
+        { dx: Math.round(w * 0.62), dy: 4, lw: Math.round(w * 0.38), lh: Math.max(8, h - 5) },
+      ];
+      // Ground cast shadow
+      c.fillStyle = '#070911';
+      c.fillRect(x + 2, y + h - 1, w + 3, 4);
+      // 1px dark silhouette pass
+      c.fillStyle = '#070910';
+      for (const l of lobes) {
+        c.fillRect(x + l.dx - 1, y + l.dy - 1, l.lw + 2, l.lh + 2);
+      }
+      // Craggy shaded rock faces + stepped top moonlight ridges
+      for (const l of lobes) {
+        const lx = x + l.dx, ly = y + l.dy;
+        c.fillStyle = '#121827';
+        c.fillRect(lx, ly + 4, l.lw, Math.max(2, l.lh - 4));
+        c.fillStyle = '#1c253b';
+        c.fillRect(lx, ly, l.lw, Math.min(5, l.lh));
+        c.fillStyle = '#2d3b5c';
+        c.fillRect(lx + 1, ly, Math.max(1, l.lw - 3), 1);
+        c.fillRect(lx, ly + 1, 1, Math.min(4, l.lh - 1));
+        c.fillStyle = '#0a0e18';
+        c.fillRect(lx + (l.lw >> 1), ly + 3, 1, Math.max(1, l.lh - 4));
+      }
+    }
+
+    // ─── GAME ENTITIES ────────────────────────────────────────────────────────
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      sfx.unlock();
+      const k = e.key.toLowerCase();
+      if (!keys[k]) {
+        if (k === '1') switchMech('lubu');
+        else if (k === '2') switchMech('caoren');
+        else if (k === 'p') setResolution(!hiRes);
+        else if (k === 'k') triggerMelee();
+        else if (k === 'u') launchFunnels();
+        else if (k === 'shift' || k === 'l') triggerDash();
+      }
+      keys[k] = true;
+      if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'j' && player.charge > 0.35) firePlayerBeam(true);
+      keys[k] = false;
+    });
+
+    const player = {
+      type: 'lubu', // 'lubu' | 'caoren'
+      x: 190, y: 185, vx: 0, vy: 0,
+      fx: 1, fy: 0.2,
+      hp: 100, maxHp: 100,
+      boost: 100,
+      dashT: 0,
+      slashT: 0, slashCombo: 0, slashAngle: 0,
+      fireCd: 0, charge: 0,
+      flashT: 0,
+      plumeL: [], plumeR: [],
+      afterimages: [],
+    };
+
+    const ally = {
+      type: 'caoren',
+      x: 150, y: 232, vx: 0, vy: 0,
+      fx: 1, fy: -0.3,
+      fireCd: 0.5,
+      dashT: 0,
+      afterimages: [],
+    };
+
+    const boss = {
+      x: 372, y: 132, vx: 0, vy: 0,
+      hp: 600, maxHp: 600,
+      flashT: 0,
+      laserState: 'idle', // 'idle' | 'telegraph' | 'fire'
+      laserT: 2.2,
+      laserAngle: Math.PI * 0.85,
+      funnelPhase: 0,
+    };
+
+    const enemies = [
+      { x: 310, y: 228, vx: 0, vy: 0, hp: 90, maxHp: 90, flashT: 0, fireCd: 1.4 },
+      { x: 418, y: 204, vx: 0, vy: 0, hp: 90, maxHp: 90, flashT: 0, fireCd: 2.1 },
+      { x: 288, y: 86, vx: 0, vy: 0, hp: 90, maxHp: 90, flashT: 0, fireCd: 1.8 },
+    ];
+
+    const bullets = [];
+    const particles = [];
+    const slashes = [];
+    const funnels = [];
+    const popups = [];
+
+    let hitStop = 0;
+    let shakeT = 0, shakeMag = 0;
+    let camX = player.x - VW * 0.45, camY = player.y - VH * 0.52;
+    let elapsed = 0;
+
+    function switchMech(type) {
+      player.type = type;
+      ally.type = type === 'lubu' ? 'caoren' : 'lubu';
+      btnLubu.className = 'pbtn' + (type === 'lubu' ? ' active-lubu' : '');
+      btnCaoren.className = 'pbtn' + (type === 'caoren' ? ' active-caoren' : '');
+      spawnSparks(player.x, player.y, type === 'lubu' ? '#6ef6ff' : '#f052c8', 14);
+    }
+    btnLubu.addEventListener('click', () => switchMech('lubu'));
+    btnCaoren.addEventListener('click', () => switchMech('caoren'));
+    btnRes.addEventListener('click', () => setResolution(!hiRes));
+
+    function getLockTarget() {
+      let best = boss.hp > 0 ? boss : null;
+      let bestD = best ? Math.hypot(best.x - player.x, best.y - player.y) : 1e9;
+      for (const e of enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.x - player.x, e.y - player.y);
+        if (d < bestD * 0.72) { best = e; bestD = d; }
+      }
+      return best;
+    }
+
+    function spawnSparks(x, y, col, count = 10) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 28 + Math.random() * 86;
+        particles.push({
+          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+          life: 0.22 + Math.random() * 0.28, maxLife: 0.5,
+          col: i % 3 === 0 ? '#ffffff' : col,
+          size: Math.random() > 0.65 ? 2 : 1,
+        });
+      }
+    }
+
+    function addPopup(x, y, text, col = '#ffffff') {
+      popups.push({ x, y, vy: -22, text, col, life: 0.65 });
+    }
+
+    function damageTarget(t, dmg, col) {
+      t.hp = Math.max(0, t.hp - dmg);
+      t.flashT = 0.09;
+      spawnSparks(t.x, t.y - 6, col, 9);
+      addPopup(t.x + (Math.random() - 0.5) * 10, t.y - 16, String(dmg), col);
+      if (t.hp <= 0) {
+        spawnSparks(t.x, t.y - 6, '#ffba3b', 22);
+        spawnSparks(t.x, t.y - 6, '#ff4055', 16);
+        shakeT = 0.22; shakeMag = 4;
+        if (t === boss) {
+          addPopup(t.x, t.y - 26, 'BOSS BREAK!', '#ffe46b');
+          setTimeout(() => { boss.hp = boss.maxHp; boss.x = 372; boss.y = 132; }, 2400);
+        } else {
+          setTimeout(() => {
+            t.hp = t.maxHp;
+            t.x = 240 + Math.random() * 220;
+            t.y = 70 + Math.random() * 200;
+          }, 3000);
+        }
+      }
+    }
+
+    function triggerDash() {
+      if (player.boost < 18 || player.dashT > 0.05) return;
+      player.boost -= 18;
+      player.dashT = 0.22;
+      let mx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+      let my = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
+      if (!mx && !my) { mx = player.fx; my = player.fy; }
+      const l = Math.hypot(mx, my) || 1;
+      player.vx = (mx / l) * 235;
+      player.vy = (my / l) * 205;
+      sfx.boostDash();
+      spawnSparks(player.x, player.y + 4, player.type === 'lubu' ? '#6ef6ff' : '#f052c8', 8);
+    }
+
+    function triggerMelee() {
+      const tgt = getLockTarget();
+      let ang = Math.atan2(player.fy, player.fx);
+      if (tgt) {
+        const dx = tgt.x - player.x, dy = tgt.y - player.y;
+        const d = Math.hypot(dx, dy) || 1;
+        ang = Math.atan2(dy, dx);
+        player.fx = dx / d; player.fy = dy / d;
+        // Magnetic melee lunge!
+        if (d < 130 && d > 22) {
+          player.vx = (dx / d) * 195;
+          player.vy = (dy / d) * 175;
+        }
+      }
+      player.slashT = 0.24;
+      player.slashCombo = (player.slashCombo + 1) % 3;
+      player.slashAngle = ang;
+      const isLubu = player.type === 'lubu';
+      slashes.push({
+        x: player.x + Math.cos(ang) * 12,
+        y: player.y - 4 + Math.sin(ang) * 10,
+        ang,
+        r: isLubu ? 26 : 28,
+        flip: player.slashCombo === 1 ? -1 : 1,
+        life: 0.20,
+        maxLife: 0.20,
+        col1: isLubu ? '#78ffff' : '#f052c8',
+        col2: isLubu ? '#18b8cc' : '#7c2ee6',
+      });
+      sfx.saberSlash(player.slashCombo);
+
+      // Melee hit detection
+      const targets = [boss, ...enemies];
+      let hitAny = false;
+      for (const t of targets) {
+        if (t.hp <= 0) continue;
+        const d = Math.hypot(t.x - (player.x + Math.cos(ang) * 14), t.y - (player.y + Math.sin(ang) * 12));
+        if (d < (t === boss ? 38 : 28)) {
+          damageTarget(t, 28 + player.slashCombo * 12, isLubu ? '#78ffff' : '#ff7ae2');
+          hitAny = true;
+        }
+      }
+      if (hitAny) {
+        hitStop = 0.042;
+        shakeT = 0.14;
+        shakeMag = 3;
+        sfx.hitImpact(true);
+      }
+    }
+
+    function firePlayerBeam(charged = false) {
+      const tgt = getLockTarget();
+      let ang = Math.atan2(player.fy, player.fx);
+      if (tgt) ang = Math.atan2(tgt.y - player.y, tgt.x - player.x);
+      player.fx = Math.cos(ang); player.fy = Math.sin(ang);
+      const isLubu = player.type === 'lubu';
+      bullets.push({
+        x: player.x + Math.cos(ang) * 10,
+        y: player.y - 5 + Math.sin(ang) * 8,
+        vx: Math.cos(ang) * (charged ? 310 : 250),
+        vy: Math.sin(ang) * (charged ? 310 : 250),
+        friendly: true,
+        dmg: charged ? 54 : 18,
+        thick: charged ? 3 : 2,
+        col: isLubu ? '#78ffff' : '#f052c8',
+        life: 1.1,
+      });
+      if (charged) {
+        shakeT = 0.12; shakeMag = 2;
+        sfx.megaBeam();
+      } else {
+        sfx.beam();
+      }
+      player.charge = 0;
+    }
+
+    function launchFunnels() {
+      const isLubu = player.type === 'lubu';
+      for (let i = 0; i < 4; i++) {
+        funnels.push({
+          x: player.x, y: player.y - 10,
+          ang: (i / 4) * Math.PI * 2,
+          life: 3.4,
+          fireCd: 0.25 + i * 0.18,
+          col: isLubu ? '#ffe46b' : '#f052c8',
+        });
+      }
+      sfx.funnelDeploy();
+    }
+
+    // ─── UPDATE LOOP ──────────────────────────────────────────────────────────
+    function update(dt) {
+      elapsed += dt;
+      if (hitStop > 0) { hitStop -= dt; return; }
+      if (shakeT > 0) shakeT -= dt;
+
+      // Player keyboard movement
+      let mx = (keys['d'] || keys['arrowright'] ? 1 : 0) - (keys['a'] || keys['arrowleft'] ? 1 : 0);
+      let my = (keys['s'] || keys['arrowdown'] ? 1 : 0) - (keys['w'] || keys['arrowup'] ? 1 : 0);
+      const moving = mx !== 0 || my !== 0;
+      if (moving) {
+        const l = Math.hypot(mx, my);
+        mx /= l; my /= l;
+        if (player.dashT <= 0) {
+          player.vx += (mx * 108 - player.vx) * Math.min(1, dt * 13);
+          player.vy += (my * 88 - player.vy) * Math.min(1, dt * 13);
+        }
+        player.fx = mx; player.fy = my;
+      } else if (player.dashT <= 0) {
+        player.vx *= Math.pow(0.001, dt);
+        player.vy *= Math.pow(0.001, dt);
+      }
+
+      if (player.dashT > 0) {
+        player.dashT -= dt;
+        player.afterimages.push({
+          x: player.x, y: player.y, type: player.type,
+          back: player.fy < -0.35, flip: player.fx < 0,
+          life: 0.16,
+        });
+        // Scorched pixel skid tracks on ground!
+        dctx.fillStyle = 'rgba(6, 9, 16, 0.55)';
+        dctx.fillRect(Math.round(player.x - 3), Math.round(player.y + 4), 2, 2);
+        dctx.fillRect(Math.round(player.x + 2), Math.round(player.y + 4), 2, 2);
+      } else {
+        player.boost = Math.min(100, player.boost + dt * 28);
+      }
+
+      player.x = Math.max(20, Math.min(WORLD_W - 20, player.x + player.vx * dt));
+      player.y = Math.max(24, Math.min(WORLD_H - 18, player.y + player.vy * dt));
+      if (player.slashT > 0) player.slashT -= dt;
+      if (player.flashT > 0) player.flashT -= dt;
+
+      // Continuous moving boost dust & skid marks
+      if (moving && Math.random() < 0.45) {
+        particles.push({
+          x: player.x + (Math.random() - 0.5) * 6,
+          y: player.y + 5,
+          vx: -player.vx * 0.25 + (Math.random() - 0.5) * 12,
+          vy: -player.vy * 0.25 - 4,
+          life: 0.22, maxLife: 0.22,
+          col: player.type === 'lubu' ? '#24c8dc' : '#b850ff',
+          size: 2,
+        });
+        dctx.fillStyle = 'rgba(7, 10, 18, 0.35)';
+        dctx.fillRect(Math.round(player.x), Math.round(player.y + 5), 2, 1);
+      }
+
+      // Hold / tap J for beam rifle or charged mega shot
+      if (player.fireCd > 0) player.fireCd -= dt;
+      if (keys['j']) {
+        player.charge += dt;
+        if (player.charge < 0.12 && player.fireCd <= 0) {
+          firePlayerBeam(false);
+          player.fireCd = 0.22;
+        }
+      } else {
+        player.charge = 0;
+      }
+
+      // Ally AI orbits and fires support shots so you ALWAYS see both Lu Bu & Cao Ren fighting together!
+      const allyAng = elapsed * 0.9 + 2.2;
+      const axT = player.x + Math.cos(allyAng) * 58;
+      const ayT = player.y + Math.sin(allyAng) * 40;
+      ally.vx += ((axT - ally.x) * 2.4 - ally.vx) * Math.min(1, dt * 6);
+      ally.vy += ((ayT - ally.y) * 2.4 - ally.vy) * Math.min(1, dt * 6);
+      ally.x = Math.max(20, Math.min(WORLD_W - 20, ally.x + ally.vx * dt));
+      ally.y = Math.max(24, Math.min(WORLD_H - 18, ally.y + ally.vy * dt));
+      if (Math.hypot(ally.vx, ally.vy) > 8) {
+        ally.fx = ally.vx; ally.fy = ally.vy;
+        if (Math.random() < 0.3) {
+          particles.push({
+            x: ally.x, y: ally.y + 4, vx: -ally.vx * 0.2, vy: -ally.vy * 0.2,
+            life: 0.18, maxLife: 0.18,
+            col: ally.type === 'caoren' ? '#f052c8' : '#78ffff',
+            size: 1,
+          });
+        }
+      }
+      ally.fireCd -= dt;
+      if (ally.fireCd <= 0 && boss.hp > 0) {
+        ally.fireCd = 1.15;
+        const ang = Math.atan2(boss.y - ally.y, boss.x - ally.x);
+        bullets.push({
+          x: ally.x, y: ally.y - 5,
+          vx: Math.cos(ang) * 220, vy: Math.sin(ang) * 220,
+          friendly: true, dmg: 12, thick: 2,
+          col: ally.type === 'caoren' ? '#f052c8' : '#78ffff',
+          life: 1.0,
+        });
+      }
+
+      // Boss AI: slow menace + telegraphed red pixel laser!
+      if (boss.hp > 0) {
+        boss.funnelPhase += dt * 1.8;
+        if (boss.flashT > 0) boss.flashT -= dt;
+        const btx = 370 + Math.cos(elapsed * 0.45) * 48;
+        const bty = 138 + Math.sin(elapsed * 0.6) * 44;
+        boss.x += (btx - boss.x) * dt * 1.2;
+        boss.y += (bty - boss.y) * dt * 1.2;
+
+        boss.laserT -= dt;
+        if (boss.laserState === 'idle' && boss.laserT <= 0) {
+          boss.laserState = 'telegraph';
+          boss.laserT = 0.95;
+          boss.laserAngle = Math.atan2(player.y - boss.y, player.x - boss.x);
+        } else if (boss.laserState === 'telegraph' && boss.laserT <= 0) {
+          boss.laserState = 'fire';
+          boss.laserT = 0.72;
+          shakeT = 0.18; shakeMag = 2;
+        } else if (boss.laserState === 'fire') {
+          boss.laserAngle += dt * 0.42;
+          if (boss.laserT <= 0) {
+            boss.laserState = 'idle';
+            boss.laserT = 2.6;
+          }
+        }
+      }
+
+      // Scout enemies AI
+      for (const e of enemies) {
+        if (e.hp <= 0) continue;
+        if (e.flashT > 0) e.flashT -= dt;
+        const dx = player.x - e.x, dy = player.y - e.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const want = d > 95 ? 1 : (d < 60 ? -0.8 : 0.15);
+        e.vx += ((dx / d) * 34 * want - (dy / d) * 22 - e.vx) * dt * 3;
+        e.vy += ((dy / d) * 34 * want + (dx / d) * 22 - e.vy) * dt * 3;
+        e.x = Math.max(24, Math.min(WORLD_W - 24, e.x + e.vx * dt));
+        e.y = Math.max(28, Math.min(WORLD_H - 22, e.y + e.vy * dt));
+        e.fireCd -= dt;
+        if (e.fireCd <= 0) {
+          e.fireCd = 2.2 + Math.random() * 1.4;
+          bullets.push({
+            x: e.x, y: e.y - 4,
+            vx: (dx / d) * 118, vy: (dy / d) * 118,
+            friendly: false, dmg: 6, thick: 2,
+            col: '#ff4460', life: 2.0,
+          });
+        }
+      }
+
+      // Funnels
+      for (let i = funnels.length - 1; i >= 0; i--) {
+        const f = funnels[i];
+        f.life -= dt;
+        if (f.life <= 0) { funnels.splice(i, 1); continue; }
+        const tgt = getLockTarget() || boss;
+        f.ang += dt * 3.8;
+        const tx = tgt.x + Math.cos(f.ang) * 42;
+        const ty = tgt.y - 10 + Math.sin(f.ang) * 26;
+        f.x += (tx - f.x) * Math.min(1, dt * 7);
+        f.y += (ty - f.y) * Math.min(1, dt * 7);
+        f.fireCd -= dt;
+        if (f.fireCd <= 0 && tgt.hp > 0) {
+          f.fireCd = 0.55;
+          const a = Math.atan2(tgt.y - f.y, tgt.x - f.x);
+          bullets.push({
+            x: f.x, y: f.y,
+            vx: Math.cos(a) * 240, vy: Math.sin(a) * 240,
+            friendly: true, dmg: 10, thick: 1, col: f.col, life: 0.6,
+          });
+        }
+      }
+
+      // Bullets
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.life -= dt;
+        if (b.life <= 0) { bullets.splice(i, 1); continue; }
+        if (b.friendly) {
+          const targets = [boss, ...enemies];
+          let hit = false;
+          for (const t of targets) {
+            if (t.hp <= 0) continue;
+            if (Math.hypot(b.x - t.x, b.y - (t.y - 6)) < (t === boss ? 18 : 11)) {
+              damageTarget(t, b.dmg, b.col);
+              hit = true;
+              break;
+            }
+          }
+          if (hit) bullets.splice(i, 1);
+        } else if (player.dashT <= 0 && Math.hypot(b.x - player.x, b.y - (player.y - 4)) < 9) {
+          player.hp = Math.max(10, player.hp - b.dmg);
+          player.flashT = 0.1;
+          spawnSparks(player.x, player.y - 4, '#ff4460', 6);
+          bullets.splice(i, 1);
+        }
+      }
+
+      // Slashes, particles, afterimages, popups
+      for (let i = slashes.length - 1; i >= 0; i--) {
+        slashes[i].life -= dt;
+        if (slashes[i].life <= 0) slashes.splice(i, 1);
+      }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        p.vx *= 0.92; p.vy *= 0.92;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = player.afterimages.length - 1; i >= 0; i--) {
+        player.afterimages[i].life -= dt;
+        if (player.afterimages[i].life <= 0) player.afterimages.splice(i, 1);
+      }
+      for (let i = popups.length - 1; i >= 0; i--) {
+        popups[i].y += popups[i].vy * dt;
+        popups[i].life -= dt;
+        if (popups[i].life <= 0) popups.splice(i, 1);
+      }
+
+      // Brazier ambient fire sparks
+      if (Math.random() < 0.35) {
+        const br = braziers[(Math.random() * braziers.length) | 0];
+        particles.push({
+          x: br.x + (Math.random() - 0.5) * 4, y: br.y - 2,
+          vx: (Math.random() - 0.5) * 8, vy: -14 - Math.random() * 14,
+          life: 0.35, maxLife: 0.35,
+          col: Math.random() > 0.4 ? '#ff9428' : '#ffe46b', size: 1,
+        });
+      }
+
+      // Smooth camera tracking biased slightly toward Boss so arena composition stays cinematic
+      const focusX = player.x * 0.72 + (boss.hp > 0 ? boss.x * 0.28 : player.x * 0.28);
+      const focusY = player.y * 0.72 + (boss.hp > 0 ? boss.y * 0.28 : player.y * 0.28);
+      const targetCamX = Math.max(0, Math.min(WORLD_W - VW, focusX - VW * 0.5));
+      const targetCamY = Math.max(0, Math.min(WORLD_H - VH, focusY - VH * 0.5));
+      camX += (targetCamX - camX) * Math.min(1, dt * 6);
+      camY += (targetCamY - camY) * Math.min(1, dt * 6);
+    }
+
+    // ─── PIXEL MECH RENDERER (WITH DYNAMIC PLUMES, STARRY WINGS & WEAPONS) ────
+    function drawGuofengMech(c, ent, ox, oy) {
+      const sx = Math.round(ent.x - ox);
+      const sy = Math.round(ent.y - oy);
+      const bob = Math.round(Math.sin(elapsed * 7 + ent.x * 0.1) * 0.8);
+      const isLubu = ent.type === 'lubu';
+      const isBack = ent.fy < -0.4;
+      const flip = ent.fx < -0.15;
+
+      // Ground elliptical pixel shadow
+      c.fillStyle = '#070911';
+      c.fillRect(sx - 8, sy + 5, 16, 4);
+      c.fillRect(sx - 6, sy + 4, 12, 6);
+
+      if (isLubu) {
+        // 1. Golden crystal pixel back wings (behind sprite)
+        const wf = Math.round(Math.sin(elapsed * 9) * 1.2);
+        for (const sgn of [-1, 1]) {
+          pixelLine(c, sx + sgn * 4, sy - 6 + bob, sx + sgn * 16, sy - 12 + bob + wf, '#070910', 3);
+          pixelLine(c, sx + sgn * 4, sy - 6 + bob, sx + sgn * 16, sy - 12 + bob + wf, '#ffba3b', 1);
+          pixelLine(c, sx + sgn * 5, sy - 4 + bob, sx + sgn * 15, sy - 6 + bob + wf, '#070910', 3);
+          pixelLine(c, sx + sgn * 5, sy - 4 + bob, sx + sgn * 15, sy - 6 + bob + wf, '#ffe46b', 1);
+        }
+      } else {
+        // Cao Ren: Blazing Starry Purple-Magenta X-shaped Pixel Light-Wings + 3 Silver Whip-Tails!
+        const wf = Math.round(Math.sin(elapsed * 8) * 1.5);
+        for (const sgn of [-1, 1]) {
+          // Upper soaring starry wing feathers
+          const tips = [
+            [20, -24 + wf], [24, -18 + wf], [21, -12 + wf], [16, -6], [14, 1],
+          ];
+          for (let i = 0; i < tips.length; i++) {
+            const tx = sx + sgn * tips[i][0];
+            const ty = sy + tips[i][1] + bob;
+            pixelLine(c, sx + sgn * 4, sy - 10 + bob, tx, ty, i < 3 ? '#7c2ee6' : '#581cb8', 3);
+            pixelLine(c, sx + sgn * 4, sy - 10 + bob, tx, ty, i < 3 ? '#f052c8' : '#b23ef0', 1);
+            // Sparkling 1px white star pixel!
+            if (((Math.floor(elapsed * 10) + i * 3 + (sgn > 0 ? 1 : 0)) % 4) === 0) {
+              c.fillStyle = '#ffffff';
+              c.fillRect(Math.round((sx + tx) * 0.5), Math.round((sy - 10 + ty) * 0.5), 1, 1);
+            }
+          }
+          // Flowing silver phoenix whip-tail with glowing cyan diamond tip
+          const sway = Math.sin(elapsed * 5 + sgn) * 4;
+          const t1x = sx + sgn * 10, t1y = sy - 1 + bob;
+          const t2x = sx + sgn * 18, t2y = sy + 4 + Math.round(sway * 0.5);
+          const t3x = sx + sgn * 22, t3y = sy - 2 + Math.round(sway);
+          pixelLine(c, sx + sgn * 3, sy - 3 + bob, t1x, t1y, '#070910', 3);
+          pixelLine(c, t1x, t1y, t2x, t2y, '#070910', 3);
+          pixelLine(c, t2x, t2y, t3x, t3y, '#070910', 3);
+          pixelLine(c, sx + sgn * 3, sy - 3 + bob, t1x, t1y, '#aab8d0', 1);
+          pixelLine(c, t1x, t1y, t2x, t2y, '#d9e4f2', 1);
+          pixelLine(c, t2x, t2y, t3x, t3y, '#ffffff', 1);
+          c.fillStyle = '#78ffff';
+          c.fillRect(t3x - 1, t3y - 1, 2, 2);
+        }
+      }
+
+      // 2. Core Hand-Crafted Pixel Sprite (with optional hit flash & horizontal flip)
+      const sp = isLubu
+        ? (isBack ? sprites.lubuBack : sprites.lubuFront)
+        : (isBack ? sprites.caorenBack : sprites.caorenFront);
+      const drawImg = ent.flashT > 0 ? sp.flashCanvas : sp.canvas;
+
+      c.save();
+      c.translate(sx, sy - (sp.h - 8) + bob);
+      if (flip) {
+        c.scale(-1, 1);
+        c.drawImage(drawImg, -(sp.w >> 1), 0);
+      } else {
+        c.drawImage(drawImg, -(sp.w >> 1), 0);
+      }
+      c.restore();
+
+      // 3. Lu Bu Signature Sweeping Twin White Pheasant-Tail Plumes (`双长白雉鸡翎`)!
+      if (isLubu) {
+        const vxLag = Math.max(-6, Math.min(6, -ent.vx * 0.04));
+        const vyLag = Math.max(-4, Math.min(4, -ent.vy * 0.04));
+        const wave = Math.sin(elapsed * 6.5) * 2.2;
+        for (const sgn of [-1, 1]) {
+          const p0x = sx + sgn * 2, p0y = sy - 19 + bob;
+          const p1x = sx + sgn * 9 + Math.round(vxLag * 0.4), p1y = sy - 27 + bob + Math.round(vyLag * 0.3);
+          const p2x = sx + sgn * 18 + Math.round(vxLag * 0.8), p2y = sy - 23 + bob + Math.round(wave * sgn);
+          const p3x = sx + sgn * 25 + Math.round(vxLag * 1.2), p3y = sy - 14 + bob + Math.round(wave * 1.4 * sgn);
+          // 1px dark outline + crisp white pixel plume
+          pixelLine(c, p0x, p0y, p1x, p1y, '#070910', 3);
+          pixelLine(c, p1x, p1y, p2x, p2y, '#070910', 3);
+          pixelLine(c, p2x, p2y, p3x, p3y, '#070910', 3);
+          pixelLine(c, p0x, p0y, p1x, p1y, '#ffffff', 1);
+          pixelLine(c, p1x, p1y, p2x, p2y, '#e8f0fa', 1);
+          pixelLine(c, p2x, p2y, p3x, p3y, '#ffffff', 1);
+        }
+      }
+
+      // 4. Held Signature Weapon (Ice-Cyan Pixel Halberd for Lu Bu / Violet Star Greatsword for Cao Ren)
+      const wDir = flip ? -1 : 1;
+      const hx = sx + wDir * 10;
+      const hy = sy - 6 + bob;
+      if (isLubu) {
+        // Dark shaft + blazing ice-cyan trident/crescent Fangtian Huaji Halberd!
+        const tx = hx + wDir * 14, ty = hy - 10;
+        pixelLine(c, hx - wDir * 5, hy + 4, tx, ty, '#070910', 3);
+        pixelLine(c, hx - wDir * 5, hy + 4, tx, ty, '#5a1620', 1);
+        // Gold collar
+        c.fillStyle = '#ffe46b';
+        c.fillRect(tx - wDir * 4 - 1, ty + 2, 2, 2);
+        // Cyan crystal spearhead + twin crescents
+        pixelLine(c, tx - wDir * 3, ty + 2, tx + wDir * 5, ty - 4, '#18b8cc', 3);
+        pixelLine(c, tx - wDir * 2, ty + 1, tx + wDir * 5, ty - 4, '#78ffff', 1);
+        pixelLine(c, tx - wDir * 2, ty + 2, tx - wDir * 1, ty - 6, '#78ffff', 1);
+        pixelLine(c, tx - wDir * 2, ty + 2, tx + wDir * 4, ty + 4, '#78ffff', 1);
+      } else {
+        // Starry Violet Ju Lan Greatsword!
+        const tx = hx + wDir * 13, ty = hy - 14;
+        pixelLine(c, hx, hy, tx, ty, '#7c2ee6', 3);
+        pixelLine(c, hx, hy, tx, ty, '#f052c8', 1);
+        c.fillStyle = '#ffffff';
+        c.fillRect(tx, ty, 1, 1);
+      }
+    }
+
+    // ─── RENDER FRAME ─────────────────────────────────────────────────────────
+    function render() {
+      const shx = shakeT > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
+      const shy = shakeT > 0 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
+      const ox = Math.round(camX) + shx;
+      const oy = Math.round(camY) + shy;
+
+      // 1. Baked pixel wasteland ground + persistent scorched drift marks
+      ctx.drawImage(ground, -ox, -oy);
+      ctx.drawImage(decals, -ox, -oy);
+
+      // 2. Bayer-Dithered Dynamic Retro Pixel Glow Pools on ground!
+      for (const br of braziers) {
+        drawDitherGlow(ctx, br.x - ox, br.y - oy, 22 + ((Math.sin(elapsed * 12 + br.x) * 2) | 0), '#7a3410', '#38190b');
+      }
+      drawDitherGlow(
+        ctx, player.x - ox, player.y + 2 - oy, 24,
+        player.type === 'lubu' ? '#135a6e' : '#521b7a',
+        player.type === 'lubu' ? '#0d3142' : '#2a1244'
+      );
+      drawDitherGlow(
+        ctx, ally.x - ox, ally.y + 2 - oy, 18,
+        ally.type === 'caoren' ? '#521b7a' : '#135a6e',
+        ally.type === 'caoren' ? '#2a1244' : '#0d3142'
+      );
+      if (boss.hp > 0) {
+        drawDitherGlow(ctx, boss.x - ox, boss.y + 4 - oy, 30, '#5a1026', '#2b0b18');
+      }
+
+      // 3. Brazier pixel flames
+      for (const br of braziers) {
+        const bx = Math.round(br.x - ox), by = Math.round(br.y - oy);
+        ctx.fillStyle = '#070910'; ctx.fillRect(bx - 3, by - 2, 6, 4);
+        ctx.fillStyle = '#384666'; ctx.fillRect(bx - 2, by - 1, 4, 2);
+        const f = ((elapsed * 10 + br.x) | 0) & 1;
+        ctx.fillStyle = '#ff6a18'; ctx.fillRect(bx - 2, by - 5 - f, 4, 4);
+        ctx.fillStyle = '#ffe46b'; ctx.fillRect(bx - 1, by - 4, 2, 3);
+      }
+
+      // 4. Dash pixel afterimages
+      for (const a of player.afterimages) {
+        ctx.globalAlpha = a.life * 3.0;
+        const sp = a.type === 'lubu'
+          ? (a.back ? sprites.lubuBack : sprites.lubuFront)
+          : (a.back ? sprites.caorenBack : sprites.caorenFront);
+        const ax = Math.round(a.x - ox), ay = Math.round(a.y - oy);
+        ctx.drawImage(sp.glowCanvas, ax - (sp.w >> 1), ay - (sp.h - 8));
+        ctx.globalAlpha = 1;
+      }
+
+      // 5. Depth-sorted entities + rocks (true 2.5D top-down painter order!)
+      const drawables = [];
+      for (const rk of rocks) drawables.push({ y: rk.y + rk.h, fn: () => drawRock(ctx, rk, ox, oy) });
+      drawables.push({ y: player.y, fn: () => drawGuofengMech(ctx, player, ox, oy) });
+      drawables.push({ y: ally.y, fn: () => drawGuofengMech(ctx, ally, ox, oy) });
+
+      for (const e of enemies) {
+        if (e.hp <= 0) continue;
+        drawables.push({
+          y: e.y,
+          fn: () => {
+            const ex = Math.round(e.x - ox), ey = Math.round(e.y - oy);
+            ctx.fillStyle = '#070911'; ctx.fillRect(ex - 6, ey + 3, 12, 3);
+            const img = e.flashT > 0 ? sprites.enemyFront.flashCanvas : sprites.enemyFront.canvas;
+            ctx.drawImage(img, ex - (sprites.enemyFront.w >> 1), ey - (sprites.enemyFront.h - 6));
+          },
+        });
+      }
+
+      if (boss.hp > 0) {
+        drawables.push({
+          y: boss.y,
+          fn: () => {
+            const bx = Math.round(boss.x - ox), by = Math.round(boss.y - oy);
+            const bob = Math.round(Math.sin(elapsed * 4) * 1);
+            ctx.fillStyle = '#070911'; ctx.fillRect(bx - 13, by + 6, 26, 6);
+            const img = boss.flashT > 0 ? sprites.bossFront.flashCanvas : sprites.bossFront.canvas;
+            ctx.drawImage(img, bx - (sprites.bossFront.w >> 1), by - (sprites.bossFront.h - 10) + bob);
+            // 6 Orbiting Pixel Funnels around Boss!
+            for (let i = 0; i < 6; i++) {
+              const fa = boss.funnelPhase + (i / 6) * Math.PI * 2;
+              const fx = bx + Math.round(Math.cos(fa) * 26);
+              const fy = by - 14 + Math.round(Math.sin(fa) * 14);
+              ctx.fillStyle = '#070910'; ctx.fillRect(fx - 2, fy - 2, 5, 5);
+              ctx.fillStyle = '#d99a1e'; ctx.fillRect(fx - 1, fy - 1, 3, 3);
+              ctx.fillStyle = '#ff3858'; ctx.fillRect(fx, fy, 1, 2);
+            }
+          },
+        });
+      }
+
+      drawables.sort((a, b) => a.y - b.y);
+      for (const d of drawables) d.fn();
+
+      // 6. Boss Telegraphed Pixel Laser Beam!
+      if (boss.hp > 0 && boss.laserState !== 'idle') {
+        const bx = Math.round(boss.x - ox), by = Math.round(boss.y - 12 - oy);
+        const ex = bx + Math.round(Math.cos(boss.laserAngle) * 260);
+        const ey = by + Math.round(Math.sin(boss.laserAngle) * 260);
+        if (boss.laserState === 'telegraph') {
+          if ((((elapsed * 18) | 0) & 1) === 0) {
+            pixelLine(ctx, bx, by, ex, ey, '#ff2644', 1);
+          }
+          ctx.fillStyle = '#ff6e88'; ctx.fillRect(bx - 2, by - 2, 5, 5);
+        } else {
+          pixelLine(ctx, bx, by, ex, ey, '#9c0c2e', 7);
+          pixelLine(ctx, bx, by, ex, ey, '#ff2e63', 5);
+          pixelLine(ctx, bx, by, ex, ey, '#ffffff', 2);
+        }
+      }
+
+      // 7. Player Funnels & Bullets
+      for (const f of funnels) {
+        const fx = Math.round(f.x - ox), fy = Math.round(f.y - oy);
+        ctx.fillStyle = '#070910'; ctx.fillRect(fx - 2, fy - 2, 5, 5);
+        ctx.fillStyle = f.col; ctx.fillRect(fx - 1, fy - 1, 3, 3);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(fx, fy, 1, 1);
+      }
+
+      for (const b of bullets) {
+        const bx = Math.round(b.x - ox), by = Math.round(b.y - oy);
+        const tx = Math.round(b.x - b.vx * 0.032 - ox);
+        const ty = Math.round(b.y - b.vy * 0.032 - oy);
+        pixelLine(ctx, tx, ty, bx, by, b.col, b.thick + 1);
+        pixelLine(ctx, tx, ty, bx, by, '#ffffff', 1);
+      }
+
+      // 8. Blazing Pixel Crescent Melee Slash Arcs!
+      for (const sl of slashes) {
+        const prog = 1 - sl.life / sl.maxLife;
+        const sx = Math.round(sl.x - ox), sy = Math.round(sl.y - oy);
+        const span = 2.1;
+        const steps = 16;
+        for (let i = 0; i <= steps; i++) {
+          const frac = i / steps;
+          const a = sl.ang + (frac - 0.5) * span * sl.flip;
+          const rOut = sl.r * (0.85 + prog * 0.3);
+          const x1 = sx + Math.round(Math.cos(a) * rOut);
+          const y1 = sy + Math.round(Math.sin(a) * rOut * 0.82);
+          const w = frac > 0.2 && frac < 0.85 ? 3 : 1;
+          ctx.fillStyle = sl.col2;
+          ctx.fillRect(x1 - 1, y1 - 1, w + 1, w + 1);
+          ctx.fillStyle = frac > 0.35 && frac < 0.7 ? '#ffffff' : sl.col1;
+          ctx.fillRect(x1, y1, w, w);
+        }
+      }
+
+      // 9. Crisp Square Pixel Sparks & Dust
+      for (const p of particles) {
+        ctx.fillStyle = p.col;
+        ctx.fillRect(Math.round(p.x - ox), Math.round(p.y - oy), p.size, p.size);
+      }
+
+      // 10. Rotating Orange Pixel Lock-On Reticle on Target!
+      const tgt = getLockTarget();
+      if (tgt) {
+        const lx = Math.round(tgt.x - ox), ly = Math.round(tgt.y - 6 - oy);
+        const r = tgt === boss ? 18 : 11;
+        // Faint dashed red pixel tether from player to target
+        if ((((elapsed * 8) | 0) & 1) === 0 || true) {
+          const px = Math.round(player.x - ox), py = Math.round(player.y - 4 - oy);
+          for (let t = 0.2; t < 0.85; t += 0.08) {
+            ctx.fillStyle = 'rgba(255, 80, 60, 0.55)';
+            ctx.fillRect(Math.round(px + (lx - px) * t), Math.round(py + (ly - py) * t), 1, 1);
+          }
+        }
+        ctx.fillStyle = '#ff8826';
+        // 4 crisp retro corner brackets
+        ctx.fillRect(lx - r, ly - r, 4, 1); ctx.fillRect(lx - r, ly - r, 1, 4);
+        ctx.fillRect(lx + r - 3, ly - r, 4, 1); ctx.fillRect(lx + r, ly - r, 1, 4);
+        ctx.fillRect(lx - r, ly + r, 4, 1); ctx.fillRect(lx - r, ly + r - 3, 1, 4);
+        ctx.fillRect(lx + r - 3, ly + r, 4, 1); ctx.fillRect(lx + r, ly + r - 3, 1, 4);
+      }
+
+      // 11. Crisp Pixel Damage Numbers
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      for (const pop of popups) {
+        const px = Math.round(pop.x - ox), py = Math.round(pop.y - oy);
+        ctx.fillStyle = '#070910';
+        ctx.fillText(pop.text, px + 1, py + 1);
+        ctx.fillStyle = pop.col;
+        ctx.fillText(pop.text, px, py);
+      }
+
+      // 12. Native Pixel HUD Bars (Bottom-Left HP/Boost + Top-Center Boss HP)
+      const bx = 8, by = VH - 28;
+      ctx.fillStyle = '#070910';
+      ctx.fillRect(bx - 1, by - 1, 66, 7);
+      ctx.fillStyle = '#1b263c';
+      ctx.fillRect(bx, by, 64, 5);
+      ctx.fillStyle = '#4ef2ff';
+      ctx.fillRect(bx, by, Math.round(64 * (player.hp / player.maxHp)), 5);
+
+      ctx.fillStyle = '#070910';
+      ctx.fillRect(bx - 1, by + 7, 54, 5);
+      ctx.fillStyle = '#1b263c';
+      ctx.fillRect(bx, by + 8, 52, 3);
+      ctx.fillStyle = '#ff9c38';
+      ctx.fillRect(bx, by + 8, Math.round(52 * (player.boost / 100)), 3);
+
+      // Boss Pixel Bar
+      if (boss.hp > 0) {
+        const bw = 110, bpx = (VW - bw) >> 1, bpy = 22;
+        ctx.fillStyle = '#070910'; ctx.fillRect(bpx - 1, bpy - 1, bw + 2, 6);
+        ctx.fillStyle = '#24101c'; ctx.fillRect(bpx, bpy, bw, 4);
+        ctx.fillStyle = '#ff2c54'; ctx.fillRect(bpx, bpy, Math.round(bw * (boss.hp / boss.maxHp)), 4);
+        ctx.fillStyle = '#ffe46b'; ctx.fillRect(bpx, bpy, Math.round(bw * (boss.hp / boss.maxHp)), 1);
+      }
+
+      // Blit 1:1 nearest-neighbor to screen canvas!
+      sctx.clearRect(0, 0, VW, VH);
+      sctx.drawImage(buf, 0, 0);
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min((now - last) * 0.001, 0.05);
+      last = now;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
