@@ -1,0 +1,176 @@
+{
+  "source_sha256": "f5610d570caccd41bdbea6b4cb06f4b505e2c989d0a2785bcb8341a13f61491a",
+  "original_hierarchy_nodes": 16,
+  "unaltered_original_nodes": 12,
+  "max_original_world_pivot_error_m": 7.111846389573628e-10,
+  "outward_pose": {
+    "Leg L": {
+      "signed_turn_degrees": -14.999998,
+      "axis_world": [
+        0.34699723245683745,
+        0.9378302522365075,
+        0.008206013484277888
+      ]
+    },
+    "Boot L": {
+      "signed_turn_degrees": -31.999993,
+      "axis_world": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "Leg R": {
+      "signed_turn_degrees": 14.999998,
+      "axis_world": [
+        -0.34699723245683745,
+        0.9378302522365075,
+        0.008206013484277888
+      ]
+    },
+    "Boot R": {
+      "signed_turn_degrees": 31.999993,
+      "axis_world": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  },
+  "original_mesh_primitives_byte_identical": 114,
+  "original_triangles": 39428,
+  "triangles": 48666,
+  "glb_bytes": 2224992,
+  "additional_triangles_by_node": {
+    "Pelvis": 626,
+    "Leg L": 448,
+    "Boot L": 152,
+    "Leg R": 448,
+    "Boot R": 152,
+    "Pauldron L": 1146,
+    "Pauldron R": 1146,
+    "Helmet": 1936,
+    "Backpack": 2672,
+    "Wing_L": 256,
+    "Wing_R": 256
+  },
+  "new_nodes_parent": "Torso",
+  "max_reassembled_frame_error_m": 0.0,
+  "separate_parts": {
+    "head": {
+      "root": "Helmet",
+      "world_pivot": [
+        0.0,
+        2.0342857837677,
+        -0.019999999552965164
+      ],
+      "triangles": 15322
+    },
+    "arm_wpn": {
+      "root": "Arm L",
+      "world_pivot": [
+        -0.8399999737739563,
+        1.7428570985794067,
+        -0.03500000014901161
+      ],
+      "triangles": 5284
+    },
+    "arm_shd": {
+      "root": "Arm R",
+      "world_pivot": [
+        0.8399999737739563,
+        1.7428570985794067,
+        -0.03500000014901161
+      ],
+      "triangles": 5264
+    },
+    "leg_l": {
+      "root": "Leg L",
+      "world_pivot": [
+        -0.5371428728103638,
+        0.9314285516738892,
+        -0.03500000014901161
+      ],
+      "triangles": 4172
+    },
+    "leg_r": {
+      "root": "Leg R",
+      "world_pivot": [
+        0.5371428728103638,
+        0.9314285516738892,
+        -0.03500000014901161
+      ],
+      "triangles": 4172
+    },
+    "skirt": {
+      "root": "Pelvis",
+      "world_pivot": [
+        0.0,
+        1.1942857503890991,
+        -0.019999999552965164
+      ],
+      "triangles": 3340
+    },
+    "torso": {
+      "root": "Torso",
+      "world_pivot": [
+        0.0,
+        1.4171428680419922,
+        -0.029999999329447746
+      ],
+      "triangles": 5206
+    },
+    "backpack": {
+      "root": "Backpack",
+      "world_pivot": [
+        0.0,
+        1.7428570985794067,
+        -0.625
+      ],
+      "triangles": 3184
+    },
+    "weapon": {
+      "root": "Weapon",
+      "world_pivot": [
+        -1.354285717010498,
+        0.9828571677207947,
+        0.46000000461935997
+      ],
+      "triangles": 2522
+    },
+    "shield": {
+      "root": "Shield",
+      "world_pivot": [
+        1.1942857503890991,
+        1.3200000524520874,
+        0.12000000104308128
+      ],
+      "triangles": 200
+    }
+  },
+  "front_geometry_checks": [
+    {
+      "camera": "true-front",
+      "width": 3200,
+      "height": 1982,
+      "full_changes_involving_leg_or_boot": 240174,
+      "full_changes_where_neither_hit_is_leg_or_boot": 0,
+      "upper_body_changed_first_hit_pixels_without_legs_and_boots": 0,
+      "upper_body_silhouette_changed_pixels_without_legs_and_boots": 0
+    },
+    {
+      "camera": "original-camera",
+      "width": 3200,
+      "height": 2002,
+      "full_changes_involving_leg_or_boot": 245764,
+      "full_changes_where_neither_hit_is_leg_or_boot": 0,
+      "upper_body_changed_first_hit_pixels_without_legs_and_boots": 0,
+      "upper_body_silhouette_changed_pixels_without_legs_and_boots": 0
+    }
+  ],
+  "shoe_longitudinal_axis": {
+    "landmarks": "center of heel armor to center of hard toe cap; compared in ground plane",
+    "outward_degrees_before": -8.85,
+    "outward_degrees_after": 23.15
+  }
+}

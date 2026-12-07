@@ -84,7 +84,7 @@
     <div class="panel">
       <span class="badge">REAL GLB · PBR</span>
       <button class="btn active" id="btnModelGold">金翼机甲</button>
-      <button class="btn" id="btnModelCrimson">赤曜机甲-游戏版</button>
+      <button class="btn" id="btnModelCrimson">赤曜机甲·精修版</button>
       <span class="stats" id="stats">LOADING...</span>
     </div>
     <a class="link" href="./index.html">← 返回主游戏</a>
@@ -355,7 +355,7 @@
     // Load both GLBs on demand & allow instant switching!
     const MODELS = {
       gold: { url: './assets/models/gold-wing-mecha.glb', label: '16 PBR MATS · 17 ASSEMBLIES', ty: 2.65, distMul: 1.0 },
-      crimson: { url: './assets/models/crimson-mecha.glb', label: '18 PBR MATS · 16 NODES · 1.67MB', ty: 2.15, distMul: 0.92 },
+      crimson: { url: './assets/models/crimson-mecha.glb', label: '18 PBR MATS · 10 PARTS · 2.1MB', ty: 2.15, distMul: 0.92 },
     };
     const cache = {};
     let activeKey = new URLSearchParams(location.search).get('model') === 'crimson' ? 'crimson' : 'gold';
