@@ -242,20 +242,22 @@ void main() {
 }
 `;
 
-// High-craft Normal-Mapped Night Wasteland Terrain Shader + Persistent Scorched Decal Tracks!
+// High-craft Normal-Mapped Infinite Apocalyptic Biome Terrain Shader + Sliding Local Scorch Decals!
 const TERRAIN_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec2 aUV;
 
 uniform mat4 uVP;
+uniform vec2 uGroundOrigin;
 out vec3 vWorldPos;
 out vec2 vUV;
 
 void main() {
-  vWorldPos = aPos;
+  vec3 wp = vec3(aPos.x + uGroundOrigin.x, aPos.y, aPos.z + uGroundOrigin.y);
+  vWorldPos = wp;
   vUV = aUV;
-  gl_Position = uVP * vec4(aPos, 1.0);
+  gl_Position = uVP * vec4(wp, 1.0);
 }
 `;
 
@@ -285,7 +287,6 @@ void main() {
   vec3 nMap = texture(uNormalTex, sampleUV).rgb * 2.0 - 1.0;
 
   if (uOpenWorld > 0.5) {
-    // Macro-scale rotated blend eliminates any tiling repetition across 1200m x 1200m!
     vec2 macroUV = vec2(vWorldPos.x * 0.78 - vWorldPos.z * 0.62, vWorldPos.x * 0.62 + vWorldPos.z * 0.78) / 235.0;
     vec3 macroAlb = texture(uAlbedoTex, macroUV).rgb;
     vec3 macroN = texture(uNormalTex, macroUV).rgb * 2.0 - 1.0;
@@ -293,7 +294,6 @@ void main() {
     nMap = normalize(mix(nMap, macroN, 0.32));
   }
 
-  // Convert tangent-space normal (x, y, z) onto horizontal XZ ground plane (N = x, z, y)
   vec3 N = normalize(vec3(nMap.x * 1.45, max(0.22, nMap.z), nMap.y * 1.45));
 
   // Sliding local high-res scorch drift-track decal window
@@ -304,53 +304,77 @@ void main() {
   vec4 decal = texture(uDecalTex, clamp(dUV, 0.0, 1.0)) * inDecal;
   float scorch = decal.r;
   float glowEmber = decal.g;
+
+  vec3 biomeTint = vec3(1.0);
+  vec3 biomeEmission = vec3(0.0);
+  float specMul = 1.0;
+
+  if (uOpenWorld > 0.5) {
+    // EXACT shared analytic multi-biome field matching src/chunk-world.js!
+    float x = vWorldPos.x;
+    float z = vWorldPos.z;
+    float rHome = length(vWorldPos.xz);
+    float homeMask = smoothstep(320.0, 620.0, rHome);
+
+    float seaVal  = (sin(x * 0.00145 + 0.4) * cos(z * 0.00135 - 0.6) + 0.45 * sin((x + z) * 0.00085 + 1.2)) * homeMask;
+    float heatVal = (cos(x * 0.00125 - 1.1) * sin(z * 0.00140 + 0.7) + 0.40 * cos((x - z) * 0.00095)) * homeMask;
+    float cityVal = (sin(x * 0.00175 + 2.1) * sin(z * 0.00165 - 1.4) + 0.40 * sin((x - z * 0.7) * 0.0011)) * homeMask;
+
+    float seaMask  = smoothstep(0.48, 0.58, seaVal);
+    float deepSea  = smoothstep(0.66, 0.78, seaVal);
+    float heatMask = smoothstep(0.36, 0.48, heatVal) * (1.0 - seaMask);
+    float cityMask = smoothstep(0.16, 0.28, cityVal) * (1.0 - seaMask) * (1.0 - heatMask);
+
+    // 1. Ruined City Biome: dark weathered cracked asphalt + orthogonal highway street grid!
+    if (cityMask > 0.01) {
+      vec2 grid = abs(fract(vWorldPos.xz / 44.0) - 0.5);
+      float road = smoothstep(0.09, 0.05, min(grid.x, grid.y));
+      float laneDash = smoothstep(0.012, 0.004, min(grid.x, grid.y)) * step(0.45, fract((vWorldPos.x + vWorldPos.z) * 0.14));
+      baseCol = mix(baseCol, baseCol * (0.58 - road * 0.22), cityMask);
+      biomeTint = mix(biomeTint, vec3(0.84, 0.90, 1.00), cityMask);
+      biomeEmission += vec3(0.42, 0.34, 0.14) * laneDash * cityMask * 0.25;
+    }
+
+    // 2. Abyssal Scorched Badlands: obsidian basalt + pulsing crimson-amber magma fissures!
+    if (heatMask > 0.01) {
+      biomeTint = mix(biomeTint, vec3(0.92, 0.62, 0.66), heatMask);
+      float crack = smoothstep(0.36, 0.16, baseCol.r);
+      float pulse = 0.62 + 0.38 * sin(uTime * 2.2 + x * 0.03 - z * 0.025);
+      biomeEmission += vec3(1.45, 0.22, 0.08) * crack * heatMask * pulse * 0.65;
+    }
+
+    // 3. Polluted Toxic Black Sea: organic scrolling dark oil-slick waves + toxic acid-emerald currents (NO polka dots!)
+    if (seaMask > 0.01) {
+      vec2 wUV1 = vWorldPos.xz / 68.0 + vec2(uTime * 0.028, -uTime * 0.019);
+      vec2 wUV2 = vec2(vWorldPos.x * 0.7 - vWorldPos.z * 0.7, vWorldPos.x * 0.7 + vWorldPos.z * 0.7) / 44.0 + vec2(-uTime * 0.022, uTime * 0.031);
+      vec3 wN1 = texture(uNormalTex, wUV1).rgb * 2.0 - 1.0;
+      vec3 wN2 = texture(uNormalTex, wUV2).rgb * 2.0 - 1.0;
+      float wTex = texture(uAlbedoTex, wUV1).r * 0.6 + texture(uAlbedoTex, wUV2).r * 0.4;
+      vec3 waterN = normalize(vec3((wN1.x + wN2.x) * 0.55, 1.0, (wN1.y + wN2.y) * 0.55));
+      N = normalize(mix(N, waterN, seaMask));
+      baseCol = mix(baseCol, mix(vec3(0.05, 0.14, 0.12), vec3(0.02, 0.06, 0.08), deepSea), seaMask);
+      biomeTint = mix(biomeTint, vec3(0.64, 1.15, 0.90), seaMask);
+      float foam = smoothstep(0.49, 0.56, seaVal) * (1.0 - smoothstep(0.56, 0.64, seaVal));
+      float rippleVein = smoothstep(0.56, 0.78, wTex) * seaMask;
+      biomeEmission += vec3(0.08, 0.68, 0.38) * (foam * 0.45 + rippleVein * 0.18);
+      specMul = mix(1.0, 2.8, seaMask);
+      scorch *= (1.0 - seaMask);
+    }
+  }
+
   baseCol *= (1.0 - scorch * 0.82);
 
   vec3 V = normalize(uCamPos - vWorldPos);
   vec3 Lmoon = normalize(vec3(-0.42, 0.72, -0.52));
   float moonDiff = max(0.0, dot(N, Lmoon));
   vec3 Hmoon = normalize(Lmoon + V);
-  float moonSpec = pow(max(0.0, dot(N, Hmoon)), 34.0) * (1.0 - scorch) * 0.09;
+  float moonSpec = pow(max(0.0, dot(N, Hmoon)), 34.0) * (1.0 - scorch) * 0.09 * specMul;
 
-  // Inverted 4-Ring subtle biome tint in Open World mode (keeps linear night ambiance low ~0.02-0.06!)
-  vec3 ringTint = vec3(1.0);
-  vec3 ringEmission = vec3(0.0);
-  if (uOpenWorld > 0.5) {
-    float r = length(vWorldPos.xz);
-    vec3 cOuter = vec3(0.96, 1.00, 1.08);
-    vec3 cRift  = vec3(0.82, 1.04, 1.15);
-    vec3 cAce   = vec3(1.12, 0.88, 0.86);
-    vec3 cCore  = vec3(1.20, 0.78, 1.06);
-    ringTint = mix(cCore, cAce, smoothstep(105.0, 145.0, r));
-    ringTint = mix(ringTint, cRift, smoothstep(235.0, 275.0, r));
-    ringTint = mix(ringTint, cOuter, smoothstep(365.0, 405.0, r));
+  vec3 col = baseCol * biomeTint * (vec3(0.022, 0.030, 0.046) + vec3(0.068, 0.084, 0.114) * moonDiff)
+           + vec3(0.12, 0.16, 0.24) * moonSpec + biomeEmission;
 
-    // Crisp 0.45m tactical ring perimeter laser beacons at r = 125 (Ring 4), 255 (Ring 3), 385 (Ring 2)
-    float ang = atan(vWorldPos.z, vWorldPos.x);
-    float b4 = smoothstep(0.50, 0.0, abs(r - 125.0)) * (0.45 + 0.55 * sin(uTime * 2.5 + ang * 24.0));
-    float b3 = smoothstep(0.45, 0.0, abs(r - 255.0)) * step(0.32, fract(ang * 24.0));
-    float b2 = smoothstep(0.42, 0.0, abs(r - 385.0)) * step(0.42, fract(ang * 36.0));
-    ringEmission += vec3(0.95, 0.16, 0.24) * b4 * 0.45;
-    ringEmission += vec3(0.75, 0.24, 0.92) * b3 * 0.28;
-    ringEmission += vec3(0.18, 0.65, 0.92) * b2 * 0.22;
-
-    // Subtle pulsing magma/abyssal crack glow inside Ring 4 Forbidden Core
-    if (r < 125.0) {
-      float coreMask = smoothstep(125.0, 40.0, r);
-      float crack = smoothstep(0.34, 0.16, baseCol.r) * coreMask;
-      float pulse = 0.65 + 0.35 * sin(uTime * 2.4 - r * 0.08);
-      ringEmission += vec3(0.95, 0.14, 0.28) * crack * pulse * 0.26;
-    }
-  }
-
-  // TRUE DEEP NIGHT DOOMSDAY WASTELAND (linear ~0.02-0.06 -> crisp dark slate-charcoal!)
-  vec3 col = baseCol * ringTint * (vec3(0.022, 0.030, 0.046) + vec3(0.065, 0.082, 0.112) * moonDiff)
-           + vec3(0.12, 0.16, 0.24) * moonSpec + ringEmission;
-
-  // Subtle glowing heat embers along fresh mega-beam burns
   col += vec3(2.8, 0.72, 0.18) * glowEmber;
 
-  // 24 Real-time Dynamic 3D Point Lights illuminating every micro-crack & sand ridge!
   for (int i = 0; i < ${MAX_LIGHTS}; i++) {
     if (i >= uLightCount) break;
     vec3 lPos = uLightPosRad[i].xyz;
@@ -363,18 +387,20 @@ void main() {
       att = att * att * uLightColInt[i].a;
       float ld = max(0.16, dot(N, L));
       vec3 H = normalize(L + V);
-      float sp = pow(max(0.0, dot(N, H)), 24.0) * (1.0 - scorch * 0.65) * 0.28;
+      float sp = pow(max(0.0, dot(N, H)), 24.0) * (1.0 - scorch * 0.65) * 0.28 * specMul;
       col += (baseCol * 0.62 * ld + vec3(sp)) * uLightColInt[i].rgb * att;
     }
   }
 
-  // Tactical hazard border line near world edge
-  float edge = min(uArenaHalf.x - abs(vWorldPos.x), uArenaHalf.y - abs(vWorldPos.z));
-  if (edge < 3.6) {
-    float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.28));
-    float line = smoothstep(0.9, 0.0, abs(edge - 1.2));
-    col += vec3(0.95, 0.38, 0.14) * line * (0.4 + 0.6 * stripe);
-    col *= smoothstep(-2.0, 1.8, edge) * 0.6 + 0.4;
+  // Only show arena border hazard stripe in finite small-arena mode (never in infinite world!)
+  if (uOpenWorld < 0.5) {
+    float edge = min(uArenaHalf.x - abs(vWorldPos.x), uArenaHalf.y - abs(vWorldPos.z));
+    if (edge < 2.2) {
+      float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.35));
+      float line = smoothstep(0.6, 0.0, abs(edge - 0.8));
+      col += vec3(0.95, 0.38, 0.14) * line * (0.4 + 0.6 * stripe);
+      col *= smoothstep(-2.0, 1.2, edge) * 0.6 + 0.4;
+    }
   }
 
   fragColor = vec4(col, 1.0);
@@ -1163,6 +1189,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   function drawTerrain(timeSec = 0) {
     gl.useProgram(terrainProg.prog);
     gl.uniformMatrix4fv(terrainProg.u.uVP, false, curVP);
+    gl.uniform2f(terrainProg.u.uGroundOrigin, isOpenWorld ? curCamPos[0] : 0, isOpenWorld ? curCamPos[2] : 0);
     gl.uniform3fv(terrainProg.u.uCamPos, curCamPos);
     gl.uniform2f(terrainProg.u.uArenaHalf, arenaW * 0.5, arenaH * 0.5);
     gl.uniform2f(terrainProg.u.uDecalCenter, decalCenterX, decalCenterZ);

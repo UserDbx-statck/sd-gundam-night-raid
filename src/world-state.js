@@ -1,93 +1,153 @@
-// Unified Open-World Extraction & Base Raid Data Layer (Multiplayer-Ready BaseState Schema!)
-//
-// Persistent Save Key: `sdg_openworld_v1`
-// - PlayerProfile: { id, name, cores, stashParts[], equippedSlots, paint, ionFx, cargoBay[], cargoCores, kills, raidsCompleted }
-// - BaseState (Identical schema for Player Base AND AI Rival Bases for seamless future Online/LAN Multiplayer!):
-//     { ownerId, name, faction, x, z, safeRadius, engageRadius, shieldLevel, turretLevel, garrisonLevel,
-//       garrisonBuild, vaultLoot, shieldHp, shieldMaxHp, turrets[], discovered, raided, respawnTimer }
-// - WorldState: { worldHalf: 600, rings, playerBase, rivalBases[], patrols[], rocks[], lootDrops[], wreckageBeacons[] }
+// Infinite Apocalyptic Open-World Extraction & Base Raid Data Layer (v2)
+// - True Level-0 Bare-Metal Start (slow bipedal walking, NO thrusters/dash/ranged/blade/skills!)
+// - 7 Full Real .glb Mecha Kits (base, iron, crimson, qinglong, baihu, goldwing, abyss)
+// - Deep RPG Stats (HP, SPD, ATK, ASPD, CRIT, U-Skill Range/CastCD/Power, I-Skill Range/Power) + Diablo-Style Random Affixes!
+// - Symmetrical Multiplayer-Ready BaseState Schema + Fog-of-War & Signal Beacon Persistence (`sdg_infinite_world_v2`)
 
 import { MODULAR_SLOTS, PART_CATALOG, PAINT_SCHEMES } from './modular-mecha.js';
 
-export const OPEN_WORLD_SAVE_KEY = 'sdg_openworld_v1';
-export const WORLD_SIZE = 1200;
-export const WORLD_HALF = WORLD_SIZE * 0.5;
+export const OPEN_WORLD_SAVE_KEY = 'sdg_infinite_world_v2';
 
-// ─── INVERTED 4-RING DANGER ZONES (Outer = Base Wasteland -> Center = Abyssal Boss!) ───
-export const DANGER_RINGS = [
-  { ring: 4, maxR: 125, name: 'RING 4 · 渊狱禁区', tag: 'ABYSSAL CORE', color: '#ff5268', rarityHint: 'LEGENDARY' },
-  { ring: 3, maxR: 255, name: 'RING 3 · 古战名将带', tag: 'ACE FRONTIER', color: '#d966ff', rarityHint: 'RARE' },
-  { ring: 2, maxR: 385, name: 'RING 2 · 裂谷前哨带', tag: 'RIFT OUTPOST', color: '#38bdf8', rarityHint: 'UNCOMMON' },
-  { ring: 1, maxR: 999, name: 'RING 1 · 外圈基地废土', tag: 'OUTER WASTELAND', color: '#94a3b8', rarityHint: 'COMMON' },
-];
-
-export function getDangerRingAt(x, z) {
-  const r = Math.hypot(x, z);
-  for (const zInfo of DANGER_RINGS) {
-    if (r <= zInfo.maxR) return zInfo;
-  }
-  return DANGER_RINGS[DANGER_RINGS.length - 1];
-}
-
-// ─── RARITY & EVOLUTION METADATA ──────────────────────────────────────────────
 export const RARITY_META = {
-  common:    { id: 'common',    label: '普通 COMMON',    short: '白', color: '#cbd5e1', rgb: [0.85, 0.90, 0.98], power: 1.0, salvageCores: 2 },
-  uncommon:  { id: 'uncommon',  label: '罕见 UNCOMMON',  short: '蓝', color: '#38bdf8', rgb: [0.28, 0.85, 1.00], power: 1.32, salvageCores: 4 },
-  rare:      { id: 'rare',      label: '稀有 RARE',      short: '紫', color: '#e879f9', rgb: [0.95, 0.42, 1.00], power: 1.68, salvageCores: 7 },
-  legendary: { id: 'legendary', label: '传说 LEGENDARY', short: '金', color: '#ffd84d', rgb: [1.00, 0.82, 0.25], power: 2.15, salvageCores: 14 },
+  common:    { id: 'common',    label: '普通 COMMON',    short: '白', color: '#cbd5e1', rgb: [0.85, 0.90, 0.98], affixCount: 0, salvageCores: 2 },
+  uncommon:  { id: 'uncommon',  label: '精良 UNCOMMON',  short: '蓝', color: '#38bdf8', rgb: [0.28, 0.85, 1.00], affixCount: 1, salvageCores: 4 },
+  rare:      { id: 'rare',      label: '稀有 RARE',      short: '紫', color: '#c084fc', rgb: [0.78, 0.45, 1.00], affixCount: 2, salvageCores: 7 },
+  epic:      { id: 'epic',      label: '史诗 EPIC',      short: '粉', color: '#f472b6', rgb: [1.00, 0.42, 0.72], affixCount: 2, salvageCores: 11 },
+  legendary: { id: 'legendary', label: '传说 LEGENDARY', short: '金', color: '#ffd84d', rgb: [1.00, 0.82, 0.25], affixCount: 3, salvageCores: 18 },
 };
 
 export const EVO_TIERS = [
-  { tier: 0, label: 'Mk-I',      color: '#cbd5e1', mult: 1.0,  costNext: 6 },
+  { tier: 0, label: 'Mk-I',      color: '#cbd5e1', mult: 1.00, costNext: 6 },
   { tier: 1, label: 'Mk-II',     color: '#38bdf8', mult: 1.24, costNext: 14 },
-  { tier: 2, label: 'OVERDRIVE', color: '#ffd84d', mult: 1.52, costNext: 0 },
+  { tier: 2, label: 'OVERDRIVE', color: '#ffd84d', mult: 1.54, costNext: 0 },
 ];
 
-// Detailed gameplay catalog per modular `.glb` slot & partId (maps directly to modular-mecha.js!)
+export const SKILL_NAMES = {
+  none:            '未解锁',
+  missiles:        '铁卫追踪导弹',
+  plasma_barrage:  '赤曜裂地光束阵',
+  wind_vortex:     '青龙疾风刃阵',
+  lightning_chain: '白虎连锁天雷',
+  solar_funnels:   '金翼烈日浮游炮',
+  abyss_meteor:    '赤狱焚天陨灭',
+};
+
+export const ISKILL_NAMES = {
+  none:            '未解锁',
+  crimson_burst:   '赤曜·全弹破军',
+  azure_tempest:   '青龙·苍穹龙卷',
+  thunder_storm:   '白虎·九霄雷狱',
+  solar_fullburst: '金翼·烈日极光炮',
+  abyss_cataclysm: '赤狱·灭世红莲',
+};
+
+// ─── DIABLO-STYLE RANDOM AFFIX GENERATOR ──────────────────────────────────────
+export const AFFIX_DEFS = [
+  { key: 'moveSpd',  label: '移动速度',     unit: '%', min: 6,  max: 22, sign: '+' },
+  { key: 'atkSpd',   label: '攻击速度',     unit: '%', min: 8,  max: 26, sign: '+' },
+  { key: 'atkDmg',   label: '攻击威力',     unit: '%', min: 9,  max: 30, sign: '+' },
+  { key: 'uRange',   label: 'U技能范围',    unit: '%', min: 12, max: 38, sign: '+' },
+  { key: 'uPower',   label: 'U技能威力',    unit: '%', min: 12, max: 36, sign: '+' },
+  { key: 'skillCd',  label: '技能施法加速', unit: '%', min: 8,  max: 24, sign: '+' },
+  { key: 'iPower',   label: 'I技能威力',    unit: '%', min: 14, max: 44, sign: '+' },
+  { key: 'iRange',   label: 'I技能范围',    unit: '%', min: 12, max: 35, sign: '+' },
+  { key: 'maxHp',    label: '装甲护甲',     unit: '',  min: 45, max: 195, sign: '+' },
+  { key: 'critMult', label: '暴击倍率',     unit: '%', min: 10, max: 32, sign: '+' },
+];
+
+export function rollAffixesForRarity(rarity) {
+  const rm = RARITY_META[rarity] || RARITY_META.common;
+  const count = rm.affixCount;
+  if (count <= 0) return [];
+  const scale = rarity === 'legendary' ? 1.0 : rarity === 'epic' ? 0.85 : rarity === 'rare' ? 0.70 : 0.50;
+  const pool = [...AFFIX_DEFS];
+  const out = [];
+  for (let i = 0; i < count && pool.length; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    const def = pool.splice(idx, 1)[0];
+    const span = def.max - def.min;
+    const val = Math.round(def.min + span * (0.3 + Math.random() * 0.7) * scale);
+    out.push({ key: def.key, label: def.label, val, unit: def.unit, sign: def.sign });
+  }
+  return out;
+}
+
+// ─── 7-KIT MODULAR PART SPECS (Lv.0 Bare Starter -> Iron -> Crimson/Qinglong -> Baihu -> Goldwing/Abyss!) ───
 export const MODULAR_PART_SPECS = {
   head: {
-    base:     { name: '基础素体战盔',   rarity: 'common',    hp: 40,  critMult: 1.05, lockRange: 52, desc: '标准量产光学感应器' },
-    crimson:  { name: '赤曜吕布双翎冠', rarity: 'rare',      hp: 110, critMult: 1.35, lockRange: 72, desc: '双翎火控 · 暴击倍率+35%' },
-    goldwing: { name: '金翼圣将翡翠冠', rarity: 'legendary', hp: 160, critMult: 1.55, lockRange: 85, desc: '圣将全频雷达 · 暴击+55%' },
+    base:     { name: '废土素体战盔',   rarity: 'common',    hp: 30,  critMult: 1.00, lockRange: 34, atkSpdAdd: 0,    desc: '老旧光学镜头 (基础锁敌)' },
+    iron:     { name: '玄甲铁卫独眼盔', rarity: 'uncommon',  hp: 65,  critMult: 1.15, lockRange: 50, atkSpdAdd: 0.06, desc: '军用单眼火控 · 攻速+6%' },
+    crimson:  { name: '赤曜吕布双翎冠', rarity: 'rare',      hp: 105, critMult: 1.32, lockRange: 64, atkSpdAdd: 0.12, desc: '双翎火控 · 暴击+32% 攻速+12%' },
+    qinglong: { name: '青龙关羽偃月冠', rarity: 'rare',      hp: 115, critMult: 1.28, lockRange: 68, atkSpdAdd: 0.16, uRangeAdd: 0.18, desc: '青龙灵识 · U技能范围+18%' },
+    baihu:    { name: '白虎赵云雷银盔', rarity: 'epic',      hp: 130, critMult: 1.44, lockRange: 76, atkSpdAdd: 0.24, skillCdAdd: 0.16, desc: '雷电神经直连 · 施法加速+16%' },
+    goldwing: { name: '金翼圣将翡翠冠', rarity: 'legendary', hp: 170, critMult: 1.55, lockRange: 88, atkSpdAdd: 0.22, uRangeAdd: 0.22, desc: '圣将全频雷达 · 暴击+55%' },
+    abyss:    { name: '渊狱魔将鬼角冠', rarity: 'legendary', hp: 190, critMult: 1.65, lockRange: 82, atkSpdAdd: 0.18, iPowerAdd: 0.28, desc: '渊狱瞳火 · I技能威力+28%' },
   },
   body: {
-    base:     { name: '废土军工素体躯干', rarity: 'common',    hp: 340, speedMul: 0.90, maxBoost: 95,  boostRegen: 22, canDash: true,  dashSpd: 38, desc: '基础推进腿部 · 轻型瞬步' },
-    crimson:  { name: '赤曜电镀龙鳞身躯', rarity: 'rare',      hp: 580, speedMul: 1.15, maxBoost: 135, boostRegen: 30, canDash: true,  dashSpd: 50, desc: '高机动龙鳞骨架 · 疾速漂移' },
-    goldwing: { name: '金翼圣将黄金躯干', rarity: 'legendary', hp: 760, speedMul: 1.24, maxBoost: 165, boostRegen: 38, canDash: true,  dashSpd: 56, desc: '烈日核心反应炉 · 极速续航' },
+    // TRUE LEVEL-0 BARE METAL: slow bipedal walk ONLY, hasThrusters: false, canDash: false!
+    base:     { name: '废土素体骨架',     rarity: 'common',    hp: 240, speedMul: 0.44, hasThrusters: false, canDash: false, dashSpd: 0,  dashCd: 9.9, maxBoost: 0,   boostRegen: 0,  desc: '无推进器 · 仅支持慢速双足步行' },
+    iron:     { name: '玄甲铁卫重装躯干', rarity: 'uncommon',  hp: 380, speedMul: 0.82, hasThrusters: true,  canDash: true,  dashSpd: 36, dashCd: 0.55, maxBoost: 95,  boostRegen: 20, desc: '解锁喷射滑行 & [Shift] 基础瞬步' },
+    crimson:  { name: '赤曜电镀龙鳞身躯', rarity: 'rare',      hp: 540, speedMul: 1.12, hasThrusters: true,  canDash: true,  dashSpd: 48, dashCd: 0.36, maxBoost: 130, boostRegen: 28, desc: '高机动龙鳞推进 · 疾速漂移' },
+    qinglong: { name: '青龙疾风翡翠躯干', rarity: 'rare',      hp: 510, speedMul: 1.32, hasThrusters: true,  canDash: true,  dashSpd: 54, dashCd: 0.30, maxBoost: 145, boostRegen: 34, desc: '极速疾风骨架 · 移速大幅跃升' },
+    baihu:    { name: '白虎雷电疾行躯干', rarity: 'epic',      hp: 580, speedMul: 1.38, hasThrusters: true,  canDash: true,  dashSpd: 60, dashCd: 0.22, maxBoost: 155, boostRegen: 38, desc: '零延迟雷光瞬步 · 极速突袭' },
+    goldwing: { name: '金翼圣将黄金躯干', rarity: 'legendary', hp: 760, speedMul: 1.34, hasThrusters: true,  canDash: true,  dashSpd: 58, dashCd: 0.26, maxBoost: 180, boostRegen: 44, desc: '烈日双核反应炉 · 超长续航' },
+    abyss:    { name: '渊狱魔将黑曜炉心', rarity: 'legendary', hp: 860, speedMul: 1.24, hasThrusters: true,  canDash: true,  dashSpd: 54, dashCd: 0.28, maxBoost: 170, boostRegen: 40, desc: '黑曜魔核 · 极致护甲与爆发' },
   },
   arms: {
-    base:     { name: '基础工业战臂',   rarity: 'common',    hp: 60,  meleeDmg: 36, meleeSteps: 1, meleeRange: 4.5, desc: '基础格斗冲撞 (1段)' },
-    crimson:  { name: '赤曜龙鳞晶臂',   rarity: 'rare',      hp: 140, meleeDmg: 62, meleeSteps: 3, meleeRange: 6.2, desc: '解锁 3 段磁吸连斩 · 强破韧' },
-    goldwing: { name: '金翼赤鳞翡翠臂', rarity: 'legendary', hp: 195, meleeDmg: 82, meleeSteps: 3, meleeRange: 6.8, desc: '3 段极速重斩 · 暴击破防' },
+    // TRUE LEVEL-0: Bare slow fist punch!
+    base:     { name: '废土工业素臂',   rarity: 'common',    hp: 40,  meleeDmg: 28,  meleeSteps: 1, meleeRange: 3.6, atkSpdAdd: -0.22, desc: '徒手笨重拳击 (1段 · 短距离)' },
+    iron:     { name: '玄甲铁卫重炮臂', rarity: 'uncommon',  hp: 95,  meleeDmg: 48,  meleeSteps: 2, meleeRange: 4.8, atkSpdAdd: 0.00,  desc: '解锁 2 段军工铁拳重击' },
+    crimson:  { name: '赤曜龙鳞晶臂',   rarity: 'rare',      hp: 145, meleeDmg: 72,  meleeSteps: 3, meleeRange: 6.2, atkSpdAdd: 0.14,  desc: '解锁 3 段磁吸连斩 · 强力破韧' },
+    qinglong: { name: '青龙鎏金偃月臂', rarity: 'rare',      hp: 150, meleeDmg: 78,  meleeSteps: 3, meleeRange: 7.6, atkSpdAdd: 0.20,  desc: '超大横扫范围 · 疾风偃月连斩' },
+    baihu:    { name: '白虎雷弧电掣臂', rarity: 'epic',      hp: 165, meleeDmg: 86,  meleeSteps: 3, meleeRange: 6.6, atkSpdAdd: 0.34,  desc: '极速狂雷连刺 · 攻速+34%' },
+    goldwing: { name: '金翼赤鳞翡翠臂', rarity: 'legendary', hp: 210, meleeDmg: 96,  meleeSteps: 3, meleeRange: 7.2, atkSpdAdd: 0.26,  desc: '圣将神力重斩 · 高额暴击' },
+    abyss:    { name: '渊狱焚天魔爪臂', rarity: 'legendary', hp: 230, meleeDmg: 118, meleeSteps: 3, meleeRange: 7.5, atkSpdAdd: 0.18,  desc: '毁灭级近战威力 · 焚天撕裂' },
   },
   backpack: {
-    none:     { name: '轻装无背包',     rarity: 'common',    hp: 0,   canHover: false, hoverY: 1.2, bpSkill: 'none',    bpCount: 0, bpCd: 6.0, speedAdd: 0,    desc: '无腾空推进与浮游武装' },
-    base:     { name: '军工 4 喷口推进包', rarity: 'uncommon', hp: 70,  canHover: true,  hoverY: 4.4, bpSkill: 'missiles', bpCount: 4, bpCd: 5.5, speedAdd: 0.10, desc: '解锁 [SPACE] 腾空 + [U] 4连追踪导弹' },
-    crimson:  { name: '赤曜 4 喷口短晶翼', rarity: 'rare',     hp: 130, canHover: true,  hoverY: 5.4, bpSkill: 'funnels',  bpCount: 6, bpCd: 4.6, speedAdd: 0.16, desc: '高空悬浮 + [U] 6枚浮游晶炮' },
-    goldwing: { name: '金翼·烈日大金翼', rarity: 'legendary', hp: 210, canHover: true,  hoverY: 6.2, bpSkill: 'hybrid',   bpCount: 6, bpCd: 4.0, speedAdd: 0.24, desc: '烈日羽翼全开 + 浮游炮与导弹齐射' },
+    none:     { name: '未装配背包',       rarity: 'common',    hp: 0,   canHover: false, hoverY: 0.9, speedAdd: 0.00, uSkill: 'none',            uRange: 0,  uPower: 0,   uCd: 9.0, desc: '无喷射背包 · 无法腾空/释放 U 技能' },
+    iron:     { name: '铁卫双喷口推进包', rarity: 'uncommon',  hp: 65,  canHover: true,  hoverY: 3.8, speedAdd: 0.16, uSkill: 'missiles',        uRange: 34, uPower: 58,  uCd: 6.2, desc: '解锁喷射/腾空 + [U] 铁卫追踪导弹' },
+    base:     { name: '军工 4 喷口推进包', rarity: 'uncommon',  hp: 75,  canHover: true,  hoverY: 4.4, speedAdd: 0.22, uSkill: 'missiles',        uRange: 38, uPower: 66,  uCd: 5.6, desc: '4 喷口稳态悬浮 + [U] 强化导弹齐射' },
+    crimson:  { name: '赤曜 4 喷口短晶翼', rarity: 'rare',      hp: 130, canHover: true,  hoverY: 5.2, speedAdd: 0.28, uSkill: 'plasma_barrage',  uRange: 44, uPower: 115, uCd: 5.0, desc: '[U] 赤曜裂地光束扇形齐射' },
+    qinglong: { name: '青龙疾风青翎翼',   rarity: 'rare',      hp: 135, canHover: true,  hoverY: 5.6, speedAdd: 0.42, uSkill: 'wind_vortex',     uRange: 19, uPower: 128, uCd: 4.5, desc: '极速移速+42% + [U] 青龙大范围疾风刃阵' },
+    baihu:    { name: '白虎雷光瞬影翼',   rarity: 'epic',      hp: 155, canHover: true,  hoverY: 5.8, speedAdd: 0.38, uSkill: 'lightning_chain', uRange: 36, uPower: 138, uCd: 3.6, desc: '极速冷却 + [U] 白虎瞬发连锁天雷' },
+    goldwing: { name: '金翼·烈日大金翼',  rarity: 'legendary', hp: 220, canHover: true,  hoverY: 6.6, speedAdd: 0.44, uSkill: 'solar_funnels',   uRange: 48, uPower: 155, uCd: 4.0, desc: '[U] 8枚烈日浮游炮 + 全空域悬浮' },
+    abyss:    { name: '渊狱·魔炎焚天翼',  rarity: 'legendary', hp: 240, canHover: true,  hoverY: 6.2, speedAdd: 0.36, uSkill: 'abyss_meteor',    uRange: 26, uPower: 195, uCd: 4.8, desc: '[U] 赤狱毁灭天火超大范围轰炸' },
   },
   weapon: {
-    none:     { name: '废土脉冲手枪',   rarity: 'common',    dmg: 42,  ammo: 18, fireCd: 0.24, chargeMode: 'none', chargeDmg: 0,   canSpa: false, desc: '基础光束点射 (无蓄力大炮)' },
-    crimson:  { name: '冰青透晶·方天画戟', rarity: 'rare',    dmg: 74,  ammo: 28, fireCd: 0.16, chargeMode: 'mega', chargeDmg: 250, canSpa: true,  desc: '高能光束连射 + 蓄力贯穿炮 + [I] SPA' },
-    goldwing: { name: '鎏金礼仪·烈日长戟', rarity: 'legendary', dmg: 96, ammo: 34, fireCd: 0.14, chargeMode: 'mega', chargeDmg: 340, canSpa: true,  desc: '烈日重炮连发 + 极速蓄力巨束 + [I] SPA' },
+    // TRUE LEVEL-0: NO RANGED WEAPON!
+    none:     { name: '徒手格斗 (无武装)', rarity: 'common',    canRanged: false, dmg: 0,   ammo: 0,  fireCd: 1.0,  chargeMode: 'none', chargeDmg: 0,   iSkill: 'none',            iRange: 0,  iPower: 0,   desc: '无远程武器 · 请近身按 [K] 徒手击倒首个铁卫抢枪!' },
+    iron:     { name: '铁卫重型实弹步枪', rarity: 'uncommon',  canRanged: true,  dmg: 44,  ammo: 20, fireCd: 0.28, chargeMode: 'none', chargeDmg: 0,   iSkill: 'none',            iRange: 0,  iPower: 0,   desc: '解锁 [J] 远程连射步枪' },
+    crimson:  { name: '冰青透晶·方天画戟', rarity: 'rare',      canRanged: true,  dmg: 74,  ammo: 26, fireCd: 0.19, chargeMode: 'mega', chargeDmg: 240, iSkill: 'crimson_burst',   iRange: 48, iPower: 165, desc: '蓄力贯穿炮 + 解锁 [I] 赤曜全弹破军' },
+    qinglong: { name: '疾风·青龙偃月刀',  rarity: 'rare',      canRanged: true,  dmg: 78,  ammo: 28, fireCd: 0.17, chargeMode: 'mega', chargeDmg: 255, iSkill: 'azure_tempest',   iRange: 28, iPower: 185, desc: '青龙风刃波 + [I] 超大范围苍穹龙卷' },
+    baihu:    { name: '雷电·亮银龙胆枪',  rarity: 'epic',      canRanged: true,  dmg: 86,  ammo: 34, fireCd: 0.12, chargeMode: 'mega', chargeDmg: 280, iSkill: 'thunder_storm',   iRange: 44, iPower: 210, desc: '极速连射电枪 + [I] 九霄雷狱瞬杀' },
+    goldwing: { name: '鎏金礼仪·烈日长戟', rarity: 'legendary', canRanged: true,  dmg: 102, ammo: 36, fireCd: 0.14, chargeMode: 'mega', chargeDmg: 340, iSkill: 'solar_fullburst', iRange: 62, iPower: 245, desc: '烈日重束 + [I] 全屏烈日极光齐射' },
+    abyss:    { name: '渊狱·灭世魔刃',    rarity: 'legendary', canRanged: true,  dmg: 122, ammo: 32, fireCd: 0.16, chargeMode: 'mega', chargeDmg: 410, iSkill: 'abyss_cataclysm', iRange: 34, iPower: 295, desc: '毁天灭地攻强 + [I] 灭世红莲核爆' },
   },
   shield: {
-    none:     { name: '无副手盾牌',     rarity: 'common',    hp: 0,   canGuard: false, jgWindow: 0,    counterMult: 1.0, desc: '无法举盾格挡' },
-    crimson:  { name: '赤曜红黑龙纹小盾', rarity: 'uncommon', hp: 90,  canGuard: true,  jgWindow: 0.22, counterMult: 1.5, desc: '解锁 [H] 举盾防御与完美弹反' },
-    goldwing: { name: '金翼·烈日重型臂盾', rarity: 'legendary', hp: 175, canGuard: true,  jgWindow: 0.30, counterMult: 2.0, desc: '宽容弹反窗口 + 200% 反击光束' },
+    none:     { name: '未装配盾甲',       rarity: 'common',    hp: 0,   canGuard: false, jgWindow: 0,    counterMult: 1.0, desc: '无法举盾格挡' },
+    iron:     { name: '铁卫铆钉装甲盾',   rarity: 'uncommon',  hp: 75,  canGuard: true,  jgWindow: 0.18, counterMult: 1.3, desc: '解锁 [H] 举盾防御与弹反' },
+    crimson:  { name: '赤曜龙纹臂盾',     rarity: 'rare',      hp: 115, canGuard: true,  jgWindow: 0.24, counterMult: 1.6, desc: '强化光束护盾 · 反击倍率 160%' },
+    qinglong: { name: '青龙御风玉盾',     rarity: 'rare',      hp: 120, canGuard: true,  jgWindow: 0.25, counterMult: 1.65, speedAdd: 0.10, desc: '轻量化风盾 · 额外移速+10%' },
+    baihu:    { name: '白虎雷磁偏转盾',   rarity: 'epic',      hp: 145, canGuard: true,  jgWindow: 0.28, counterMult: 1.9, desc: '雷磁偏转 · 弹反极速反击' },
+    goldwing: { name: '金翼·烈日重型臂盾', rarity: 'legendary', hp: 200, canGuard: true,  jgWindow: 0.34, counterMult: 2.2, desc: '最宽弹反窗口 + 220% 烈日反击' },
+    abyss:    { name: '渊狱·黑曜魔盾',    rarity: 'legendary', hp: 235, canGuard: true,  jgWindow: 0.30, counterMult: 2.4, desc: '绝对黑曜壁垒 + 240% 魔炎反击' },
   },
 };
 
 let uidSeq = 1;
-export function createPartItem(slot, partId, tier = 0, forcedRarity = null) {
-  const spec = (MODULAR_PART_SPECS[slot] && MODULAR_PART_SPECS[slot][partId]) || MODULAR_PART_SPECS[slot].base || MODULAR_PART_SPECS[slot].none;
+export function createPartItem(slot, partId, tier = 0, forcedRarity = null, customAffixes = null) {
+  const spec = (MODULAR_PART_SPECS[slot] && MODULAR_PART_SPECS[slot][partId])
+    || MODULAR_PART_SPECS[slot].base || MODULAR_PART_SPECS[slot].none;
+  const rarity = forcedRarity || spec.rarity;
+  const isStarter = isStarterFreePart(slot, partId);
   return {
     uid: `pt_${Date.now().toString(36)}_${uidSeq++}_${Math.floor(Math.random() * 999)}`,
     slot,
     partId,
-    rarity: forcedRarity || spec.rarity,
+    rarity,
     tier,
     name: spec.name,
+    affixes: customAffixes !== null ? customAffixes : (isStarter ? [] : rollAffixesForRarity(rarity)),
   };
 }
 
@@ -102,26 +162,23 @@ export function getStarterPartId(slot) {
 
 export function createStarterEquippedSlots() {
   return {
-    head:     createPartItem('head', 'base', 0),
-    body:     createPartItem('body', 'base', 0),
-    arms:     createPartItem('arms', 'base', 0),
-    backpack: createPartItem('backpack', 'none', 0),
-    weapon:   createPartItem('weapon', 'none', 0),
-    shield:   createPartItem('shield', 'none', 0),
+    head:     createPartItem('head', 'base', 0, 'common', []),
+    body:     createPartItem('body', 'base', 0, 'common', []),
+    arms:     createPartItem('arms', 'base', 0, 'common', []),
+    backpack: createPartItem('backpack', 'none', 0, 'common', []),
+    weapon:   createPartItem('weapon', 'none', 0, 'common', []),
+    shield:   createPartItem('shield', 'none', 0, 'common', []),
   };
 }
 
-// Convert equipped PartItems into the build object expected by `modular-mecha.js`!
 export function equippedToModularBuild(equippedSlots, paint = 'original', manualIon = false) {
-  let legendaryCount = 0;
-  let overdriveCount = 0;
+  let legendaryCount = 0, overdriveCount = 0;
   for (const s of MODULAR_SLOTS) {
     const it = equippedSlots[s.key];
     if (!it) continue;
-    if (it.rarity === 'legendary') legendaryCount++;
+    if (it.rarity === 'legendary' || it.rarity === 'epic') legendaryCount++;
     if (it.tier >= 2) overdriveCount++;
   }
-  const hasIon = manualIon || overdriveCount >= 1 || legendaryCount >= 2;
   return {
     head: equippedSlots.head?.partId || 'base',
     body: equippedSlots.body?.partId || 'base',
@@ -130,114 +187,147 @@ export function equippedToModularBuild(equippedSlots, paint = 'original', manual
     weapon: equippedSlots.weapon?.partId || 'none',
     shield: equippedSlots.shield?.partId || 'none',
     paint: PAINT_SCHEMES[paint] ? paint : 'original',
-    ionFx: hasIon,
+    ionFx: manualIon || overdriveCount >= 1 || legendaryCount >= 2,
   };
 }
 
-// Compute live combat stats from the 6 equipped `.glb` modular PartItems!
+// Compute FULL RPG Combat Stats (combining all 6 equipped slots + evolution tiers + Diablo random affixes!)
 export function computeModularCombatStats(equippedSlots) {
-  const getSpec = (slot) => {
+  const get = (slot) => {
     const it = equippedSlots[slot];
     const pid = it ? it.partId : getStarterPartId(slot);
     const tier = it ? (it.tier || 0) : 0;
-    const base = MODULAR_PART_SPECS[slot][pid] || MODULAR_PART_SPECS[slot][getStarterPartId(slot)];
+    const spec = (MODULAR_PART_SPECS[slot] && MODULAR_PART_SPECS[slot][pid]) || MODULAR_PART_SPECS[slot][getStarterPartId(slot)];
     const tMult = EVO_TIERS[Math.min(2, Math.max(0, tier))].mult;
-    return { item: it, spec: base, tier, tMult };
+    return { it, pid, tier, spec, tMult };
   };
 
-  const head = getSpec('head');
-  const body = getSpec('body');
-  const arms = getSpec('arms');
-  const bp = getSpec('backpack');
-  const wpn = getSpec('weapon');
-  const shd = getSpec('shield');
+  const head = get('head');
+  const body = get('body');
+  const arms = get('arms');
+  const bp   = get('backpack');
+  const wpn  = get('weapon');
+  const shd  = get('shield');
 
-  let nonStarterCount = 0;
-  let overdriveCount = 0;
-  let legendaryCount = 0;
+  // Aggregate all random affixes across the 6 slots!
+  const af = { moveSpd: 0, atkSpd: 0, atkDmg: 0, uRange: 0, uPower: 0, skillCd: 0, iPower: 0, iRange: 0, maxHp: 0, critMult: 0 };
+  let nonStarterCount = 0, overdriveCount = 0;
   for (const s of MODULAR_SLOTS) {
     const it = equippedSlots[s.key];
     if (!it) continue;
     if (!isStarterFreePart(s.key, it.partId)) nonStarterCount++;
     if (it.tier >= 2) overdriveCount++;
-    if (it.rarity === 'legendary') legendaryCount++;
+    for (const a of (it.affixes || [])) {
+      if (af[a.key] !== undefined) af[a.key] += a.val;
+    }
   }
 
+  const moveAffixMul  = 1 + af.moveSpd / 100;
+  const atkSpdMul     = Math.max(0.60, 1 + (head.spec.atkSpdAdd || 0) + (arms.spec.atkSpdAdd || 0) + af.atkSpd / 100);
+  const atkDmgMul     = 1 + af.atkDmg / 100;
+  const uRangeMul     = 1 + (head.spec.uRangeAdd || 0) + af.uRange / 100;
+  const uPowerMul     = 1 + af.uPower / 100;
+  const castSpeedMul  = 1 + (head.spec.skillCdAdd || 0) + af.skillCd / 100;
+  const iPowerMul     = 1 + (head.spec.iPowerAdd || 0) + af.iPower / 100;
+  const iRangeMul     = 1 + af.iRange / 100;
+
+  // Thrusters & Dash unlock as soon as EITHER Body has thrusters OR a Backpack is equipped!
+  const hasThrusters = !!body.spec.hasThrusters || bp.pid !== 'none';
+  const canDash = !!body.spec.canDash || bp.pid !== 'none';
+  const baseDashSpd = body.spec.dashSpd > 0 ? body.spec.dashSpd : (bp.pid !== 'none' ? 34 : 0);
+  const baseMaxBoost = Math.max(body.spec.maxBoost, bp.pid !== 'none' ? 90 : 0);
+  const baseBoostRegen = Math.max(body.spec.boostRegen, bp.pid !== 'none' ? 20 : 0);
+
   const maxHp = Math.round(
-    head.spec.hp * head.tMult +
-    body.spec.hp * body.tMult +
-    arms.spec.hp * arms.tMult +
-    bp.spec.hp * bp.tMult +
-    shd.spec.hp * shd.tMult
+    head.spec.hp * head.tMult + body.spec.hp * body.tMult + arms.spec.hp * arms.tMult +
+    bp.spec.hp * bp.tMult + shd.spec.hp * shd.tMult + af.maxHp
   );
 
+  const speedMul = (body.spec.speedMul + (bp.spec.speedAdd || 0) + (shd.spec.speedAdd || 0)) * (1 + body.tier * 0.06) * moveAffixMul;
+  const wpnDmg = wpn.spec.canRanged ? Math.round(wpn.spec.dmg * wpn.tMult * atkDmgMul) : 0;
+  const meleeDmg = Math.round(arms.spec.meleeDmg * arms.tMult * atkDmgMul);
+
+  const uSkill = bp.spec.uSkill || 'none';
+  const uRange = uSkill === 'none' ? 0 : Math.round(bp.spec.uRange * (1 + bp.tier * 0.12) * uRangeMul);
+  const uPower = uSkill === 'none' ? 0 : Math.round(bp.spec.uPower * bp.tMult * uPowerMul);
+  const uCd    = uSkill === 'none' ? 0 : Math.max(1.6, +(bp.spec.uCd / castSpeedMul * (1 - bp.tier * 0.10)).toFixed(2));
+
+  const iSkill = wpn.spec.iSkill || 'none';
+  const iRange = iSkill === 'none' ? 0 : Math.round(wpn.spec.iRange * (1 + wpn.tier * 0.14) * iRangeMul);
+  const iPower = iSkill === 'none' ? 0 : Math.round(wpn.spec.iPower * wpn.tMult * iPowerMul);
+
   return {
-    maxHp: Math.max(420, maxHp),
-    speedMul: (body.spec.speedMul + (bp.spec.speedAdd || 0)) * (1 + body.tier * 0.06),
-    maxBoost: Math.round(body.spec.maxBoost * (1 + body.tier * 0.10)),
-    boostRegen: Math.round(body.spec.boostRegen * (1 + body.tier * 0.12)),
-    canDash: !!body.spec.canDash,
-    dashSpd: Math.round(body.spec.dashSpd * (1 + body.tier * 0.08)),
+    maxHp: Math.max(260, maxHp),
+    speedMul,
+    atkSpdMul,
+    atkDmgMul,
+    hasThrusters,
+    canDash,
+    dashSpd: Math.round(baseDashSpd * (1 + body.tier * 0.08) * Math.min(1.45, moveAffixMul)),
+    dashCd: Math.max(0.18, (body.spec.dashCd < 5 ? body.spec.dashCd : 0.55) / Math.min(1.5, castSpeedMul)),
+    maxBoost: Math.round(baseMaxBoost * (1 + body.tier * 0.10)),
+    boostRegen: Math.round(baseBoostRegen * (1 + body.tier * 0.12)),
     canHover: !!bp.spec.canHover,
-    hoverY: bp.spec.hoverY || 1.2,
-    bpSkill: bp.spec.bpSkill || 'none',
-    bpSkillCount: (bp.spec.bpCount || 0) + (bp.tier >= 2 ? 2 : bp.tier >= 1 ? 1 : 0),
-    bpSkillCd: Math.max(2.6, (bp.spec.bpCd || 6.0) * (1 - bp.tier * 0.12)),
-    meleeDmg: Math.round(arms.spec.meleeDmg * arms.tMult),
-    meleeSteps: arms.spec.meleeSteps + (arms.tier >= 2 && arms.spec.meleeSteps === 1 ? 1 : 0),
-    meleeRange: arms.spec.meleeRange + arms.tier * 0.35,
-    meleeStaggerMul: 1.0 + arms.tier * 0.20,
-    wpnDmg: Math.round(wpn.spec.dmg * wpn.tMult),
-    wpnAmmo: wpn.spec.ammo + wpn.tier * 4,
-    wpnFireCd: Math.max(0.11, wpn.spec.fireCd * (1 - wpn.tier * 0.08)),
+    hoverY: bp.spec.hoverY || 0.9,
+    canRanged: !!wpn.spec.canRanged,
+    wpnDmg,
+    wpnAmmo: wpn.spec.canRanged ? (wpn.spec.ammo + wpn.tier * 4) : 0,
+    wpnFireCd: wpn.spec.canRanged ? Math.max(0.08, wpn.spec.fireCd / atkSpdMul) : 1.0,
     chargeMode: wpn.spec.chargeMode || 'none',
-    chargeDmg: Math.round((wpn.spec.chargeDmg || 0) * wpn.tMult),
-    canSpa: !!wpn.spec.canSpa || nonStarterCount >= 3,
+    chargeDmg: Math.round((wpn.spec.chargeDmg || 0) * wpn.tMult * atkDmgMul),
+    meleeDmg,
+    meleeSteps: arms.spec.meleeSteps,
+    meleeRange: +(arms.spec.meleeRange * (1 + arms.tier * 0.08)).toFixed(1),
+    meleeStaggerMul: 1.0 + arms.tier * 0.22,
+    uSkill,
+    uSkillName: SKILL_NAMES[uSkill] || '未解锁',
+    uRange,
+    uPower,
+    uCd,
+    castSpeedMul,
+    iSkill,
+    iSkillName: ISKILL_NAMES[iSkill] || '未解锁',
+    canSpa: iSkill !== 'none',
+    iRange,
+    iPower,
     canGuard: !!shd.spec.canGuard,
     jgWindow: (shd.spec.jgWindow || 0) + shd.tier * 0.03,
-    beamShield: shd.spec.partId !== 'none',
     counterMult: (shd.spec.counterMult || 1.2) * (1 + shd.tier * 0.18),
-    critMult: head.spec.critMult + head.tier * 0.10,
+    critMult: +(head.spec.critMult + head.tier * 0.10 + af.critMult / 100).toFixed(2),
     lockRange: head.spec.lockRange + head.tier * 8,
-    evadeBonus: body.tier * 0.6,
     nonStarterCount,
     overdriveCount,
-    legendaryCount,
-    overloaded: false,
-    enUsed: nonStarterCount * 15,
-    enCap: 100,
   };
 }
 
-// ─── BASE DEFENSE UPGRADE TABLES (Shared between Player & AI Rival Bases!) ────
+// ─── BASE DEFENSE UPGRADE TABLES ──────────────────────────────────────────────
 export const TURRET_UPGRADES = [
   null,
-  { level: 1, count: 2, dmg: 26, fireCd: 1.55, hp: 320, cost: 0,  desc: '2座基础自动激光炮塔' },
-  { level: 2, count: 2, dmg: 38, fireCd: 1.25, hp: 460, cost: 8,  desc: '2座强化双联激光炮塔' },
-  { level: 3, count: 3, dmg: 48, fireCd: 1.05, hp: 620, cost: 16, desc: '3座高能连射激光炮塔' },
-  { level: 4, count: 4, dmg: 60, fireCd: 0.90, hp: 820, cost: 28, desc: '4座全方位脉冲防卫炮塔' },
-  { level: 5, count: 4, dmg: 78, fireCd: 0.72, hp: 1100, cost: 42, desc: '4座超载烈日防御炮塔' },
+  { level: 1, count: 2, dmg: 26, fireCd: 1.55, hp: 320,  cost: 0,  desc: '2座基础激光炮塔' },
+  { level: 2, count: 2, dmg: 38, fireCd: 1.25, hp: 460,  cost: 8,  desc: '2座双联强化炮塔' },
+  { level: 3, count: 3, dmg: 48, fireCd: 1.05, hp: 620,  cost: 16, desc: '3座高能连射炮塔' },
+  { level: 4, count: 4, dmg: 60, fireCd: 0.90, hp: 820,  cost: 28, desc: '4座全方位脉冲塔' },
+  { level: 5, count: 4, dmg: 78, fireCd: 0.72, hp: 1100, cost: 42, desc: '4座烈日超载炮塔' },
 ];
 
 export const SHIELD_UPGRADES = [
   null,
-  { level: 1, maxHp: 450,  healRate: 90,  cost: 0,  desc: '基础安全穹顶 (450 护盾)' },
-  { level: 2, maxHp: 780,  healRate: 140, cost: 8,  desc: '强化偏转穹顶 (780 护盾)' },
-  { level: 3, maxHp: 1200, healRate: 200, cost: 16, desc: '高密离子穹顶 (1200 护盾)' },
-  { level: 4, maxHp: 1750, healRate: 280, cost: 28, desc: '军团重装穹顶 (1750 护盾)' },
-  { level: 5, maxHp: 2500, healRate: 400, cost: 42, desc: '绝对领域·曜金穹顶 (2500 护盾)' },
+  { level: 1, maxHp: 450,  healRate: 85,  cost: 0,  desc: '基础穹顶 (450护盾)' },
+  { level: 2, maxHp: 780,  healRate: 135, cost: 8,  desc: '强化穹顶 (780护盾)' },
+  { level: 3, maxHp: 1200, healRate: 200, cost: 16, desc: '高密穹顶 (1200护盾)' },
+  { level: 4, maxHp: 1750, healRate: 280, cost: 28, desc: '重装穹顶 (1750护盾)' },
+  { level: 5, maxHp: 2500, healRate: 400, cost: 42, desc: '曜金绝对领域 (2500)' },
 ];
 
 export const GARRISON_UPGRADES = [
   null,
-  { level: 1, hp: 420,  name: '基础守家铁卫',   build: { head: 'base', body: 'base', arms: 'base', backpack: 'base', weapon: 'none', shield: 'none', paint: 'cobalt', ionFx: false }, cost: 0,  desc: '1台量产守卫机甲驻防' },
-  { level: 2, hp: 680,  name: '钴蓝精锐守卫',   build: { head: 'base', body: 'base', arms: 'crimson', backpack: 'base', weapon: 'crimson', shield: 'crimson', paint: 'cobalt', ionFx: false }, cost: 10, desc: '装备光束长戟与护盾的精锐守卫' },
-  { level: 3, hp: 980,  name: '赤曜驻防王牌',   build: { head: 'crimson', body: 'crimson', arms: 'crimson', backpack: 'crimson', weapon: 'crimson', shield: 'crimson', paint: 'crimson', ionFx: false }, cost: 20, desc: '全套赤曜吕布驻防王牌' },
-  { level: 4, hp: 1380, name: '金翼要塞司令',   build: { head: 'goldwing', body: 'crimson', arms: 'goldwing', backpack: 'goldwing', weapon: 'crimson', shield: 'goldwing', paint: 'imperial', ionFx: true }, cost: 34, desc: '跨机混搭离子觉醒守家王牌' },
-  { level: 5, hp: 1850, name: '传说·烈日守护神', build: { head: 'goldwing', body: 'goldwing', arms: 'goldwing', backpack: 'goldwing', weapon: 'goldwing', shield: 'goldwing', paint: 'lightning', ionFx: true }, cost: 50, desc: '满配传说离子神机坐镇要塞' },
+  { level: 1, hp: 420,  name: '铁卫驻防哨兵',   build: { head: 'iron', body: 'iron', arms: 'iron', backpack: 'iron', weapon: 'iron', shield: 'iron', paint: 'cobalt', ionFx: false }, cost: 0,  desc: '1台玄甲铁卫守家' },
+  { level: 2, hp: 680,  name: '赤曜驻防先锋',   build: { head: 'crimson', body: 'crimson', arms: 'crimson', backpack: 'crimson', weapon: 'crimson', shield: 'crimson', paint: 'original', ionFx: false }, cost: 10, desc: '赤曜吕布先锋驻防' },
+  { level: 3, hp: 980,  name: '青龙疾风守卫',   build: { head: 'qinglong', body: 'qinglong', arms: 'qinglong', backpack: 'qinglong', weapon: 'qinglong', shield: 'qinglong', paint: 'original', ionFx: false }, cost: 20, desc: '青龙关羽王牌驻防' },
+  { level: 4, hp: 1380, name: '白虎雷电要塞将', build: { head: 'baihu', body: 'baihu', arms: 'baihu', backpack: 'baihu', weapon: 'baihu', shield: 'baihu', paint: 'original', ionFx: true }, cost: 34, desc: '白虎赵云雷电驻防' },
+  { level: 5, hp: 1950, name: '金翼赤狱守护神', build: { head: 'abyss', body: 'goldwing', arms: 'baihu', backpack: 'goldwing', weapon: 'abyss', shield: 'goldwing', paint: 'imperial', ionFx: true }, cost: 50, desc: '传说混搭神机坐镇' },
 ];
 
-// Build runtime turrets array for any BaseState (Player or Rival)
 export function createBaseTurrets(base) {
   const spec = TURRET_UPGRADES[base.turretLevel] || TURRET_UPGRADES[1];
   const turrets = [];
@@ -245,15 +335,8 @@ export function createBaseTurrets(base) {
   for (let i = 0; i < spec.count; i++) {
     const a = (i / spec.count) * Math.PI * 2 + Math.PI * 0.25;
     turrets.push({
-      idx: i,
-      x: base.x + Math.sin(a) * rad,
-      z: base.z + Math.cos(a) * rad,
-      aimYaw: a,
-      hp: spec.hp,
-      maxHp: spec.hp,
-      alive: true,
-      fireCd: 0.9 + i * 0.35,
-      flashT: 0,
+      idx: i, x: base.x + Math.sin(a) * rad, z: base.z + Math.cos(a) * rad,
+      aimYaw: a, hp: spec.hp, maxHp: spec.hp, alive: true, fireCd: 0.9 + i * 0.35, flashT: 0,
     });
   }
   return turrets;
@@ -263,87 +346,57 @@ export function makeBaseState(cfg) {
   const shSpec = SHIELD_UPGRADES[cfg.shieldLevel || 1];
   const garSpec = GARRISON_UPGRADES[cfg.garrisonLevel || 1];
   const base = {
-    ownerId: cfg.ownerId,
-    name: cfg.name,
-    faction: cfg.faction, // 'player' | 'rival'
-    x: cfg.x,
-    z: cfg.z,
-    safeRadius: cfg.safeRadius ?? 22,
-    engageRadius: cfg.engageRadius ?? 48,
-    shieldLevel: cfg.shieldLevel ?? 1,
-    turretLevel: cfg.turretLevel ?? 1,
-    garrisonLevel: cfg.garrisonLevel ?? 1,
+    ownerId: cfg.ownerId, name: cfg.name, faction: cfg.faction,
+    x: cfg.x, z: cfg.z,
+    safeRadius: cfg.safeRadius ?? 24, engageRadius: cfg.engageRadius ?? 48,
+    shieldLevel: cfg.shieldLevel ?? 1, turretLevel: cfg.turretLevel ?? 1, garrisonLevel: cfg.garrisonLevel ?? 1,
     garrisonBuild: cfg.garrisonBuild || { ...garSpec.build },
     vaultLoot: cfg.vaultLoot || { cores: 0, parts: [] },
-    shieldHp: shSpec.maxHp,
-    shieldMaxHp: shSpec.maxHp,
-    turrets: [],
-    discovered: cfg.faction === 'player' || !!cfg.discovered,
-    raided: !!cfg.raided,
-    respawnTimer: 0,
+    shieldHp: shSpec.maxHp, shieldMaxHp: shSpec.maxHp,
+    turrets: [], discovered: cfg.faction === 'player' || !!cfg.discovered, raided: !!cfg.raided, respawnTimer: 0,
   };
   base.turrets = createBaseTurrets(base);
   return base;
 }
 
-// ─── RANDOM LOOT ROLLER BY DANGER RING ────────────────────────────────────────
-export function rollLootPartForRing(ringNum) {
-  // Ring 1: Common / Uncommon | Ring 2: Uncommon / Rare | Ring 3: Rare / Legendary | Ring 4: Legendary!
+// Roll biome-authentic modular part drops!
+export function rollLootPartForBiome(biome, guaranteedSlot = null) {
+  const slots = ['head', 'body', 'arms', 'backpack', 'weapon', 'shield'];
+  const slot = guaranteedSlot || slots[Math.floor(Math.random() * slots.length)];
   const r = Math.random();
-  if (ringNum >= 4) {
-    const goldSlots = ['backpack', 'weapon', 'shield', 'head', 'body', 'arms'];
-    const slot = goldSlots[Math.floor(Math.random() * goldSlots.length)];
-    return createPartItem(slot, 'goldwing', Math.random() < 0.35 ? 1 : 0);
+  if (biome === 'abyssal') {
+    const kit = r < 0.55 ? 'abyss' : 'goldwing';
+    return createPartItem(slot, kit, Math.random() < 0.3 ? 1 : 0);
   }
-  if (ringNum === 3) {
-    if (r < 0.32) {
-      const slot = ['head', 'body', 'arms', 'backpack', 'weapon', 'shield'][Math.floor(Math.random() * 6)];
-      return createPartItem(slot, 'goldwing', 0);
-    }
-    const slot = ['head', 'body', 'arms', 'backpack', 'weapon', 'shield'][Math.floor(Math.random() * 6)];
-    return createPartItem(slot, 'crimson', 0);
+  if (biome === 'toxic_sea') {
+    const kit = r < 0.65 ? 'baihu' : (r < 0.85 ? 'goldwing' : 'qinglong');
+    return createPartItem(slot, kit, 0);
   }
-  if (ringNum === 2) {
-    if (r < 0.45) {
-      const slot = ['head', 'body', 'arms', 'backpack', 'weapon', 'shield'][Math.floor(Math.random() * 6)];
-      return createPartItem(slot, 'crimson', 0);
-    }
-    return Math.random() < 0.5
-      ? createPartItem('backpack', 'base', 0)
-      : createPartItem('shield', 'crimson', 0);
+  if (biome === 'ruined_city') {
+    const kit = r < 0.52 ? 'qinglong' : (r < 0.88 ? 'crimson' : 'baihu');
+    return createPartItem(slot, kit, 0);
   }
-  // Ring 1 (Outer Wasteland): great starter gear (Jet Backpack, Crimson Shield, or lucky Crimson Weapon/Arms!)
-  if (r < 0.42) return createPartItem('backpack', 'base', 0);
-  if (r < 0.74) return createPartItem('shield', 'crimson', 0);
-  if (r < 0.90) return createPartItem('arms', 'crimson', 0);
-  return createPartItem('weapon', 'crimson', 0);
+  // Wasteland starter biome: guarantees Iron Vanguard progression (plus occasional lucky Crimson!)
+  const kit = r < 0.82 ? 'iron' : 'crimson';
+  return createPartItem(slot, kit, 0);
 }
 
-// ─── DEFAULT PROFILE & PERSISTENCE ────────────────────────────────────────────
+// ─── PROFILE PERSISTENCE ──────────────────────────────────────────────────────
 export function createDefaultProfile() {
   return {
     id: 'pilot_local_01',
     name: 'NIGHT RAIDER',
-    cores: 6, // Enough for an early test upgrade or save for Turret Lv.2!
+    cores: 4,
     equippedSlots: createStarterEquippedSlots(),
-    stashParts: [
-      // Give 1 spare starter Jet Backpack blueprint only after looting — start clean & authentic!
-    ],
+    stashParts: [],
     paint: 'wasteland',
     manualIon: false,
-    cargoBay: [],     // Unbanked PartItems carried in field (100% dropped on death!)
-    cargoCores: 0,    // Unbanked Cores carried in field (100% dropped on death!)
-    baseDefense: {
-      shieldLevel: 1,
-      turretLevel: 1,
-      garrisonLevel: 1,
-    },
-    stats: {
-      kills: 0,
-      extractions: 0,
-      raidsCompleted: 0,
-      deaths: 0,
-    },
+    cargoBay: [],
+    cargoCores: 0,
+    visitedChunks: ['0,0'],
+    litBeacons: [],
+    baseDefense: { shieldLevel: 1, turretLevel: 1, garrisonLevel: 1 },
+    stats: { kills: 0, extractions: 0, raidsCompleted: 0, deaths: 0 },
   };
 }
 
@@ -353,7 +406,6 @@ export function loadPlayerProfile() {
     if (raw) {
       const parsed = JSON.parse(raw);
       const def = createDefaultProfile();
-      // Merge safely
       const equipped = createStarterEquippedSlots();
       if (parsed.equippedSlots) {
         for (const s of MODULAR_SLOTS) {
@@ -363,12 +415,13 @@ export function loadPlayerProfile() {
         }
       }
       return {
-        ...def,
-        ...parsed,
+        ...def, ...parsed,
         equippedSlots: equipped,
         stashParts: Array.isArray(parsed.stashParts) ? parsed.stashParts : [],
         cargoBay: Array.isArray(parsed.cargoBay) ? parsed.cargoBay : [],
         cargoCores: Number(parsed.cargoCores) || 0,
+        visitedChunks: Array.isArray(parsed.visitedChunks) ? parsed.visitedChunks : ['0,0'],
+        litBeacons: Array.isArray(parsed.litBeacons) ? parsed.litBeacons : [],
         baseDefense: { ...def.baseDefense, ...(parsed.baseDefense || {}) },
         stats: { ...def.stats, ...(parsed.stats || {}) },
       };
@@ -378,196 +431,5 @@ export function loadPlayerProfile() {
 }
 
 export function savePlayerProfile(profile) {
-  try {
-    localStorage.setItem(OPEN_WORLD_SAVE_KEY, JSON.stringify(profile));
-  } catch (_) {}
-}
-
-// ─── GENERATE 1200x1200 INVERTED 4-RING OPEN WORLD ────────────────────────────
-function seededRand(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-export function generateOpenWorld(profile) {
-  const rand = seededRand(20261207);
-
-  // 1. Player Base on South Outer Ring (r = 455m)
-  const playerBase = makeBaseState({
-    ownerId: profile.id,
-    name: '曙光要塞 · HOME BASE',
-    faction: 'player',
-    x: 0,
-    z: 455,
-    safeRadius: 24,
-    engageRadius: 44,
-    shieldLevel: profile.baseDefense.shieldLevel,
-    turretLevel: profile.baseDefense.turretLevel,
-    garrisonLevel: profile.baseDefense.garrisonLevel,
-    discovered: true,
-  });
-
-  // 2. Three Raidable AI Rival Bases distributed around Outer Ring 1!
-  const rivalBases = [
-    makeBaseState({
-      ownerId: 'rival_iron',
-      name: '铁幕前哨 · IRON OUTPOST',
-      faction: 'rival',
-      x: -360,
-      z: 275, // Closest raidable base (West-Southwest, ~390m from home!)
-      safeRadius: 22,
-      engageRadius: 48,
-      shieldLevel: 1,
-      turretLevel: 1,
-      garrisonLevel: 1,
-      vaultLoot: {
-        cores: 12,
-        parts: [createPartItem('backpack', 'base', 0), createPartItem('shield', 'crimson', 0)],
-      },
-    }),
-    makeBaseState({
-      ownerId: 'rival_crimson',
-      name: '赤狼要塞 · CRIMSON FORT',
-      faction: 'rival',
-      x: 415,
-      z: 115, // East Outer Ring
-      safeRadius: 22,
-      engageRadius: 50,
-      shieldLevel: 2,
-      turretLevel: 2,
-      garrisonLevel: 3,
-      vaultLoot: {
-        cores: 22,
-        parts: [createPartItem('weapon', 'crimson', 0), createPartItem('arms', 'crimson', 0)],
-      },
-    }),
-    makeBaseState({
-      ownerId: 'rival_aureate',
-      name: '金穹堡垒 · AUREATE CITADEL',
-      faction: 'rival',
-      x: 20,
-      z: -455, // North Outer Ring (strongest AI Rival Base!)
-      safeRadius: 24,
-      engageRadius: 54,
-      shieldLevel: 3,
-      turretLevel: 3,
-      garrisonLevel: 4,
-      vaultLoot: {
-        cores: 38,
-        parts: [createPartItem('backpack', 'goldwing', 0), createPartItem('shield', 'goldwing', 0)],
-      },
-    }),
-  ];
-
-  // 3. Roaming Patrol Encounters across the 4 Concentric Rings
-  const patrols = [];
-  let pIdx = 1;
-  const addPatrol = (x, z, ring, tierName, squad, roamRad = 32) => {
-    patrols.push({
-      id: `patrol_${pIdx++}`,
-      ring,
-      name: tierName,
-      homeX: x,
-      homeZ: z,
-      x,
-      z,
-      roamRad,
-      roamAngle: rand() * Math.PI * 2,
-      roamSpeed: 4.5 + rand() * 3.5,
-      squad, // [{ kind, hp, scale, glbBuild? }]
-      alive: true,
-      respawnT: 0,
-    });
-  };
-
-  // Two immediate starter patrols near Player Base so action is right outside the gate (~75-115m away!)
-  addPatrol(-62, 378, 1, '废土斥候队 · SCOUT', [
-    { kind: 'zaku', hp: 170, scale: 1.0 },
-    { kind: 'zaku', hp: 170, scale: 1.0 },
-  ], 18);
-  addPatrol(76, 385, 1, '铁卫巡逻队 · IRON PATROL', [
-    { kind: 'zaku', hp: 190, scale: 1.02 },
-    { kind: 'zaku', hp: 180, scale: 1.0 },
-  ], 22);
-
-  // Additional Ring 1 outer patrols
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.45;
-    const dist = 420 + (rand() - 0.5) * 65;
-    const x = Math.sin(a) * dist;
-    const z = Math.cos(a) * dist;
-    if (Math.hypot(x - playerBase.x, z - playerBase.z) < 90) continue;
-    if (rivalBases.some((b) => Math.hypot(x - b.x, z - b.z) < 85)) continue;
-    addPatrol(x, z, 1, '外圈铁卫巡逻', [
-      { kind: 'zaku', hp: 200, scale: 1.02 },
-      { kind: 'zaku', hp: 200, scale: 1.02 },
-    ], 28);
-  }
-
-  // Ring 2 Rift Outpost Patrols (Uncommon Elites: Sniper + Zaku)
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + 0.22;
-    const dist = 315 + (rand() - 0.5) * 45;
-    addPatrol(Math.sin(a) * dist, Math.cos(a) * dist, 2, '裂谷精锐小队 · RIFT ELITE', [
-      { kind: 'sniper', hp: 290, scale: 1.08 },
-      { kind: 'zaku', hp: 230, scale: 1.04 },
-      { kind: 'zaku', hp: 230, scale: 1.04 },
-    ], 34);
-  }
-
-  // Ring 3 Ancient Ace Patrols (Rare Guofeng Aces rendered in real .glb!)
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.6;
-    const dist = 188 + (rand() - 0.5) * 32;
-    const isGold = i % 2 === 1;
-    addPatrol(Math.sin(a) * dist, Math.cos(a) * dist, 3, isGold ? '古战圣将巡逻 · GOLD ACE' : '赤曜游击王牌 · CRIMSON ACE', [
-      {
-        kind: 'boss',
-        hp: 760,
-        scale: 1.12,
-        aceName: isGold ? '金翼游击将' : '赤曜吕布先锋',
-        glbBuild: isGold
-          ? { head: 'goldwing', body: 'goldwing', arms: 'goldwing', backpack: 'goldwing', weapon: 'goldwing', shield: 'goldwing', paint: 'original', ionFx: false }
-          : { head: 'crimson', body: 'crimson', arms: 'crimson', backpack: 'crimson', weapon: 'crimson', shield: 'crimson', paint: 'original', ionFx: false },
-      },
-      { kind: 'sniper', hp: 310, scale: 1.06 },
-    ], 30);
-  }
-
-  // Ring 4 Center Forbidden Boss (MA-09 ECLIPSE / 渊狱魔将!)
-  addPatrol(0, 0, 4, '渊狱终极魔将 · MA-09 ECLIPSE', [
-    { kind: 'ma_boss', hp: 2800, scale: 1.0 },
-  ], 14);
-
-  // 4. Procedural Basalt Rock Clusters across 1200x1200 (kept clear of bases & center arena!)
-  const rocks = [];
-  const allBases = [playerBase, ...rivalBases];
-  for (let i = 0; i < 88; i++) {
-    const rx = (rand() - 0.5) * (WORLD_SIZE - 90);
-    const rz = (rand() - 0.5) * (WORLD_SIZE - 90);
-    // Keep clear of center boss arena (r < 42) and all bases (r < 44)
-    if (Math.hypot(rx, rz) < 42) continue;
-    if (allBases.some((b) => Math.hypot(rx - b.x, rz - b.z) < 46)) continue;
-    // Keep clear of other rocks
-    if (rocks.some((o) => Math.hypot(rx - o.x, rz - o.z) < 22)) continue;
-    const sz = rand();
-    const kind = sz < 0.45 ? 'rockS' : sz < 0.82 ? 'rockM' : 'rockL';
-    const r = kind === 'rockS' ? 3.0 : kind === 'rockM' ? 4.8 : 7.0;
-    const h = kind === 'rockS' ? 3.2 : kind === 'rockM' ? 5.2 : 7.4;
-    rocks.push({ x: rx, z: rz, kind, r, h, yaw: rand() * Math.PI * 2 });
-  }
-
-  return {
-    worldSize: WORLD_SIZE,
-    worldHalf: WORLD_HALF,
-    playerBase,
-    rivalBases,
-    patrols,
-    rocks,
-    lootDrops: [],       // [{ id, x, z, partItem?, cores?, rarity, life }]
-    wreckageBeacons: [], // [{ id, x, z, parts: PartItem[], cores: number, life, maxLife }]
-  };
+  try { localStorage.setItem(OPEN_WORLD_SAVE_KEY, JSON.stringify(profile)); } catch (_) {}
 }
