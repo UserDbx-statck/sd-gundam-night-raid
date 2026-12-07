@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>赤曜机甲 · 四档品质进化 & 模块化自由拆装实时预览</title>
+  <title>国风机甲 · 跨机体 3D 自由拼装机库 (Modular Mecha Customizer)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
@@ -14,6 +14,7 @@
     #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
     #gl:active { cursor: grabbing; }
 
+    /* Top Header */
     .top {
       position: fixed; top: 12px; left: 14px; right: 14px;
       display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -23,97 +24,114 @@
       pointer-events: auto;
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
       padding: 6px 10px;
-      background: rgba(8, 13, 24, 0.82);
+      background: rgba(8, 13, 24, 0.84);
       border: 1px solid rgba(110, 195, 255, 0.28);
       clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
       backdrop-filter: blur(8px);
     }
     .badge {
       font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 0.1em;
-      color: #6ef6ff; padding: 2px 7px; border: 1px solid rgba(110, 246, 255, 0.42);
-      background: rgba(60, 210, 255, 0.10);
+      color: #ffcf5c; padding: 2px 7px; border: 1px solid rgba(255, 207, 92, 0.45);
+      background: rgba(255, 185, 50, 0.12);
     }
     .btn {
       appearance: none; cursor: pointer;
       border: 1px solid rgba(140, 185, 240, 0.24);
-      background: rgba(16, 26, 46, 0.72);
-      color: #a6bede; font-size: 12px; font-weight: 600;
-      padding: 5px 10px;
+      background: rgba(16, 26, 46, 0.76);
+      color: #a8c0e0; font-size: 11px; font-weight: 600;
+      padding: 5px 9px;
       clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
-      transition: all 0.15s ease;
+      transition: all 0.14s ease;
     }
     .btn:hover { color: #fff; border-color: #6ef6ff; }
-    .btn.active { color: #fff; background: rgba(34, 112, 185, 0.72); border-color: #6ef6ff; box-shadow: 0 0 12px rgba(70, 210, 255, 0.28); }
-    .btn.t-common.active { background: rgba(88, 102, 116, 0.78); border-color: #cbd5e1; color: #fff; }
-    .btn.t-uncommon.active { background: rgba(24, 132, 92, 0.76); border-color: #5eead4; color: #fff; }
-    .btn.t-rare.active { background: rgba(188, 28, 48, 0.78); border-color: #ff6b7a; color: #fff; box-shadow: 0 0 12px rgba(255, 70, 95, 0.35); }
-    .btn.t-legend.active {
-      background: linear-gradient(135deg, rgba(220, 140, 20, 0.80), rgba(20, 155, 195, 0.80));
-      border-color: #ffe066; color: #fff; box-shadow: 0 0 16px rgba(255, 210, 70, 0.42);
+    .btn.active { color: #fff; background: rgba(30, 108, 182, 0.78); border-color: #6ef6ff; box-shadow: 0 0 10px rgba(70, 210, 255, 0.28); }
+    .btn-sortie {
+      appearance: none; cursor: pointer;
+      border: 1px solid #ffe066;
+      background: linear-gradient(135deg, rgba(235, 138, 18, 0.90), rgba(195, 36, 56, 0.90));
+      color: #fff; font-size: 13px; font-weight: 800; letter-spacing: 0.04em;
+      padding: 8px 16px;
+      clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+      box-shadow: 0 0 18px rgba(255, 175, 45, 0.45);
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
     }
+    .btn-sortie:hover { transform: translateY(-1px); box-shadow: 0 0 26px rgba(255, 210, 75, 0.72); }
 
-    .link {
-      pointer-events: auto; text-decoration: none; color: #9ab4d6; font-size: 12px; font-weight: 600;
-      padding: 7px 11px; background: rgba(8, 13, 24, 0.82); border: 1px solid rgba(110, 190, 255, 0.28);
-    }
-    .link:hover { color: #fff; border-color: #6ef6ff; }
-
-    /* Right Modular Part Toggle Rack */
-    .rack {
-      position: fixed; top: 68px; right: 14px; width: 204px;
+    /* Left Modular Parts Assembly Drawer */
+    .drawer-left {
+      position: fixed; top: 64px; left: 14px; width: 248px; max-height: calc(100vh - 148px); overflow-y: auto;
       padding: 10px 11px;
-      background: rgba(8, 13, 24, 0.78);
-      border: 1px solid rgba(110, 195, 255, 0.28);
-      border-right: 3px solid #6ef6ff;
+      background: rgba(8, 13, 24, 0.80);
+      border: 1px solid rgba(110, 195, 255, 0.25);
+      border-left: 3px solid #6ef6ff;
       backdrop-filter: blur(8px);
       z-index: 9;
-      transition: opacity 0.2s ease, transform 0.2s ease;
     }
-    .rack.hidden { opacity: 0; pointer-events: none; transform: translateX(16px); }
-    .rack-title {
+    /* Right Paint & Overdrive Drawer */
+    .drawer-right {
+      position: fixed; top: 64px; right: 14px; width: 224px; max-height: calc(100vh - 148px); overflow-y: auto;
+      padding: 10px 11px;
+      background: rgba(8, 13, 24, 0.80);
+      border: 1px solid rgba(255, 200, 90, 0.25);
+      border-right: 3px solid #ffcf5c;
+      backdrop-filter: blur(8px);
+      z-index: 9;
+    }
+    .sec-title {
       font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.12em;
-      color: #6ef6ff; margin-bottom: 8px; border-bottom: 1px solid rgba(110, 195, 255, 0.2); padding-bottom: 4px;
+      color: #6ef6ff; margin-bottom: 8px; padding-bottom: 4px;
+      border-bottom: 1px solid rgba(110, 195, 255, 0.2);
     }
-    .part-row {
+    .drawer-right .sec-title { color: #ffcf5c; border-bottom-color: rgba(255, 207, 92, 0.22); }
+
+    .slot-box { margin-bottom: 8px; }
+    .slot-hdr {
+      font-size: 11px; font-weight: 700; color: #9eb6d6; margin-bottom: 4px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .slot-opts { display: flex; flex-direction: column; gap: 3px; }
+    .opt-pill {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 5px 7px; margin-bottom: 4px;
-      background: rgba(18, 28, 48, 0.65); border: 1px solid rgba(130, 170, 220, 0.18);
-      font-size: 12px; color: #9eb6d6; cursor: pointer; transition: all 0.14s ease;
+      padding: 4px 7px; font-size: 11px; color: #9cb4d4; cursor: pointer;
+      background: rgba(16, 26, 46, 0.65); border: 1px solid rgba(130, 175, 225, 0.16);
+      transition: all 0.12s ease;
     }
-    .part-row:hover { border-color: rgba(110, 246, 255, 0.55); color: #fff; }
-    .part-row.on {
-      background: rgba(24, 68, 102, 0.68); border-color: #5eead4; color: #fff;
-    }
-    .part-dot {
-      width: 8px; height: 8px; border-radius: 50%; background: #334155;
-    }
-    .part-row.on .part-dot { background: #5eead4; box-shadow: 0 0 8px #5eead4; }
-    .part-row.ion.on { background: linear-gradient(135deg, rgba(160, 95, 16, 0.72), rgba(14, 118, 148, 0.72)); border-color: #ffe066; }
-    .part-row.ion.on .part-dot { background: #ffe066; box-shadow: 0 0 10px #ffe066; }
+    .opt-pill:hover { color: #fff; border-color: rgba(110, 246, 255, 0.55); }
+    .opt-pill.on { color: #fff; background: rgba(24, 78, 124, 0.78); border-color: #6ef6ff; }
+    .opt-pill.r-common.on { border-color: #cbd5e1; background: rgba(74, 88, 104, 0.78); }
+    .opt-pill.r-uncommon.on { border-color: #34d399; background: rgba(18, 98, 72, 0.78); }
+    .opt-pill.r-rare.on { border-color: #ff6b7a; background: rgba(145, 22, 42, 0.78); }
+    .opt-pill.r-legendary.on { border-color: #ffe066; background: linear-gradient(135deg, rgba(165, 96, 14, 0.80), rgba(22, 98, 138, 0.78)); }
+    .r-tag { font-family: ui-monospace, monospace; font-size: 9px; opacity: 0.85; }
 
-    /* Bottom Legend & Camera Controls */
-    .tier-strip {
-      position: fixed; bottom: 102px; left: 50%; transform: translateX(-50%);
-      display: flex; gap: 12px; pointer-events: none; z-index: 8;
-      transition: opacity 0.2s ease;
+    .paint-grid { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+    .paint-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 5px 8px; font-size: 11px; color: #a6bede; cursor: pointer;
+      background: rgba(16, 26, 46, 0.65); border: 1px solid rgba(130, 175, 225, 0.18);
     }
-    .tier-strip.hidden { opacity: 0; }
-    .tier-card {
-      width: 170px; padding: 6px 10px; text-align: center;
-      background: rgba(7, 12, 22, 0.76); border-top: 2px solid #94a3b8;
-      backdrop-filter: blur(6px);
-    }
-    .tier-card.c1 { border-top-color: #cbd5e1; }
-    .tier-card.c2 { border-top-color: #34d399; }
-    .tier-card.c3 { border-top-color: #f43f5e; }
-    .tier-card.c4 { border-top-color: #facc15; }
-    .tier-card b { display: block; font-size: 12px; color: #fff; }
-    .tier-card span { font-size: 10px; color: #9ab4d6; }
+    .paint-row:hover { color: #fff; border-color: rgba(255, 210, 90, 0.6); }
+    .paint-row.on { color: #fff; background: rgba(48, 72, 112, 0.82); border-color: #ffcf5c; }
+    .swatch { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.45); }
 
+    .ion-toggle {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 9px; margin-bottom: 10px; cursor: pointer;
+      background: rgba(16, 26, 46, 0.75); border: 1px solid rgba(130, 175, 225, 0.25);
+      font-size: 12px; font-weight: 700; color: #9cb4d4;
+    }
+    .ion-toggle.on {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(185, 115, 16, 0.82), rgba(16, 128, 162, 0.82));
+      border-color: #ffe066;
+      box-shadow: 0 0 14px rgba(255, 215, 75, 0.35);
+    }
+
+    /* Bottom Control Dock */
     .bottom {
       position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
-      padding: 7px 12px;
+      padding: 6px 11px;
       background: rgba(8, 13, 24, 0.84);
       border: 1px solid rgba(110, 190, 255, 0.28);
       clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
@@ -122,56 +140,63 @@
     }
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-      background: rgba(5, 8, 17, 0.92); font-size: 15px; letter-spacing: 0.08em; color: #6ef6ff; z-index: 20;
+      background: rgba(5, 8, 17, 0.90); font-size: 14px; letter-spacing: 0.08em; color: #ffcf5c; z-index: 20;
     }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-thumb { background: rgba(110, 195, 255, 0.35); }
   </style>
 </head>
 <body>
   <canvas id="gl"></canvas>
-  <div id="loading">正在从 赤曜机甲-精修版.glb 提取四档品质模型与独立可拆装部件...</div>
+  <div id="loading">正在载入模块化国风机甲零件库 (基础素体 × 赤曜吕布 × 金翼圣将)...</div>
 
   <header class="top">
     <div class="panel">
-      <span class="badge">MODULAR · 4-TIER LAB</span>
-      <button class="btn active" data-mode="lineup">★ 四档同屏进化 [0]</button>
-      <button class="btn t-common" data-mode="common">⚪ 普通素体 [1]</button>
-      <button class="btn t-uncommon" data-mode="uncommon">🟢 罕见改装 [2]</button>
-      <button class="btn t-rare" data-mode="rare">🟣 稀有赤曜 [3]</button>
-      <button class="btn t-legend" data-mode="legendary">🟡 传说觉醒·离子 [4]</button>
+      <span class="badge">MODULAR MECHA HANGAR</span>
+      <button class="btn" data-preset-build="starter">⚪ 基础素体</button>
+      <button class="btn" data-preset-build="crimson_full">🟣 赤曜吕布</button>
+      <button class="btn" data-preset-build="gold_full">🟡 金翼圣将</button>
+      <button class="btn active" data-preset-build="ultimate_hybrid">★ 终极混搭·金翼赤曜</button>
+      <button class="btn" data-preset-build="thunder_hybrid">⚡ 白虎雷银混搭</button>
     </div>
     <div class="panel">
-      <a class="link" href="./glb-preview.html">GLB检视</a>
-      <a class="link" href="./index.html">主游戏</a>
+      <button class="btn-sortie" id="btnSortie">▶ 驾驶这台机甲出击实战！</button>
     </div>
   </header>
 
-  <aside class="rack hidden" id="partRack">
-    <div class="rack-title">MODULAR SOCKET TOGGLES</div>
-    <div class="part-row on" data-part="plumes"><span>头饰 · 双白雉鸡翎</span><i class="part-dot"></i></div>
-    <div class="part-row on" data-part="crystals"><span>肩部 · 冰青肩晶焰</span><i class="part-dot"></i></div>
-    <div class="part-row on" data-part="backpack"><span>背部 · 4喷口重装背包</span><i class="part-dot"></i></div>
-    <div class="part-row on" data-part="backWings"><span>背翼 · 透晶短战翼</span><i class="part-dot"></i></div>
-    <div class="part-row on" data-part="weapon"><span>主手 · 冰青方天画戟</span><i class="part-dot"></i></div>
-    <div class="part-row on" data-part="shield"><span>副手 · 龙纹臂盾</span><i class="part-dot"></i></div>
-    <div class="part-row ion" data-part="ionFx"><span>觉醒 · 实时离子光效</span><i class="part-dot"></i></div>
+  <aside class="drawer-left" id="slotDrawer">
+    <div class="sec-title">MODULAR PARTS // 6 槽位自由拼装</div>
+    <div id="slotList"></div>
   </aside>
 
-  <div class="tier-strip" id="tierStrip">
-    <div class="tier-card c1"><b>⚪ 普通 · 废土素体</b><span>提取原型骨架 · 哑光军工涂装</span></div>
-    <div class="tier-card c2"><b>🟢 罕见 · 精锐改装</b><span>战术烤漆 + 4喷口背包 + 臂盾</span></div>
-    <div class="tier-card c3"><b>🟣 稀有 · 赤曜吕布</b><span>电镀红黑 + 雉鸡翎 + 冰青画戟</span></div>
-    <div class="tier-card c4"><b>🟡 传说 · 星宿觉醒</b><span>高亮晶脉 + 实时离子粒子电弧</span></div>
-  </div>
+  <aside class="drawer-right">
+    <div class="sec-title">PAINT // 整机统一涂装</div>
+    <div class="paint-grid" id="paintList"></div>
+
+    <div class="sec-title">LEGENDARY FX // 传说觉醒光效</div>
+    <div class="ion-toggle on" id="btnIon">
+      <span>⚡ 实时离子粒子 & 电弧</span>
+      <span id="ionState">ON</span>
+    </div>
+
+    <div class="sec-title">POSE TEST // 实时关节动作预览</div>
+    <div style="display:flex; flex-direction:column; gap:4px;">
+      <button class="btn active" data-anim="idle">悬停待机 + 呼吸翼展</button>
+      <button class="btn" data-anim="flight">高速冲刺 + 大张双翼</button>
+      <button class="btn" data-anim="slash">三连挥戟斩击循环</button>
+      <button class="btn" data-anim="guard">举盾格挡姿态</button>
+    </div>
+  </aside>
 
   <footer class="bottom">
-    <button class="btn active" data-preset="hero">英雄 3/4</button>
-    <button class="btn" data-preset="front">正面</button>
-    <button class="btn" data-preset="side">侧面 90°</button>
-    <button class="btn" data-preset="back">背面 180°</button>
-    <button class="btn" data-preset="game56">★ 56° 实机战场视角</button>
+    <button class="btn active" data-cam="hero">英雄 3/4</button>
+    <button class="btn" data-cam="front">正面</button>
+    <button class="btn" data-cam="side">侧面 90°</button>
+    <button class="btn" data-cam="back">背面 180°</button>
+    <button class="btn" data-cam="game56">★ 56° 实机战场视角</button>
     <button class="btn active" id="btnLight">暗夜废土光 [L]</button>
     <button class="btn" id="btnPixel">HD-2D 伪像素 [P]: 关</button>
-    <button class="btn active" id="btnSpin">自动旋转 [Space]: 关</button>
+    <button class="btn active" id="btnSpin">自动旋转 [Space]: 开</button>
   </footer>
 
   <script type="module">
@@ -179,18 +204,24 @@
       mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4LookAt,
       mat4Translate, mat4RotateY, mat4RotateX, mat4RotateZ, clamp,
     } from './src/math.js';
-    import { loadGLB } from './src/glb-loader.js';
+    import {
+      MODULAR_SLOTS, PART_CATALOG, PAINT_SCHEMES, MECHA_PRESETS,
+      loadSavedCustomBuild, saveCustomBuild, createModularMechaLibrary,
+    } from './src/modular-mecha.js';
 
     const canvas = document.getElementById('gl');
     const loading = document.getElementById('loading');
-    const modeBtns = [...document.querySelectorAll('[data-mode]')];
-    const presetBtns = [...document.querySelectorAll('[data-preset]')];
-    const partRows = [...document.querySelectorAll('[data-part]')];
-    const partRack = document.getElementById('partRack');
-    const tierStrip = document.getElementById('tierStrip');
+    const slotList = document.getElementById('slotList');
+    const paintList = document.getElementById('paintList');
+    const btnIon = document.getElementById('btnIon');
+    const ionState = document.getElementById('ionState');
+    const btnSortie = document.getElementById('btnSortie');
     const btnLight = document.getElementById('btnLight');
     const btnPixel = document.getElementById('btnPixel');
     const btnSpin = document.getElementById('btnSpin');
+    const presetBuildBtns = [...document.querySelectorAll('[data-preset-build]')];
+    const camBtns = [...document.querySelectorAll('[data-cam]')];
+    const animBtns = [...document.querySelectorAll('[data-anim]')];
 
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
     const hasFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
@@ -204,190 +235,120 @@
     layout(location=1) in vec3 aNorm;
     layout(location=2) in vec3 aCol;
     layout(location=3) in vec3 aPbr;
-    uniform mat4 uModel;
-    uniform mat4 uViewProj;
+    uniform mat4 uModel; uniform mat4 uViewProj;
     out vec3 vW; out vec3 vN; out vec3 vC; out vec3 vP;
     void main() {
       vec4 wp = uModel * vec4(aPos, 1.0);
-      vW = wp.xyz;
-      vN = normalize(mat3(uModel) * aNorm);
-      vC = aCol; vP = aPbr;
+      vW = wp.xyz; vN = normalize(mat3(uModel) * aNorm); vC = aCol; vP = aPbr;
       gl_Position = uViewProj * wp;
     }`;
 
     const PBR_FS = `#version 300 es
     precision highp float;
     in vec3 vW; in vec3 vN; in vec3 vC; in vec3 vP;
-    uniform vec3 uCamPos;
-    uniform int uLightMode;
-    uniform float uIonBoost; // >0 on Legendary for live pulsing plasma rim & energy veins!
-    uniform float uTime;
+    uniform vec3 uCamPos; uniform int uLightMode; uniform float uIonBoost; uniform float uTime;
     out vec4 o;
-
-    vec3 evalLight(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 a, float met, float r) {
-      vec3 H = normalize(L + V);
-      float ndl = max(dot(N, L), 0.0);
-      if (ndl <= 0.0) return vec3(0.0);
-      float ndh = max(dot(N, H), 0.0);
-      float vdh = max(dot(V, H), 0.0);
-      vec3 F0 = mix(vec3(0.04), a, met);
-      vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
+    vec3 evalL(vec3 N, vec3 V, vec3 L, vec3 lC, vec3 a, float met, float r) {
+      vec3 H = normalize(L + V); float ndl = max(dot(N, L), 0.0); if (ndl <= 0.0) return vec3(0.0);
+      float ndh = max(dot(N, H), 0.0); float vdh = max(dot(V, H), 0.0);
+      vec3 F = mix(vec3(0.04), a, met) + (1.0 - mix(vec3(0.04), a, met)) * pow(1.0 - vdh, 5.0);
       float sp = mix(155.0, 14.0, r * r);
       vec3 spec = F * pow(ndh, sp) * ((sp + 8.0) / 25.1327) * 0.42;
-      float coat = pow(ndh, 110.0) * (1.0 - r) * 0.52;
-      return (a * (1.0 - met * 0.82) * 0.96 + spec + vec3(coat)) * lCol * ndl;
+      float coat = pow(ndh, 110.0) * (1.0 - r) * 0.50;
+      return (a * (1.0 - met * 0.82) * 0.96 + spec + vec3(coat)) * lC * ndl;
     }
-
     void main() {
-      vec3 N = normalize(vN);
-      if (!gl_FrontFacing) N = -N;
-      vec3 V = normalize(uCamPos - vW);
-      float ndv = max(dot(N, V), 0.001);
+      vec3 N = normalize(vN); if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(uCamPos - vW); float ndv = max(dot(N, V), 0.001);
       vec3 a = vC; float met = vP.x; float r = clamp(vP.y, 0.08, 0.95); float em = vP.z;
-
       vec3 R = reflect(-V, N);
       float env = smoothstep(0.08, 0.65, R.y) * 0.20 + smoothstep(-0.12, 0.14, R.y) * smoothstep(0.38, 0.12, R.y) * 0.25;
       vec3 col = vec3(0.0);
-
       if (uLightMode == 1) {
         vec3 hemi = mix(vec3(0.10, 0.11, 0.14), vec3(0.35, 0.38, 0.44), N.y * 0.5 + 0.5);
         col += a * hemi * (1.0 - met * 0.45) + mix(vec3(0.85), a * 1.4, met) * env * 1.15;
-        col += evalLight(N, V, normalize(vec3(0.55, 0.78, 0.62)), vec3(1.42, 1.38, 1.32), a, met, r);
-        col += evalLight(N, V, normalize(vec3(-0.72, 0.42, 0.48)), vec3(0.68, 0.80, 1.00), a, met, r);
-        col += evalLight(N, V, normalize(vec3(-0.20, 0.55, -0.82)), vec3(0.85, 0.92, 1.08), a, met, r);
+        col += evalL(N, V, normalize(vec3(0.55, 0.78, 0.62)), vec3(1.42, 1.38, 1.32), a, met, r);
+        col += evalL(N, V, normalize(vec3(-0.72, 0.42, 0.48)), vec3(0.68, 0.80, 1.00), a, met, r);
+        col += evalL(N, V, normalize(vec3(-0.20, 0.55, -0.82)), vec3(0.85, 0.92, 1.08), a, met, r);
       } else {
         vec3 hemi = mix(vec3(0.03, 0.04, 0.06), vec3(0.11, 0.16, 0.28), N.y * 0.5 + 0.5);
         col += a * hemi * (1.0 - met * 0.4) + mix(vec3(0.55, 0.75, 1.0), a * 1.45, met) * env * 0.95;
-        col += evalLight(N, V, normalize(vec3(0.42, 0.82, 0.54)), vec3(1.15, 1.24, 1.50), a, met, r);
-        col += evalLight(N, V, normalize(vec3(-0.72, 0.15, 0.58)), vec3(0.82, 0.44, 0.18), a, met, r);
-        col += evalLight(N, V, normalize(vec3(0.55, 0.35, -0.78)), vec3(0.30, 0.88, 1.22), a, met, r);
-        float fres = pow(1.0 - ndv, 3.0);
-        col += mix(vec3(0.30, 0.76, 1.0), a * 1.45 + 0.14, 0.42) * fres * 0.56;
+        col += evalL(N, V, normalize(vec3(0.42, 0.82, 0.54)), vec3(1.15, 1.24, 1.50), a, met, r);
+        col += evalL(N, V, normalize(vec3(-0.72, 0.15, 0.58)), vec3(0.82, 0.44, 0.18), a, met, r);
+        col += evalL(N, V, normalize(vec3(0.55, 0.35, -0.78)), vec3(0.30, 0.88, 1.22), a, met, r);
+        col += mix(vec3(0.30, 0.76, 1.0), a * 1.45 + 0.14, 0.42) * pow(1.0 - ndv, 3.0) * 0.56;
       }
-
       if (em > 0.01) {
-        float pulse = 1.0 + uIonBoost * 0.35 * sin(uTime * 6.5 + vW.y * 2.5);
-        col += a * em * (2.2 + uIonBoost * 1.3) * pulse;
+        float pulse = 1.0 + uIonBoost * 0.32 * sin(uTime * 6.5 + vW.y * 2.5);
+        col += a * em * (2.2 + uIonBoost * 1.1) * pulse;
       }
-
-      // Legendary Live Ion Rim & Energy Scanline Pulse!
       if (uIonBoost > 0.01) {
-        float fresIon = pow(1.0 - ndv, 2.3);
+        float fresIon = pow(1.0 - ndv, 2.4);
         float wave = 0.65 + 0.35 * sin(vW.y * 5.2 - uTime * 7.5);
         vec3 ionCol = mix(vec3(0.15, 0.95, 1.0), vec3(1.0, 0.78, 0.20), 0.35 + 0.35 * sin(uTime * 3.0 + vW.y));
-        col += ionCol * fresIon * wave * 1.35 * uIonBoost;
+        col += ionCol * fresIon * wave * 1.15 * uIonBoost;
       }
-
       o = vec4(col, 1.0);
     }`;
 
-    // Real-Time 3D Glowing Ion Particles & Electric Arcs Shader (Additive HDR!)
     const FX_VS = `#version 300 es
     precision highp float;
-    layout(location=0) in vec3 aPos;
-    layout(location=1) in vec2 aUV;
-    layout(location=2) in vec4 aCol;
-    uniform mat4 uViewProj;
-    out vec2 vUV; out vec4 vCol;
+    layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUV; layout(location=2) in vec4 aCol;
+    uniform mat4 uViewProj; out vec2 vUV; out vec4 vCol;
     void main() { vUV = aUV; vCol = aCol; gl_Position = uViewProj * vec4(aPos, 1.0); }`;
 
     const FX_FS = `#version 300 es
     precision highp float;
-    in vec2 vUV; in vec4 vCol;
-    uniform int uMode; // 0 = soft radial ion orb/spark, 1 = electric plasma arc ribbon
-    out vec4 o;
+    in vec2 vUV; in vec4 vCol; out vec4 o;
     void main() {
-      if (uMode == 0) {
-        vec2 d = vUV * 2.0 - 1.0;
-        float r2 = dot(d, d);
-        if (r2 > 1.0) discard;
-        float glow = pow(1.0 - r2, 2.1);
-        float core = smoothstep(0.28, 0.0, r2);
-        o = vec4(vCol.rgb * (glow + core * 1.6), vCol.a * glow);
-      } else {
-        float edge = sin(clamp(vUV.y, 0.0, 1.0) * 3.14159265);
-        float core = pow(edge, 1.4);
-        o = vec4(vCol.rgb * (0.8 + core * 1.4), vCol.a * core);
-      }
+      vec2 d = vUV * 2.0 - 1.0; float r2 = dot(d, d); if (r2 > 1.0) discard;
+      float glow = pow(1.0 - r2, 2.2); float core = smoothstep(0.28, 0.0, r2);
+      o = vec4(vCol.rgb * (glow + core * 1.6), vCol.a * glow);
     }`;
 
     const FLOOR_VS = `#version 300 es
-    precision highp float;
-    layout(location=0) in vec2 aXZ;
-    uniform mat4 uViewProj;
-    out vec3 vW;
+    precision highp float; layout(location=0) in vec2 aXZ; uniform mat4 uViewProj; out vec3 vW;
     void main() { vW = vec3(aXZ.x, 0.0, aXZ.y); gl_Position = uViewProj * vec4(vW, 1.0); }`;
 
     const FLOOR_FS = `#version 300 es
-    precision highp float;
-    in vec3 vW;
-    uniform int uLightMode;
-    uniform int uCount;
-    uniform vec3 uPeds[4]; // x, z, radius
-    uniform vec3 uPedCols[4];
-    uniform float uTime;
-    out vec4 o;
+    precision highp float; in vec3 vW; uniform int uLightMode; uniform vec3 uRingCol; uniform float uTime; out vec4 o;
     void main() {
-      vec2 p = vW.xz;
-      float r = length(p);
-      float fade = smoothstep(42.0, 5.0, r);
+      vec2 p = vW.xz; float r = length(p); float fade = smoothstep(36.0, 4.0, r);
       vec2 g = abs(fract(p * 0.45 - 0.5) - 0.5) / fwidth(p * 0.45);
       float line = 1.0 - min(min(g.x, g.y), 1.0);
       vec3 col = uLightMode == 1
         ? mix(vec3(0.06, 0.07, 0.085), vec3(0.13, 0.14, 0.16), fade) + vec3(0.10, 0.12, 0.15) * line * fade * 0.25
         : mix(vec3(0.008, 0.012, 0.022), vec3(0.024, 0.032, 0.052), fade) + vec3(0.04, 0.14, 0.24) * line * fade * 0.42;
       float pulse = 0.88 + 0.12 * sin(uTime * 3.0);
-      for (int i = 0; i < 4; i++) {
-        if (i >= uCount) break;
-        float d = length(p - uPeds[i].xy);
-        float rad = uPeds[i].z;
-        vec3 pc = uPedCols[i];
-        col += pc * exp(-pow((d - rad) * 10.0, 2.0)) * 0.95 * pulse;
-        col += pc * exp(-pow((d - rad * 1.24) * 14.0, 2.0)) * 0.45;
-        col += pc * exp(-d * d * 0.16) * (uLightMode == 1 ? 0.08 : 0.24);
-      }
+      col += uRingCol * exp(-pow((r - 2.35) * 9.0, 2.0)) * 0.95 * pulse;
+      col += vec3(0.18, 0.90, 1.0) * exp(-pow((r - 2.95) * 13.0, 2.0)) * 0.48;
+      col += uRingCol * exp(-r * r * 0.14) * (uLightMode == 1 ? 0.08 : 0.26);
       o = vec4(col, 1.0);
     }`;
 
     const QUAD_VS = `#version 300 es
-    precision highp float;
-    const vec2 P[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
-    out vec2 vUV;
+    precision highp float; const vec2 P[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0)); out vec2 vUV;
     void main() { vec2 p = P[gl_VertexID]; vUV = p*0.5+0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
-
     const BRIGHT_FS = `#version 300 es
-    precision highp float;
-    in vec2 vUV; uniform sampler2D uS; out vec4 o;
+    precision highp float; in vec2 vUV; uniform sampler2D uS; out vec4 o;
     void main() { vec3 c = texture(uS, vUV).rgb; float b = max(max(c.r,c.g),c.b); float s = clamp((b-0.88)/0.55,0.0,1.0); o = vec4(c*s*s, 1.0); }`;
-
     const BLUR_FS = `#version 300 es
-    precision highp float;
-    in vec2 vUV; uniform sampler2D uT; uniform vec2 uD; out vec4 o;
+    precision highp float; in vec2 vUV; uniform sampler2D uT; uniform vec2 uD; out vec4 o;
     void main() {
       const float w[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
       vec3 s = texture(uT, vUV).rgb * w[0];
       for (int i = 1; i < 5; i++) { vec2 f = uD * float(i) * 1.65; s += (texture(uT, vUV+f).rgb + texture(uT, vUV-f).rgb) * w[i]; }
       o = vec4(s, 1.0);
     }`;
-
     const COMP_FS = `#version 300 es
-    precision highp float;
-    in vec2 vUV;
-    uniform sampler2D uS; uniform sampler2D uB;
-    uniform int uLightMode; uniform int uPixelate; uniform vec2 uRes;
-    out vec4 o;
+    precision highp float; in vec2 vUV; uniform sampler2D uS; uniform sampler2D uB; uniform int uLightMode; uniform int uPixelate; uniform vec2 uRes; out vec4 o;
     vec3 aces(vec3 x) { return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
     void main() {
       vec2 uv = vUV;
-      if (uPixelate == 1) {
-        vec2 grid = vec2(384.0, 384.0 * (uRes.y / uRes.x));
-        uv = (floor(uv * grid) + 0.5) / grid;
-      }
-      vec3 col = texture(uS, uv).rgb + texture(uB, uv).rgb * (uLightMode == 1 ? 0.28 : 0.68);
-      vec2 d = vUV - 0.5;
-      col *= 1.0 - dot(d, d) * (uLightMode == 1 ? 0.22 : 0.38);
-      col = pow(aces(col * 1.06), vec3(1.0 / 2.2));
-      o = vec4(col, 1.0);
+      if (uPixelate == 1) { vec2 g = vec2(384.0, 384.0 * (uRes.y / uRes.x)); uv = (floor(uv * g) + 0.5) / g; }
+      vec3 col = texture(uS, uv).rgb + texture(uB, uv).rgb * (uLightMode == 1 ? 0.28 : 0.65);
+      vec2 d = vUV - 0.5; col *= 1.0 - dot(d, d) * (uLightMode == 1 ? 0.22 : 0.38);
+      o = vec4(pow(aces(col * 1.06), vec3(1.0 / 2.2)), 1.0);
     }`;
 
     function mkProg(vs, fs) {
@@ -409,20 +370,17 @@
     const pBlur = mkProg(QUAD_VS, BLUR_FS);
     const pComp = mkProg(QUAD_VS, COMP_FS);
 
-    // Floor + FX Dynamic Buffer
     const floorVao = gl.createVertexArray();
     gl.bindVertexArray(floorVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-55,-55, 55,-55, 55,55, -55,-55, 55,55, -55,55]), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-48,-48, 48,-48, 48,48, -48,-48, 48,48, -48,48]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
 
-    const FX_MAX = 12000;
+    const FX_MAX = 8000;
     const fxBuf = new Float32Array(FX_MAX * 9);
-    const fxVao = gl.createVertexArray();
-    const fxVbo = gl.createBuffer();
-    gl.bindVertexArray(fxVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
+    const fxVao = gl.createVertexArray(), fxVbo = gl.createBuffer();
+    gl.bindVertexArray(fxVao); gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
     gl.bufferData(gl.ARRAY_BUFFER, fxBuf.byteLength, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 36, 12);
@@ -462,131 +420,100 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    // ─── EXTRACT 4 TIER MODELS DIRECTLY FROM REFINED CRIMSON MECHA GLB! ──────
-    function classifyPart(_grp, nodeName, matName) {
-      if (nodeName === 'Wing L') return 'plumeL';
-      if (nodeName === 'Wing R') return 'plumeR';
-      if (nodeName === 'Backpack') return 'backpack';
-      if (nodeName === 'Wing_L') return 'backWingL';
-      if (nodeName === 'Wing_R') return 'backWingR';
-      if (nodeName === 'Weapon') return 'weapon';
-      if (nodeName === 'Shield') return 'shield';
-      if ((nodeName === 'Pauldron L' || nodeName === 'Pauldron R') && (matName === 'cyan' || matName === 'ice' || matName === 'teal')) {
-        return 'crystals';
-      }
-      return 'core';
-    }
-
-    const materialMappers = {
-      // ⚪ Common: Matte Wasteland Prototype Steel + Olive Military Frame!
-      common(matName, m) {
-        if (matName === 'red' || matName === 'redlight') return { col: [0.13, 0.17, 0.13], met: 0.36, rough: 0.56, em: 0 };
-        if (matName === 'ruby') return { col: [0.07, 0.09, 0.08], met: 0.40, rough: 0.58, em: 0 };
-        if (matName === 'gold' || matName === 'brass') return { col: [0.19, 0.21, 0.23], met: 0.52, rough: 0.48, em: 0 };
-        if (matName === 'white' || matName === 'pearl') return { col: [0.34, 0.37, 0.40], met: 0.28, rough: 0.52, em: 0 };
-        if (matName === 'optic' || matName === 'blue') return { col: [0.85, 0.42, 0.06], met: 0.20, rough: 0.28, em: 0.9 };
-        if (matName === 'cyan' || matName === 'ice' || matName === 'teal') return { col: [0.16, 0.19, 0.21], met: 0.45, rough: 0.50, em: 0 };
-        if (matName === 'exhaust') return { col: [0.75, 0.32, 0.08], met: 0.3, rough: 0.3, em: 0.55 };
-        return m;
-      },
-      // 🟢 Uncommon: Clean Painted Cobalt-Titanium Tactical Ace!
-      uncommon(matName, m) {
-        if (matName === 'red' || matName === 'redlight') return { col: [0.06, 0.18, 0.36], met: 0.64, rough: 0.32, em: 0 };
-        if (matName === 'ruby') return { col: [0.03, 0.09, 0.20], met: 0.68, rough: 0.30, em: 0 };
-        if (matName === 'gold' || matName === 'brass') return { col: [0.62, 0.66, 0.72], met: 0.78, rough: 0.25, em: 0 };
-        if (matName === 'optic' || matName === 'blue') return { col: [0.06, 0.86, 0.58], met: 0.2, rough: 0.18, em: 1.65 };
-        if (matName === 'cyan' || matName === 'ice' || matName === 'teal') return { col: [0.08, 0.55, 0.48], met: 0.45, rough: 0.25, em: 0.35 };
-        if (matName === 'exhaust') return { col: [0.10, 0.88, 0.62], met: 0.3, rough: 0.22, em: 1.4 };
-        return m;
-      },
-      // 🟣 Rare: Authentic Original Electroplated Crimson-Black Lu Bu!
-      rare(matName, m) {
-        if (matName === 'cyan' || matName === 'ice') return { ...m, em: Math.max(m.em, 0.55) };
-        return m;
-      },
-      // 🟡 Legendary: Awakened Star-Ion Overdrive (blazing cyan/gold crystal veins + live ion FX!)
-      legendary(matName, m) {
-        if (matName === 'gold' || matName === 'brass') return { col: [1.0, 0.56, 0.04], met: 0.82, rough: 0.18, em: 0.32 };
-        if (matName === 'redlight') return { col: [1.0, 0.06, 0.08], met: 0.78, rough: 0.18, em: 0.22 };
-        if (matName === 'cyan' || matName === 'ice' || matName === 'teal') return { col: [0.12, 0.88, 1.0], met: 0.35, rough: 0.12, em: 1.55 };
-        if (matName === 'optic' || matName === 'blue') return { col: [0.18, 0.92, 1.0], met: 0.18, rough: 0.12, em: 2.8 };
-        if (matName === 'exhaust') return { col: [0.22, 0.96, 1.0], met: 0.25, rough: 0.15, em: 2.4 };
-        return m;
-      },
-    };
-
-    const tiers = {};
-    for (const key of ['common', 'uncommon', 'rare', 'legendary']) {
-      tiers[key] = await loadGLB(gl, './assets/models/crimson-mecha.glb', {
-        classify: classifyPart,
-        mapMaterial: materialMappers[key],
-      });
-    }
-    loading.style.display = 'none';
-
-    const DEFAULT_PARTS = {
-      common:    { plumes: false, crystals: false, backpack: false, backWings: false, weapon: false, shield: false, ionFx: false },
-      uncommon:  { plumes: false, crystals: false, backpack: true,  backWings: false, weapon: false, shield: true,  ionFx: false },
-      rare:      { plumes: true,  crystals: true,  backpack: true,  backWings: true,  weapon: true,  shield: true,  ionFx: false },
-      legendary: { plumes: true,  crystals: true,  backpack: true,  backWings: true,  weapon: true,  shield: true,  ionFx: true  },
-    };
+    // ─── MODULAR LIBRARY & INTERACTIVE BUILD STATE ───────────────────────────
+    const lib = createModularMechaLibrary(gl);
+    let build = loadSavedCustomBuild();
 
     const st = {
-      mode: 'lineup', // 'lineup' | 'common' | 'uncommon' | 'rare' | 'legendary'
-      parts: { ...DEFAULT_PARTS.rare },
-      lightMode: 0,
-      pixelate: 0,
-      autoSpin: false,
-      preset: 'hero',
-      yaw: 0.14, pitch: 0.17, dist: 28.5, ty: 1.85,
-      tYaw: 0.14, tPitch: 0.17, tDist: 28.5, tTy: 1.85,
+      lightMode: 0, pixelate: 0, autoSpin: true, camPreset: 'hero', animMode: 'idle',
+      yaw: 0.34, pitch: 0.20, dist: 11.4, ty: 2.1,
+      tYaw: 0.34, tPitch: 0.20, tDist: 11.4, tTy: 2.1,
       drag: false, lx: 0, ly: 0,
     };
 
-    function syncRack() {
-      const isLineup = st.mode === 'lineup';
-      partRack.classList.toggle('hidden', isLineup);
-      tierStrip.classList.toggle('hidden', !isLineup);
-      for (const row of partRows) {
-        row.classList.toggle('on', !!st.parts[row.dataset.part]);
+    function renderUI() {
+      // Slot part pickers
+      slotList.innerHTML = '';
+      for (const slot of MODULAR_SLOTS) {
+        const box = document.createElement('div');
+        box.className = 'slot-box';
+        box.innerHTML = `<div class="slot-hdr"><span>${slot.icon} ${slot.label}</span></div>`;
+        const opts = document.createElement('div');
+        opts.className = 'slot-opts';
+        for (const item of PART_CATALOG[slot.key]) {
+          const pill = document.createElement('div');
+          const active = build[slot.key] === item.id;
+          pill.className = `opt-pill r-${item.rarity}${active ? ' on' : ''}`;
+          pill.innerHTML = `<span>${item.name}</span><span class="r-tag">${item.rarity.toUpperCase()}</span>`;
+          pill.addEventListener('click', () => {
+            build[slot.key] = item.id;
+            saveCustomBuild(build);
+            lib.ensureBuildLoaded(build);
+            renderUI();
+          });
+          opts.appendChild(pill);
+        }
+        box.appendChild(opts);
+        slotList.appendChild(box);
       }
-      for (const b of modeBtns) b.classList.toggle('active', b.dataset.mode === st.mode);
-    }
 
-    function setPreset(p) {
-      st.preset = p;
-      const isLineup = st.mode === 'lineup';
-      for (const b of presetBtns) b.classList.toggle('active', b.dataset.preset === p);
-      if (p === 'hero') {
-        st.tYaw = isLineup ? 0.14 : 0.34;
-        st.tPitch = isLineup ? 0.17 : 0.20;
-        st.tDist = isLineup ? 28.5 : 10.6;
-        st.tTy = isLineup ? 1.85 : 2.15;
-      } else if (p === 'front') {
-        st.tYaw = 0.0; st.tPitch = 0.12; st.tDist = isLineup ? 27.5 : 9.8; st.tTy = 1.95;
-      } else if (p === 'side') {
-        st.tYaw = Math.PI * 0.5; st.tPitch = 0.12; st.tDist = isLineup ? 24.0 : 9.8; st.tTy = 2.05;
-      } else if (p === 'back') {
-        st.tYaw = Math.PI - (isLineup ? 0.12 : 0.24); st.tPitch = 0.17; st.tDist = isLineup ? 28.5 : 10.6; st.tTy = 1.95;
-      } else if (p === 'game56') {
-        st.tYaw = 0.10; st.tPitch = (56 * Math.PI) / 180; st.tDist = isLineup ? 31.5 : 18.5; st.tTy = 1.15;
+      // Paint schemes
+      paintList.innerHTML = '';
+      for (const p of Object.values(PAINT_SCHEMES)) {
+        const row = document.createElement('div');
+        row.className = `paint-row${build.paint === p.id ? ' on' : ''}`;
+        row.innerHTML = `<span>${p.name}</span><span class="swatch" style="background:${p.accent}"></span>`;
+        row.addEventListener('click', async () => {
+          build.paint = p.id;
+          saveCustomBuild(build);
+          await lib.ensureBuildLoaded(build);
+          renderUI();
+        });
+        paintList.appendChild(row);
       }
+
+      btnIon.classList.toggle('on', !!build.ionFx);
+      ionState.textContent = build.ionFx ? 'ON' : 'OFF';
     }
 
-    function setMode(m) {
-      st.mode = m;
-      if (m !== 'lineup') st.parts = { ...DEFAULT_PARTS[m] };
-      syncRack();
-      setPreset(st.preset);
+    for (const b of presetBuildBtns) {
+      b.addEventListener('click', async () => {
+        const key = b.dataset.presetBuild;
+        build = { ...MECHA_PRESETS[key] };
+        saveCustomBuild(build);
+        for (const x of presetBuildBtns) x.classList.toggle('active', x === b);
+        await lib.ensureBuildLoaded(build);
+        renderUI();
+      });
     }
 
-    for (const b of modeBtns) b.addEventListener('click', () => setMode(b.dataset.mode));
-    for (const b of presetBtns) b.addEventListener('click', () => setPreset(b.dataset.preset));
-    for (const r of partRows) {
-      r.addEventListener('click', () => {
-        const k = r.dataset.part;
-        st.parts[k] = !st.parts[k];
-        syncRack();
+    btnIon.addEventListener('click', () => {
+      build.ionFx = !build.ionFx;
+      saveCustomBuild(build);
+      renderUI();
+    });
+
+    btnSortie.addEventListener('click', () => {
+      saveCustomBuild(build);
+      window.location.href = './index.html?sortie=1';
+    });
+
+    function setCam(p) {
+      st.camPreset = p;
+      for (const b of camBtns) b.classList.toggle('active', b.dataset.cam === p);
+      if (p === 'hero') { st.tYaw = 0.34; st.tPitch = 0.20; st.tDist = 11.4; st.tTy = 2.1; }
+      else if (p === 'front') { st.tYaw = 0.0; st.tPitch = 0.12; st.tDist = 10.6; st.tTy = 2.1; st.autoSpin = false; }
+      else if (p === 'side') { st.tYaw = Math.PI * 0.5; st.tPitch = 0.12; st.tDist = 10.8; st.tTy = 2.1; st.autoSpin = false; }
+      else if (p === 'back') { st.tYaw = Math.PI - 0.24; st.tPitch = 0.18; st.tDist = 11.4; st.tTy = 2.1; st.autoSpin = false; }
+      else if (p === 'game56') { st.tYaw = 0.22; st.tPitch = (56 * Math.PI) / 180; st.tDist = 20.0; st.tTy = 1.4; }
+      btnSpin.textContent = st.autoSpin ? '自动旋转 [Space]: 开' : '自动旋转 [Space]: 关';
+      btnSpin.classList.toggle('active', st.autoSpin);
+    }
+    for (const b of camBtns) b.addEventListener('click', () => setCam(b.dataset.cam));
+    for (const b of animBtns) {
+      b.addEventListener('click', () => {
+        st.animMode = b.dataset.anim;
+        for (const x of animBtns) x.classList.toggle('active', x === b);
       });
     }
     btnLight.addEventListener('click', () => {
@@ -604,19 +531,13 @@
       btnSpin.textContent = st.autoSpin ? '自动旋转 [Space]: 开' : '自动旋转 [Space]: 关';
       btnSpin.classList.toggle('active', st.autoSpin);
     });
-
     window.addEventListener('keydown', (e) => {
-      if (e.key === '0') setMode('lineup');
-      else if (e.key === '1') setMode('common');
-      else if (e.key === '2') setMode('uncommon');
-      else if (e.key === '3') setMode('rare');
-      else if (e.key === '4') setMode('legendary');
-      else if (e.key === 'l' || e.key === 'L') btnLight.click();
+      if (e.key === 'l' || e.key === 'L') btnLight.click();
       else if (e.key === 'p' || e.key === 'P') btnPixel.click();
       else if (e.code === 'Space') { e.preventDefault(); btnSpin.click(); }
     });
 
-    canvas.addEventListener('pointerdown', (e) => { st.drag = true; st.lx = e.clientX; st.ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointerdown', (e) => { st.drag = true; st.lx = e.clientX; st.ly = e.clientY; st.autoSpin = false; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointermove', (e) => {
       if (!st.drag) return;
       st.tYaw -= (e.clientX - st.lx) * 0.008;
@@ -624,140 +545,46 @@
       st.lx = e.clientX; st.ly = e.clientY;
     });
     canvas.addEventListener('pointerup', () => { st.drag = false; });
-    canvas.addEventListener('wheel', (e) => { e.preventDefault(); st.tDist = clamp(st.tDist * (1 + e.deltaY * 0.0011), 4.5, 38.0); }, { passive: false });
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); st.tDist = clamp(st.tDist * (1 + e.deltaY * 0.0011), 4.8, 30.0); }, { passive: false });
 
-    // Pre-seed live 3D Ion Particle Swarm (deterministic rich orbital + rising sparks!)
-    const ionSeeds = Array.from({ length: 85 }, (_, i) => ({
-      phase: (i / 85) * Math.PI * 2 + (i % 7) * 0.4,
-      rad: 1.05 + ((i * 37) % 100) / 100 * 1.45,
-      speed: 1.2 + ((i * 53) % 100) / 100 * 2.1,
-      rise: 0.45 + ((i * 29) % 100) / 100 * 0.95,
-      size: 0.07 + ((i * 19) % 100) / 100 * 0.12,
+    // Preload initial build kits
+    await lib.ensureBuildLoaded(build);
+    loading.style.display = 'none';
+    renderUI();
+
+    // Live 3D Ion Swarm seeds
+    const ionSeeds = Array.from({ length: 80 }, (_, i) => ({
+      phase: (i / 80) * Math.PI * 2 + (i % 7) * 0.4,
+      rad: 1.25 + ((i * 37) % 100) / 100 * 1.45,
+      speed: 1.3 + ((i * 53) % 100) / 100 * 2.1,
+      rise: 0.42 + ((i * 29) % 100) / 100 * 0.90,
+      size: 0.065 + ((i * 19) % 100) / 100 * 0.10,
       warm: (i % 4 === 0),
     }));
 
     let fxCount = 0;
-    function pushFxVert(x, y, z, u, v, r, g, b, a) {
-      if (fxCount >= FX_MAX) return;
-      const o = fxCount * 9;
-      fxBuf[o] = x; fxBuf[o+1] = y; fxBuf[o+2] = z;
-      fxBuf[o+3] = u; fxBuf[o+4] = v;
-      fxBuf[o+5] = r; fxBuf[o+6] = g; fxBuf[o+7] = b; fxBuf[o+8] = a;
-      fxCount++;
-    }
     function pushFxQuad(p0, p1, p2, p3, r, g, b, a) {
       if (fxCount + 6 > FX_MAX) return;
-      pushFxVert(p0[0],p0[1],p0[2], 0,0, r,g,b,a);
-      pushFxVert(p1[0],p1[1],p1[2], 1,0, r,g,b,a);
-      pushFxVert(p2[0],p2[1],p2[2], 1,1, r,g,b,a);
-      pushFxVert(p0[0],p0[1],p0[2], 0,0, r,g,b,a);
-      pushFxVert(p2[0],p2[1],p2[2], 1,1, r,g,b,a);
-      pushFxVert(p3[0],p3[1],p3[2], 0,1, r,g,b,a);
+      const verts = [
+        [p0,0,0],[p1,1,0],[p2,1,1],[p0,0,0],[p2,1,1],[p3,0,1],
+      ];
+      for (const [p, u, v] of verts) {
+        const o = fxCount * 9;
+        fxBuf[o]=p[0]; fxBuf[o+1]=p[1]; fxBuf[o+2]=p[2]; fxBuf[o+3]=u; fxBuf[o+4]=v;
+        fxBuf[o+5]=r; fxBuf[o+6]=g; fxBuf[o+7]=b; fxBuf[o+8]=a;
+        fxCount++;
+      }
     }
 
-    const proj = mat4Create(), view = mat4Create(), vp = mat4Create(), mMat = mat4Create(), mSub = mat4Create();
+    const proj = mat4Create(), view = mat4Create(), vp = mat4Create();
+    const mRoot = mat4Create(), mTorso = mat4Create(), mScratch = mat4Create();
     let last = performance.now(), t = 0;
 
-    function drawBucket(b, mat) {
-      if (!b || !b.indexCount) return;
+    function drawBucket(bucket, mat) {
       gl.uniformMatrix4fv(gl.getUniformLocation(pPbr, 'uModel'), false, mat);
-      gl.bindVertexArray(b.vao);
-      gl.drawElements(gl.TRIANGLES, b.indexCount, gl.UNSIGNED_INT, 0);
+      gl.bindVertexArray(bucket.vao);
+      gl.drawElements(gl.TRIANGLES, bucket.indexCount, gl.UNSIGNED_INT, 0);
     }
-
-    function drawMechInstance(tierKey, xPos, parts, timeNow) {
-      const mdl = tiers[tierKey];
-      const G = mdl.groups;
-      const hover = parts.ionFx ? (Math.sin(timeNow * 3.0) * 0.11 + 0.18) : (Math.sin(timeNow * 2.1 + xPos) * 0.04 + 0.05);
-      gl.uniform1f(gl.getUniformLocation(pPbr, 'uIonBoost'), parts.ionFx ? 1.0 : 0.0);
-
-      mat4Identity(mMat);
-      mat4Translate(mMat, mMat, xPos, hover, 0);
-      drawBucket(G.core, mMat);
-      if (parts.crystals) drawBucket(G.crystals, mMat);
-      if (parts.backpack) drawBucket(G.backpack, mMat);
-      if (parts.weapon) drawBucket(G.weapon, mMat);
-      if (parts.shield) drawBucket(G.shield, mMat);
-
-      if (parts.plumes) {
-        const sway = Math.sin(timeNow * 3.6 + xPos) * 0.06;
-        for (const [k, sgn] of [['plumeL', -1], ['plumeR', 1]]) {
-          mat4Translate(mSub, mMat, sgn * 0.42, 3.12, -0.06);
-          mat4RotateZ(mSub, mSub, sgn * sway);
-          mat4RotateX(mSub, mSub, Math.cos(timeNow * 2.8) * 0.04);
-          mat4Translate(mSub, mSub, -sgn * 0.42, -3.12, 0.06);
-          drawBucket(G[k], mSub);
-        }
-      }
-      if (parts.backWings) {
-        const wfl = Math.sin(timeNow * 4.0) * 0.09 + (parts.ionFx ? 0.16 : 0);
-        for (const [k, sgn] of [['backWingL', -1], ['backWingR', 1]]) {
-          mat4Translate(mSub, mMat, sgn * 0.45, 1.80, -0.68);
-          mat4RotateY(mSub, mSub, sgn * wfl);
-          mat4Translate(mSub, mSub, -sgn * 0.45, -1.80, 0.68);
-          drawBucket(G[k], mSub);
-        }
-      }
-    }
-
-    function emitIonEffects(xPos, camRight, camUp, timeNow) {
-      // 1. Crisp Fine Spiraling & Rising 3D Ion Plasma Sparks (keeps face/armor crystal-clear!)
-      for (const s of ionSeeds) {
-        const ang = s.phase + timeNow * s.speed;
-        const yFrac = (timeNow * s.rise + s.phase * 0.3) % 1.0;
-        const y = 0.25 + yFrac * 4.35;
-        const r = (s.rad + 0.32) * (1.0 - yFrac * 0.25 + Math.sin(timeNow * 4.0 + s.phase) * 0.06);
-        const px = xPos + Math.cos(ang) * r;
-        const pz = Math.sin(ang) * r;
-        const sz = s.size * Math.sin(yFrac * Math.PI) * 0.72;
-        const col = s.warm ? [2.9, 1.95, 0.38] : [0.30, 2.55, 3.2];
-        const rx = camRight[0] * sz, ry = camRight[1] * sz, rz = camRight[2] * sz;
-        const ux = camUp[0] * sz, uy = camUp[1] * sz, uz = camUp[2] * sz;
-        pushFxQuad(
-          [px - rx - ux, y - ry - uy, pz - rz - uz],
-          [px + rx - ux, y + ry - uy, pz + rz - uz],
-          [px + rx + ux, y + ry + uy, pz + rz + uz],
-          [px - rx + ux, y - ry + uy, pz - rz + uz],
-          col[0], col[1], col[2], 0.90
-        );
-      }
-
-      // 2. Razor-Sharp 3D Electric Ion Arc Ribbons orbiting the outer perimeter!
-      const arcSegs = 32;
-      for (let ring = 0; ring < 2; ring++) {
-        const baseY = ring === 0 ? 1.35 : 2.65;
-        const baseR = ring === 0 ? 2.10 : 1.85;
-        const dir = ring === 0 ? 1 : -1;
-        const pts = [];
-        for (let i = 0; i <= arcSegs; i++) {
-          const frac = i / arcSegs;
-          const a = frac * Math.PI * 2 + timeNow * 2.6 * dir + ring * 1.7;
-          const jitter = Math.sin(frac * 28.0 + timeNow * 24.0 + ring * 5.0) * 0.12;
-          const jy = Math.cos(frac * 20.0 - timeNow * 19.0) * 0.18;
-          pts.push([
-            xPos + Math.cos(a) * (baseR + jitter),
-            baseY + jy + Math.sin(a * 2.0 + timeNow * 3.0) * 0.22,
-            Math.sin(a) * (baseR + jitter),
-          ]);
-        }
-        const halfW = 0.032;
-        const c = ring === 0 ? [0.35, 2.65, 3.3] : [2.9, 1.85, 0.35];
-        for (let i = 0; i < arcSegs; i++) {
-          const p0 = pts[i], p1 = pts[i + 1];
-          const ux = camUp[0] * halfW, uy = camUp[1] * halfW, uz = camUp[2] * halfW;
-          pushFxQuad(
-            [p0[0] - ux, p0[1] - uy, p0[2] - uz],
-            [p1[0] - ux, p1[1] - uy, p1[2] - uz],
-            [p1[0] + ux, p1[1] + uy, p1[2] + uz],
-            [p0[0] + ux, p0[1] + uy, p0[2] + uz],
-            c[0], c[1], c[2], 0.88
-          );
-        }
-      }
-    }
-
-    syncRack();
-    setPreset('hero');
 
     function loop(now) {
       const dt = Math.min((now - last) * 0.001, 0.05); last = now; t += dt;
@@ -774,31 +601,46 @@
       const cy = st.ty + sp * st.dist;
       const cz = Math.cos(st.yaw) * cp * st.dist;
 
-      mat4Perspective(proj, (36 * Math.PI) / 180, fw / Math.max(1, fh), 0.2, 180);
+      mat4Perspective(proj, (36 * Math.PI) / 180, fw / Math.max(1, fh), 0.2, 160);
       mat4LookAt(view, cx, cy, cz, 0, st.ty, 0, 0, 1, 0);
       mat4Multiply(vp, proj, view);
       const camRight = [view[0], view[4], view[8]];
       const camUp = [view[1], view[5], view[9]];
 
-      // Build active lineup list
-      const slots = st.mode === 'lineup'
-        ? [
-            { tier: 'common',    x: -7.5, parts: DEFAULT_PARTS.common,    pedCol: [0.55, 0.62, 0.72] },
-            { tier: 'uncommon',  x: -2.5, parts: DEFAULT_PARTS.uncommon,  pedCol: [0.16, 0.88, 0.58] },
-            { tier: 'rare',      x:  2.5, parts: DEFAULT_PARTS.rare,      pedCol: [1.0,  0.22, 0.32] },
-            { tier: 'legendary', x:  7.5, parts: DEFAULT_PARTS.legendary, pedCol: [1.0,  0.76, 0.16] },
-          ]
-        : [
-            {
-              tier: st.mode, x: 0, parts: st.parts,
-              pedCol: st.mode === 'common' ? [0.55, 0.62, 0.72]
-                    : st.mode === 'uncommon' ? [0.16, 0.88, 0.58]
-                    : st.mode === 'rare' ? [1.0, 0.22, 0.32]
-                    : [1.0, 0.76, 0.16],
-            },
-          ];
+      // Pose test choreography
+      let hover = Math.sin(t * 2.4) * 0.08 + 0.14;
+      let rootPitch = 0, rootBank = 0, torsoYaw = 0;
+      const anim = {
+        legAngWpn: Math.sin(t * 2.4) * 0.04,
+        legAngShd: -Math.sin(t * 2.4) * 0.04,
+        plumeSway: Math.sin(t * 3.4) * 0.07,
+        plumePitch: Math.cos(t * 2.6) * 0.04,
+        wingFlare: 0.16 + Math.sin(t * 3.2) * 0.06,
+      };
+      if (st.animMode === 'flight') {
+        hover = 0.55 + Math.sin(t * 4.2) * 0.10;
+        rootPitch = 0.36;
+        rootBank = Math.sin(t * 1.8) * 0.24;
+        anim.legAngWpn = 0.52;
+        anim.legAngShd = 0.36;
+        anim.wingFlare = 0.62 + Math.sin(t * 6.0) * 0.06;
+        anim.plumePitch = -0.32;
+      } else if (st.animMode === 'slash') {
+        const cyc = (t * 1.35) % 3;
+        const step = Math.floor(cyc);
+        const u = cyc - step;
+        const ease = 1 - Math.pow(1 - u, 3);
+        if (step === 0) { anim.armYaw = -1.2 + ease * 2.45; anim.armPitch = -0.75 + ease * 0.4; anim.armRoll = 0.6; torsoYaw = -0.4 + ease * 0.85; }
+        else if (step === 1) { anim.armYaw = 1.25 - ease * 2.45; anim.armPitch = 0.25 - ease * 1.1; anim.armRoll = -0.5; torsoYaw = 0.45 - ease * 0.9; }
+        else { anim.armPitch = -1.65 + ease * 2.45; anim.armYaw = -0.3 + ease * 0.65; torsoYaw = -0.2 + ease * 0.45; }
+        anim.wingFlare = 0.42;
+      } else if (st.animMode === 'guard') {
+        anim.shYaw = -1.05;
+        anim.shPitch = -0.55;
+        anim.shRoll = 0.40;
+        torsoYaw = -0.22;
+      }
 
-      // ─── PASS 1: HDR SCENE ───
       gl.bindFramebuffer(gl.FRAMEBUFFER, sFbo);
       gl.viewport(0, 0, fw, fh);
       if (st.lightMode === 1) gl.clearColor(0.09, 0.10, 0.125, 1.0);
@@ -806,67 +648,85 @@
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
 
-      // Floor + Rarity Pedestal Glow Rings
+      // Floor
       gl.useProgram(pFloor);
       gl.uniformMatrix4fv(gl.getUniformLocation(pFloor, 'uViewProj'), false, vp);
       gl.uniform1i(gl.getUniformLocation(pFloor, 'uLightMode'), st.lightMode);
       gl.uniform1f(gl.getUniformLocation(pFloor, 'uTime'), t);
-      gl.uniform1i(gl.getUniformLocation(pFloor, 'uCount'), slots.length);
-      const pedFlat = new Float32Array(12);
-      const colFlat = new Float32Array(12);
-      for (let i = 0; i < slots.length; i++) {
-        pedFlat[i*3] = slots[i].x; pedFlat[i*3+1] = 0; pedFlat[i*3+2] = 1.95;
-        colFlat[i*3] = slots[i].pedCol[0]; colFlat[i*3+1] = slots[i].pedCol[1]; colFlat[i*3+2] = slots[i].pedCol[2];
-      }
-      gl.uniform3fv(gl.getUniformLocation(pFloor, 'uPeds'), pedFlat);
-      gl.uniform3fv(gl.getUniformLocation(pFloor, 'uPedCols'), colFlat);
-      gl.bindVertexArray(floorVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      const rCol = build.ionFx ? [1.0, 0.72, 0.16] : [0.25, 0.85, 1.0];
+      gl.uniform3fv(gl.getUniformLocation(pFloor, 'uRingCol'), rCol);
+      gl.bindVertexArray(floorVao); gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      // Draw Mecha Instances
+      // Assembled Modular Mecha
       gl.useProgram(pPbr);
       gl.uniformMatrix4fv(gl.getUniformLocation(pPbr, 'uViewProj'), false, vp);
       gl.uniform3f(gl.getUniformLocation(pPbr, 'uCamPos'), cx, cy, cz);
       gl.uniform1i(gl.getUniformLocation(pPbr, 'uLightMode'), st.lightMode);
+      gl.uniform1f(gl.getUniformLocation(pPbr, 'uIonBoost'), build.ionFx ? 1.0 : 0.0);
       gl.uniform1f(gl.getUniformLocation(pPbr, 'uTime'), t);
 
-      for (const s of slots) drawMechInstance(s.tier, s.x, s.parts, t);
+      mat4Identity(mRoot);
+      mat4Translate(mRoot, mRoot, 0, hover, 0);
+      mat4RotateZ(mRoot, mRoot, rootBank);
+      mat4RotateX(mRoot, mRoot, rootPitch);
 
-      // Draw Real-Time Legendary Ion Particles & Plasma Arcs (Additive HDR!)
-      fxCount = 0;
-      for (const s of slots) {
-        if (s.parts.ionFx) emitIonEffects(s.x, camRight, camUp, t);
-      }
-      if (fxCount > 0) {
+      mat4Translate(mTorso, mRoot, 0, 1.42, -0.03);
+      mat4RotateY(mTorso, mTorso, torsoYaw);
+      mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
+
+      lib.drawArticulatedModularMecha(drawBucket, mScratch, mRoot, mTorso, build, anim);
+
+      // Live Legendary Ion Sparks & Electric Rings
+      if (build.ionFx) {
+        fxCount = 0;
+        for (const s of ionSeeds) {
+          const ang = s.phase + t * s.speed;
+          const yFrac = (t * s.rise + s.phase * 0.3) % 1.0;
+          const y = 0.25 + yFrac * 4.35;
+          const r = (s.rad + 0.30) * (1.0 - yFrac * 0.22);
+          const px = Math.cos(ang) * r, pz = Math.sin(ang) * r;
+          const sz = s.size * Math.sin(yFrac * Math.PI) * 0.78;
+          const col = s.warm ? [2.9, 1.95, 0.38] : [0.30, 2.55, 3.2];
+          const rx = camRight[0]*sz, ry = camRight[1]*sz, rz = camRight[2]*sz;
+          const ux = camUp[0]*sz, uy = camUp[1]*sz, uz = camUp[2]*sz;
+          pushFxQuad([px-rx-ux,y-ry-uy,pz-rz-uz],[px+rx-ux,y+ry-uy,pz+rz-uz],[px+rx+ux,y+ry+uy,pz+rz+uz],[px-rx+ux,y-ry+uy,pz-rz+uz], col[0], col[1], col[2], 0.90);
+        }
+        const segs = 32;
+        for (let ring = 0; ring < 2; ring++) {
+          const baseY = ring === 0 ? 1.35 : 2.65, baseR = ring === 0 ? 2.15 : 1.85, dir = ring === 0 ? 1 : -1;
+          const pts = [];
+          for (let i = 0; i <= segs; i++) {
+            const frac = i / segs, a = frac * Math.PI * 2 + t * 2.6 * dir + ring * 1.7;
+            const j = Math.sin(frac * 28.0 + t * 24.0 + ring * 5.0) * 0.12;
+            const jy = Math.cos(frac * 20.0 - t * 19.0) * 0.18;
+            pts.push([Math.cos(a)*(baseR+j), baseY+jy+Math.sin(a*2.0+t*3.0)*0.22, Math.sin(a)*(baseR+j)]);
+          }
+          const hw = 0.032, c = ring === 0 ? [0.35, 2.65, 3.3] : [2.9, 1.85, 0.35];
+          for (let i = 0; i < segs; i++) {
+            const p0 = pts[i], p1 = pts[i+1];
+            const ux = camUp[0]*hw, uy = camUp[1]*hw, uz = camUp[2]*hw;
+            pushFxQuad([p0[0]-ux,p0[1]-uy,p0[2]-uz],[p1[0]-ux,p1[1]-uy,p1[2]-uz],[p1[0]+ux,p1[1]+uy,p1[2]+uz],[p0[0]+ux,p0[1]+uy,p0[2]+uz], c[0], c[1], c[2], 0.88);
+          }
+        }
         gl.useProgram(pFx);
         gl.uniformMatrix4fv(gl.getUniformLocation(pFx, 'uViewProj'), false, vp);
-        gl.uniform1i(gl.getUniformLocation(pFx, 'uMode'), 0);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-        gl.depthMask(false);
-        gl.bindVertexArray(fxVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE); gl.depthMask(false);
+        gl.bindVertexArray(fxVao); gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxBuf.subarray(0, fxCount * 9));
         gl.drawArrays(gl.TRIANGLES, 0, fxCount);
-        gl.depthMask(true);
-        gl.disable(gl.BLEND);
+        gl.depthMask(true); gl.disable(gl.BLEND);
       }
 
-      // ─── PASS 2: BLOOM + ACES FILMIC COMPOSITE ───
+      // Bloom + ACES Composite
       gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(emptyVao);
       gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.viewport(0, 0, bw, bh);
       gl.useProgram(pBright); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      gl.useProgram(pBlur);
-      const uD = gl.getUniformLocation(pBlur, 'uD');
+      gl.useProgram(pBlur); const uD = gl.getUniformLocation(pBlur, 'uD');
       for (let i = 0; i < 2; i++) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB); gl.bindTexture(gl.TEXTURE_2D, bTexA);
-        gl.uniform2f(uD, 1 / bw, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.bindTexture(gl.TEXTURE_2D, bTexB);
-        gl.uniform2f(uD, 0, 1 / bh); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB); gl.bindTexture(gl.TEXTURE_2D, bTexA); gl.uniform2f(uD, 1/bw, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.bindTexture(gl.TEXTURE_2D, bTexB); gl.uniform2f(uD, 0, 1/bh); gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
-
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, fw, fh);
       gl.useProgram(pComp);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex); gl.uniform1i(gl.getUniformLocation(pComp, 'uS'), 0);

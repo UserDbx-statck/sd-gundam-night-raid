@@ -1,0 +1,375 @@
+// Shared Cross-Kit Modular GLB Mecha Registry, Normalized Socket Assembler & Paint/Ion Engine
+// Powers BOTH the 3D Customizer Hangar (assembly-preview.html) AND live articulated combat (src/game3d.js)!
+//
+// Canonical Space (locked to refined 赤曜机甲-精修版 `原版枢轴.json`):
+//   +Y up (feet at Y = 0), +Z front, -X weapon arm (right), +X shield arm (left)
+//   Pelvis(0, 1.19, -0.02) | Torso(0, 1.42, -0.03) | Neck(0, 2.03, -0.02)
+//   ShoulderWpn(-0.84, 1.74, -0.04) | ShoulderShd(+0.84, 1.74, -0.04)
+//   HipWpn(-0.54, 0.93, -0.04) | HipShd(+0.54, 0.93, -0.04) | Backpack(0, 1.74, -0.62)
+
+import { loadGLB } from './glb-loader.js';
+import { mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
+
+export const CUSTOM_BUILD_STORAGE_KEY = 'sdg_custom_mecha_v1';
+
+// ─── UNIFIED PAINT SCHEMES (Apply across cross-kit parts or keep Original Mixed!) ───
+export const PAINT_SCHEMES = {
+  original: { id: 'original', name: '原厂混搭涂装', badge: 'RAW MIX', accent: '#6ef6ff' },
+  wasteland: { id: 'wasteland', name: '废土军绿素体', badge: 'COMMON', accent: '#94a3b8' },
+  cobalt: { id: 'cobalt', name: '寒霜钴蓝精锐', badge: 'UNCOMMON', accent: '#38bdf8' },
+  crimson: { id: 'crimson', name: '赤曜电镀红黑', badge: 'RARE', accent: '#ff4d6a' },
+  imperial: { id: 'imperial', name: '暗夜曜黑鎏金', badge: 'LEGEND', accent: '#ffcf5c' },
+  emerald: { id: 'emerald', name: '青龙墨绿鎏金', badge: 'RARE', accent: '#34d399' },
+  lightning: { id: 'lightning', name: '白虎雷银电蓝', badge: 'LEGEND', accent: '#7dd3fc' },
+};
+
+// ─── MODULAR SLOT CATALOG ─────────────────────────────────────────────────────
+export const MODULAR_SLOTS = [
+  { key: 'head', label: '头部 · 头冠', icon: '👑' },
+  { key: 'body', label: '躯干 · 战腿', icon: '🛡️' },
+  { key: 'arms', label: '肩甲 · 战臂', icon: '💪' },
+  { key: 'backpack', label: '背包 · 翼展', icon: '🔥' },
+  { key: 'weapon', label: '主手 · 武装', icon: '⚔️' },
+  { key: 'shield', label: '副手 · 盾甲', icon: '🔰' },
+];
+
+export const PART_CATALOG = {
+  head: [
+    { id: 'base',     kit: 'base',    name: '基础素体战盔 (无翎)',   rarity: 'common' },
+    { id: 'crimson',  kit: 'crimson', name: '赤曜吕布双翎黑冠',      rarity: 'rare' },
+    { id: 'goldwing', kit: 'gold',    name: '金翼圣将翡翠冠',        rarity: 'rare' },
+  ],
+  body: [
+    { id: 'base',     kit: 'base',    name: '废土军工外八素体',      rarity: 'common' },
+    { id: 'crimson',  kit: 'crimson', name: '赤曜电镀龙鳞身躯',      rarity: 'rare' },
+    { id: 'goldwing', kit: 'gold',    name: '金翼圣将黄金躯干',      rarity: 'rare' },
+  ],
+  arms: [
+    { id: 'base',     kit: 'base',    name: '基础工业战臂 (无晶)',   rarity: 'common' },
+    { id: 'crimson',  kit: 'crimson', name: '赤曜龙鳞冰青晶臂',      rarity: 'rare' },
+    { id: 'goldwing', kit: 'gold',    name: '金翼赤鳞翡翠肩臂',      rarity: 'rare' },
+  ],
+  backpack: [
+    { id: 'none',     kit: null,      name: '轻装无背包 (素体)',     rarity: 'common' },
+    { id: 'base',     kit: 'base',    name: '军工 4 喷口推进包',     rarity: 'uncommon' },
+    { id: 'crimson',  kit: 'crimson', name: '赤曜 4 喷口短晶翼',     rarity: 'rare' },
+    { id: 'goldwing', kit: 'gold',    name: '金翼·烈日大金翼',       rarity: 'legendary' },
+  ],
+  weapon: [
+    { id: 'none',     kit: null,      name: '空手格斗姿态',          rarity: 'common' },
+    { id: 'crimson',  kit: 'crimson', name: '冰青透晶·方天画戟',     rarity: 'rare' },
+    { id: 'goldwing', kit: 'gold',    name: '鎏金礼仪·烈日长戟',     rarity: 'legendary' },
+  ],
+  shield: [
+    { id: 'none',     kit: null,      name: '无副手盾牌',            rarity: 'common' },
+    { id: 'crimson',  kit: 'crimson', name: '赤曜红黑龙纹小盾',      rarity: 'uncommon' },
+    { id: 'goldwing', kit: 'gold',    name: '金翼·烈日重型臂盾',     rarity: 'legendary' },
+  ],
+};
+
+// Curated showcase & starter presets
+export const MECHA_PRESETS = {
+  starter: {
+    name: '⚪ 基础废土素体',
+    head: 'base', body: 'base', arms: 'base', backpack: 'none', weapon: 'none', shield: 'none',
+    paint: 'original', ionFx: false,
+  },
+  crimson_full: {
+    name: '🟣 赤曜吕布完全体',
+    head: 'crimson', body: 'crimson', arms: 'crimson', backpack: 'crimson', weapon: 'crimson', shield: 'crimson',
+    paint: 'original', ionFx: false,
+  },
+  gold_full: {
+    name: '🟡 金翼圣将完全体',
+    head: 'goldwing', body: 'goldwing', arms: 'goldwing', backpack: 'goldwing', weapon: 'goldwing', shield: 'goldwing',
+    paint: 'original', ionFx: false,
+  },
+  ultimate_hybrid: {
+    name: '★ 终极混搭·金翼赤曜神机',
+    head: 'crimson', body: 'crimson', arms: 'goldwing', backpack: 'goldwing', weapon: 'crimson', shield: 'goldwing',
+    paint: 'imperial', ionFx: true,
+  },
+  thunder_hybrid: {
+    name: '⚡ 雷银觉醒·白虎涂装混搭',
+    head: 'goldwing', body: 'crimson', arms: 'crimson', backpack: 'goldwing', weapon: 'goldwing', shield: 'goldwing',
+    paint: 'lightning', ionFx: true,
+  },
+};
+
+export function loadSavedCustomBuild() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_BUILD_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...MECHA_PRESETS.ultimate_hybrid, ...parsed };
+    }
+  } catch (_) {}
+  return { ...MECHA_PRESETS.ultimate_hybrid };
+}
+
+export function saveCustomBuild(build) {
+  try {
+    localStorage.setItem(CUSTOM_BUILD_STORAGE_KEY, JSON.stringify(build));
+  } catch (_) {}
+}
+
+// ─── MATERIAL REMAPPER FOR UNIFIED PAINT SCHEMES ──────────────────────────────
+function makePaintMapper(paintId, isBaseKit) {
+  return (matName, m) => {
+    const n = (matName || '').toLowerCase();
+    // Base prototype kit defaults to matte military olive-steel when paint === 'original'
+    const eff = (paintId === 'original' && isBaseKit) ? 'wasteland' : paintId;
+    if (eff === 'original') {
+      if (n === 'cyan' || n === 'ice') return { ...m, em: Math.max(m.em, 0.55) };
+      return m;
+    }
+
+    const isPrimary = (n === 'red' || n === 'redlight' || n === 'gold' || n === 'goldlight');
+    const isSecondary = (n === 'ruby' || n === 'amber' || n === 'brass' || n === 'blue');
+    const isTrim = (n === 'silver' || n === 'white' || n === 'pearl');
+    const isGlow = (n === 'optic' || n === 'greenlight' || n === 'emerald' || n === 'cyan' || n === 'ice' || n === 'teal' || n === 'exhaust');
+
+    if (eff === 'wasteland') {
+      if (isPrimary) return { col: [0.14, 0.18, 0.13], met: 0.36, rough: 0.56, em: 0 };
+      if (isSecondary) return { col: [0.07, 0.09, 0.08], met: 0.42, rough: 0.58, em: 0 };
+      if (isTrim) return { col: [0.34, 0.37, 0.40], met: 0.28, rough: 0.52, em: 0 };
+      if (n === 'optic' || n === 'greenlight' || n === 'exhaust') return { col: [0.92, 0.44, 0.06], met: 0.2, rough: 0.26, em: 1.1 };
+      if (isGlow) return { col: [0.16, 0.19, 0.21], met: 0.45, rough: 0.50, em: 0 };
+      return m;
+    }
+    if (eff === 'cobalt') {
+      if (isPrimary) return { col: [0.06, 0.20, 0.42], met: 0.68, rough: 0.28, em: 0 };
+      if (isSecondary) return { col: [0.02, 0.08, 0.20], met: 0.72, rough: 0.30, em: 0 };
+      if (isTrim) return { col: [0.76, 0.80, 0.86], met: 0.75, rough: 0.24, em: 0 };
+      if (isGlow) return { col: [0.10, 0.90, 0.72], met: 0.22, rough: 0.16, em: 1.55 };
+      return m;
+    }
+    if (eff === 'crimson') {
+      if (isPrimary) return { col: [0.64, 0.01, 0.02], met: 0.74, rough: 0.24, em: 0 };
+      if (isSecondary) return { col: [0.16, 0.005, 0.02], met: 0.76, rough: 0.26, em: 0 };
+      if (isGlow) return { col: [0.10, 0.82, 1.0], met: 0.25, rough: 0.14, em: 1.45 };
+      return m;
+    }
+    if (eff === 'imperial') {
+      // Obsidian jet-black + blazing imperial gold + molten cyan/gold energy!
+      if (n === 'red' || n === 'redlight') return { col: [0.04, 0.045, 0.06], met: 0.78, rough: 0.22, em: 0 };
+      if (n === 'ruby' || n === 'steel' || n === 'blue') return { col: [0.02, 0.025, 0.035], met: 0.80, rough: 0.24, em: 0 };
+      if (n === 'gold' || n === 'goldlight' || n === 'amber' || n === 'brass') return { col: [1.0, 0.48, 0.02], met: 0.84, rough: 0.20, em: 0.14 };
+      if (n === 'silver') return { col: [0.95, 0.52, 0.05], met: 0.82, rough: 0.22, em: 0.08 };
+      if (isGlow) return { col: [0.16, 0.94, 1.0], met: 0.25, rough: 0.14, em: 1.85 };
+      return m;
+    }
+    if (eff === 'emerald') {
+      // Azure Dragon Guan Yu: deep jade-emerald + gilded gold + teal wind crystal!
+      if (n === 'red' || n === 'redlight') return { col: [0.01, 0.24, 0.11], met: 0.72, rough: 0.24, em: 0 };
+      if (n === 'ruby' || n === 'steel' || n === 'blue') return { col: [0.005, 0.11, 0.06], met: 0.75, rough: 0.26, em: 0 };
+      if (n === 'gold' || n === 'goldlight' || n === 'amber' || n === 'brass' || n === 'silver') return { col: [0.98, 0.50, 0.03], met: 0.82, rough: 0.22, em: 0.06 };
+      if (isGlow) return { col: [0.08, 0.95, 0.68], met: 0.22, rough: 0.14, em: 1.65 };
+      return m;
+    }
+    if (eff === 'lightning') {
+      // White Tiger Zhao Yun: pearl-white + midnight navy + electric cyan-violet!
+      if (n === 'red' || n === 'redlight' || n === 'gold' || n === 'goldlight') return { col: [0.84, 0.87, 0.92], met: 0.45, rough: 0.24, em: 0 };
+      if (n === 'ruby' || n === 'amber' || n === 'brass') return { col: [0.03, 0.06, 0.20], met: 0.72, rough: 0.26, em: 0 };
+      if (isGlow) return { col: [0.22, 0.78, 1.0], met: 0.24, rough: 0.14, em: 1.95 };
+      return m;
+    }
+    return m;
+  };
+}
+
+// ─── NORMALIZED KIT LOADER (Caches per kit + paint scheme!) ───────────────────
+export function createModularMechaLibrary(gl) {
+  const cache = new Map(); // `${kitKey}:${paintId}` -> Promise<LoadedKit>
+
+  function loadKit(kitKey, paintId = 'original') {
+    const cacheKey = `${kitKey}:${paintId}`;
+    if (cache.has(cacheKey)) return cache.get(cacheKey);
+
+    let promise;
+    if (kitKey === 'crimson' || kitKey === 'base') {
+      const isBase = kitKey === 'base';
+      promise = loadGLB(gl, './assets/models/crimson-mecha.glb', {
+        classify(_grp, nodeName, matName) {
+          if (nodeName === 'Wing L') return isBase ? null : 'plumeL';
+          if (nodeName === 'Wing R') return isBase ? null : 'plumeR';
+          if (nodeName === 'Helmet') return 'head';
+          if (nodeName === 'Torso') return 'torso';
+          if (nodeName === 'Pelvis') return 'pelvis';
+          if (nodeName === 'Leg L' || nodeName === 'Boot L') return 'legWpn';
+          if (nodeName === 'Leg R' || nodeName === 'Boot R') return 'legShd';
+          if (nodeName === 'Backpack') return 'backpack';
+          if (nodeName === 'Wing_L') return isBase ? null : 'wingWpn';
+          if (nodeName === 'Wing_R') return isBase ? null : 'wingShd';
+          if (nodeName === 'Weapon') return isBase ? null : 'weapon';
+          if (nodeName === 'Shield') return isBase ? null : 'shield';
+          if (nodeName === 'Arm L' || nodeName === 'Pauldron L') {
+            if (isBase && (matName === 'cyan' || matName === 'ice' || matName === 'teal')) return null;
+            return 'armWpn';
+          }
+          if (nodeName === 'Arm R' || nodeName === 'Pauldron R') {
+            if (isBase && (matName === 'cyan' || matName === 'ice' || matName === 'teal')) return null;
+            return 'armShd';
+          }
+          return 'torso';
+        },
+        mapMaterial: makePaintMapper(paintId, isBase),
+      }).then((m) => ({
+        kitKey,
+        scale: 1.0,
+        groups: m.groups,
+        // Native canonical pivots (already in Canonical Space!)
+        slotOffset: {
+          head: [0, 0, 0],
+          body: [0, 0, 0],
+          arms: [0, 0, 0],
+          backpack: [0, 0, 0],
+          weapon: [0, 0, 0],
+          shield: [0, 0, 0],
+        },
+      }));
+    } else if (kitKey === 'gold') {
+      // Gold Wing Mecha is ~1.28x larger than Canonical Crimson Space; scale=0.78 + exact millimeter socket offsets align EVERY slot seamlessly!
+      promise = loadGLB(gl, './assets/models/gold-wing-mecha.glb', {
+        classify(grp) {
+          if (grp.includes('Helmet')) return 'head';
+          if (grp.includes('Pelvis')) return 'pelvis';
+          if (grp.includes('Leg L') || grp.includes('Boot L')) return 'legWpn';
+          if (grp.includes('Leg R') || grp.includes('Boot R')) return 'legShd';
+          if (grp.includes('L · Articulated') || grp.includes('L · Dragon')) return 'armWpn';
+          if (grp.includes('R · Articulated') || grp.includes('R · Dragon')) return 'armShd';
+          if (grp.includes('Backpack')) return 'backpack';
+          if (grp.includes('L · Sunburst wing')) return 'wingWpn';
+          if (grp.includes('R · Sunburst wing')) return 'wingShd';
+          if (grp.includes('Ceremonial staff')) return 'weapon';
+          if (grp.includes('Sun guard')) return 'shield';
+          return 'torso';
+        },
+        mapMaterial: makePaintMapper(paintId, false),
+      }).then((m) => ({
+        kitKey,
+        scale: 0.78,
+        groups: m.groups,
+        // Per-slot alignment offsets (in Canonical Space after scaling by 0.78) so Gold Wing parts snap flush onto Crimson/Base frames!
+        slotOffset: {
+          head: [0, -0.08, -0.14],
+          body: [0, 0.0, -0.06],
+          arms: [0, -0.06, -0.10],
+          backpack: [0, 0.02, -0.06],
+          weapon: [0.06, 0.02, -0.12],
+          shield: [-0.20, -0.02, 0.04],
+        },
+      }));
+    }
+
+    cache.set(cacheKey, promise);
+    return promise;
+  }
+
+  async function ensureBuildLoaded(build) {
+    const paint = build.paint || 'original';
+    const needed = new Set();
+    for (const s of MODULAR_SLOTS) {
+      const opt = PART_CATALOG[s.key].find((o) => o.id === build[s.key]);
+      if (opt && opt.kit) needed.add(opt.kit);
+    }
+    const loaded = {};
+    await Promise.all([...needed].map(async (k) => { loaded[k] = await loadKit(k, paint); }));
+    return loaded;
+  }
+
+  function getLoadedSync(kitKey, paintId = 'original') {
+    // Non-blocking sync accessor for 60fps render loops (triggers load if missing)
+    const key = `${kitKey}:${paintId}`;
+    if (!syncMap.has(key)) {
+      syncMap.set(key, null);
+      loadKit(kitKey, paintId).then((res) => syncMap.set(key, res));
+    }
+    return syncMap.get(key);
+  }
+  const syncMap = new Map();
+
+  // Helper: transform a kit-space bucket into canonical space with slot offset + joint pivot rotation!
+  function drawArticulatedModularMecha(drawBucketFn, scratchMat, rootMat, torsoMat, build, anim = {}) {
+    const paint = build.paint || 'original';
+    const getSlotKit = (slotKey) => {
+      const opt = PART_CATALOG[slotKey].find((o) => o.id === build[slotKey]);
+      if (!opt || !opt.kit) return null;
+      return getLoadedSync(opt.kit, paint);
+    };
+
+    const bodyKit = getSlotKit('body');
+    const headKit = getSlotKit('head');
+    const armsKit = getSlotKit('arms');
+    const bpKit = getSlotKit('backpack');
+    const wpnKit = getSlotKit('weapon');
+    const shdKit = getSlotKit('shield');
+    if (!bodyKit) return false;
+
+    // Helper: draw a kit bucket inside `parentMat` (Canonical Space) pivoted at canonical `(px, py, pz)`
+    const drawInCanonical = (parentMat, kit, slotName, bucketName, px, py, pz, rx, ry, rz) => {
+      const bucket = kit && kit.groups[bucketName];
+      if (!bucket) return;
+      const off = kit.slotOffset[slotName] || [0, 0, 0];
+      const sc = kit.scale;
+      mat4Translate(scratchMat, parentMat, px, py, pz);
+      if (ry) mat4RotateY(scratchMat, scratchMat, ry);
+      if (rx) mat4RotateX(scratchMat, scratchMat, rx);
+      if (rz) mat4RotateZ(scratchMat, scratchMat, rz);
+      mat4Translate(scratchMat, scratchMat, -px + off[0], -py + off[1], -pz + off[2]);
+      if (sc !== 1.0) mat4Scale(scratchMat, scratchMat, sc, sc, sc);
+      drawBucketFn(bucket, scratchMat);
+    };
+
+    const {
+      legAngWpn = 0, legAngShd = 0, legSplay = 0,
+      headPitch = 0, headYaw = 0,
+      plumeSway = 0, plumePitch = 0,
+      wingFlare = 0.14, wingDrift = 0,
+      armPitch = 0, armYaw = 0, armRoll = 0,
+      shPitch = 0, shYaw = 0, shRoll = 0,
+    } = anim;
+
+    // 1. LOWER BODY (Pelvis + L/R Legs & Boots)
+    drawInCanonical(rootMat, bodyKit, 'body', 'pelvis', 0, 1.19, -0.02, 0, 0, 0);
+    drawInCanonical(rootMat, bodyKit, 'body', 'legWpn', -0.54, 0.93, -0.04, legAngWpn, 0, -legSplay);
+    drawInCanonical(rootMat, bodyKit, 'body', 'legShd',  0.54, 0.93, -0.04, legAngShd, 0,  legSplay);
+
+    // 2. UPPER BODY TORSO
+    drawInCanonical(torsoMat, bodyKit, 'body', 'torso', 0, 1.42, -0.03, 0, 0, 0);
+
+    // 3. HEAD + OPTIONAL FLOWING PHEASANT PLUMES
+    if (headKit) {
+      drawInCanonical(torsoMat, headKit, 'head', 'head', 0, 2.03, -0.02, headPitch, headYaw, 0);
+      drawInCanonical(torsoMat, headKit, 'head', 'plumeL', -0.42, 3.12, -0.06, plumePitch, headYaw * 0.5, -plumeSway);
+      drawInCanonical(torsoMat, headKit, 'head', 'plumeR',  0.42, 3.12, -0.06, plumePitch, headYaw * 0.5,  plumeSway);
+    }
+
+    // 4. BACKPACK + FLARING WINGS (works for both Crimson short crystal wings AND Gold Wing huge Sunburst Wings!)
+    if (bpKit) {
+      drawInCanonical(torsoMat, bpKit, 'backpack', 'backpack', 0, 1.74, -0.62, 0, 0, 0);
+      drawInCanonical(torsoMat, bpKit, 'backpack', 'wingWpn', -0.48, 1.82, -0.64, 0.06 * wingFlare, -wingFlare,  wingFlare * 0.28 + wingDrift);
+      drawInCanonical(torsoMat, bpKit, 'backpack', 'wingShd',  0.48, 1.82, -0.64, 0.06 * wingFlare,  wingFlare, -wingFlare * 0.28 + wingDrift);
+    }
+
+    // 5. WEAPON ARM (-X) + MOUNTED PRIMARY WEAPON (moves together on melee swing & beam recoil!)
+    if (armsKit) {
+      drawInCanonical(torsoMat, armsKit, 'arms', 'armWpn', -0.84, 1.74, -0.04, armPitch, armYaw, armRoll);
+    }
+    if (wpnKit) {
+      drawInCanonical(torsoMat, wpnKit, 'weapon', 'weapon', -0.84, 1.74, -0.04, armPitch, armYaw, armRoll);
+    }
+
+    // 6. SHIELD ARM (+X) + MOUNTED SECONDARY SHIELD (snaps together across chest during Guard!)
+    if (armsKit) {
+      drawInCanonical(torsoMat, armsKit, 'arms', 'armShd', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll);
+    }
+    if (shdKit) {
+      drawInCanonical(torsoMat, shdKit, 'shield', 'shield', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll);
+    }
+
+    return true;
+  }
+
+  return { loadKit, ensureBuildLoaded, drawArticulatedModularMecha };
+}

@@ -16,6 +16,11 @@ const engine = createGLEngine(glCanvas, 152, 112);
 const game = createGame3D(engine, audio);
 const hangarUI = createHangarUI(uiOverlay, game);
 
+// Auto-launch straight into Sector 1 combat when sortying from the 3D Modular Customizer Hangar!
+if (new URLSearchParams(window.location.search).get('sortie') === '1') {
+  game.startNewRun();
+}
+
 let cssW = 1280;
 let cssH = 720;
 let dpr = 1;
