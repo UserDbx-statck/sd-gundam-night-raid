@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>金翼机甲 GLB 实机 360° & 56° 暗夜废土预览</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #050811; color: #ebf4ff;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+    }
+    #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+    #gl:active { cursor: grabbing; }
+    .top {
+      position: fixed; top: 14px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      pointer-events: none; z-index: 10;
+    }
+    .panel {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 14px;
+      background: rgba(8, 13, 24, 0.80);
+      border: 1px solid rgba(255, 195, 80, 0.35);
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      backdrop-filter: blur(8px);
+    }
+    .badge {
+      font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 0.1em;
+      color: #ffcf5c; padding: 2px 7px; border: 1px solid rgba(255, 207, 92, 0.45);
+      background: rgba(255, 180, 50, 0.12);
+    }
+    .title { font-size: 14px; font-weight: 700; }
+    .stats { font-family: ui-monospace, monospace; font-size: 11px; color: #96b4d8; }
+    .bottom {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+      padding: 7px 12px;
+      background: rgba(8, 13, 24, 0.82);
+      border: 1px solid rgba(110, 190, 255, 0.28);
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+      backdrop-filter: blur(8px); z-index: 10;
+    }
+    .btn {
+      appearance: none; cursor: pointer;
+      border: 1px solid rgba(140, 185, 240, 0.24);
+      background: rgba(16, 26, 46, 0.72);
+      color: #a0b8d8; font-size: 12px; font-weight: 600;
+      padding: 6px 12px;
+      clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+      transition: all 0.15s ease;
+    }
+    .btn:hover { color: #fff; border-color: #ffcf5c; }
+    .btn.active {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(220, 130, 20, 0.65), rgba(140, 48, 16, 0.78));
+      border-color: #ffcf5c;
+      box-shadow: 0 0 12px rgba(255, 180, 50, 0.3);
+    }
+    .link {
+      pointer-events: auto; text-decoration: none; color: #9ab4d6; font-size: 12px; font-weight: 600;
+      padding: 8px 12px; background: rgba(8, 13, 24, 0.80); border: 1px solid rgba(110, 190, 255, 0.28);
+    }
+    .link:hover { color: #fff; border-color: #5cd6ff; }
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(5, 8, 17, 0.9); font-size: 15px; letter-spacing: 0.08em; color: #ffcf5c; z-index: 20;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="loading">正在加载 金翼机甲.glb (177,894 三角面 · 17组独立可动组件)...</div>
+
+  <header class="top">
+    <div class="panel">
+      <span class="badge">REAL GLB · PBR</span>
+      <span class="title">金翼机甲（Aureate Guardian）实机引擎检视</span>
+      <span class="stats" id="stats">LOADING...</span>
+    </div>
+    <a class="link" href="./index.html">← 返回主游戏</a>
+  </header>
+
+  <footer class="bottom">
+    <button class="btn active" data-preset="hero">英雄 3/4</button>
+    <button class="btn" data-preset="front">正面特写</button>
+    <button class="btn" data-preset="back">背部金翼</button>
+    <button class="btn" data-preset="game56">★ 56° 实机战场视角</button>
+    <button class="btn active" id="btnLight">暗夜废土光 [L]</button>
+    <button class="btn" id="btnPixel">HD-2D 伪像素 [P]: 关</button>
+    <button class="btn active" id="btnSpin">自动旋转 [Space]: 开</button>
+  </footer>
+
+  <script type="module">
+    import {
+      mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4LookAt,
+      mat4Translate, mat4RotateY, mat4RotateZ, mat4RotateX, clamp,
+    } from './src/math.js';
+    import { loadGLB } from './src/glb-loader.js';
+
+    const canvas = document.getElementById('gl');
+    const loading = document.getElementById('loading');
+    const statsEl = document.getElementById('stats');
+    const btnLight = document.getElementById('btnLight');
+    const btnPixel = document.getElementById('btnPixel');
+    const btnSpin = document.getElementById('btnSpin');
+    const presetBtns = [...document.querySelectorAll('[data-preset]')];
+
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const hasFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    const hdrFmt = hasFloat ? gl.RGBA16F : gl.RGBA8;
+    const hdrType = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+    const PBR_VS = `#version 300 es
+    precision highp float;
+    layout(location = 0) in vec3 aPos;
+    layout(location = 1) in vec3 aNorm;
+    layout(location = 2) in vec3 aCol;
+    layout(location = 3) in vec3 aPbr; // x=metallic, y=roughness, z=emissive
+
+    uniform mat4 uModel;
+    uniform mat4 uViewProj;
+    out vec3 vWorldPos;
+    out vec3 vNorm;
+    out vec3 vCol;
+    out vec3 vPbr;
+
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vWorldPos = wp.xyz;
+      vNorm = normalize(mat3(uModel) * aNorm);
+      vCol = aCol;
+      vPbr = aPbr;
+      gl_Position = uViewProj * wp;
+    }`;
+
+    const PBR_FS = `#version 300 es
+    precision highp float;
+    in vec3 vWorldPos;
+    in vec3 vNorm;
+    in vec3 vCol;
+    in vec3 vPbr;
+
+    uniform vec3 uCamPos;
+    uniform int uLightMode; // 0 = Night Wasteland, 1 = Studio
+    out vec4 outColor;
+
+    // GGX specular approximation for crisp electroplated gold/crimson/emerald PBR clearcoat!
+    vec3 evalLight(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 albedo, float met, float rough) {
+      vec3 H = normalize(L + V);
+      float ndl = max(dot(N, L), 0.0);
+      if (ndl <= 0.0) return vec3(0.0);
+      float ndh = max(dot(N, H), 0.0);
+      float vdh = max(dot(V, H), 0.0);
+
+      vec3 F0 = mix(vec3(0.04), albedo, met);
+      vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
+      float specPow = mix(160.0, 14.0, rough * rough);
+      float specNorm = (specPow + 8.0) / 25.1327;
+      vec3 spec = F * pow(ndh, specPow) * specNorm * 0.42;
+      // Clearcoat lacquer glint
+      float coat = pow(ndh, 110.0) * 0.45;
+      vec3 diff = albedo * (1.0 - met * 0.85) * 0.95;
+      return (diff + spec + vec3(coat)) * lCol * ndl;
+    }
+
+    void main() {
+      vec3 N = normalize(vNorm);
+      if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(uCamPos - vWorldPos);
+      float ndv = max(dot(N, V), 0.001);
+
+      vec3 albedo = vCol; // Already linear RGB from glTF 2.0!
+      float met = vPbr.x;
+      float rough = clamp(vPbr.y, 0.08, 0.95);
+      float em = vPbr.z;
+
+      vec3 col = vec3(0.0);
+      vec3 R = reflect(-V, N);
+      float envBand = smoothstep(0.08, 0.65, R.y) * 0.22 + smoothstep(-0.12, 0.14, R.y) * smoothstep(0.38, 0.12, R.y) * 0.28;
+
+      if (uLightMode == 1) {
+        // Studio toy-kit photography softbox lighting
+        vec3 hemi = mix(vec3(0.10, 0.11, 0.14), vec3(0.36, 0.39, 0.44), N.y * 0.5 + 0.5);
+        col += albedo * hemi * (1.0 - met * 0.45);
+        col += mix(vec3(0.85), albedo * 1.4, met) * envBand * 1.25;
+        col += evalLight(N, V, normalize(vec3(0.55, 0.78, 0.62)), vec3(1.45, 1.40, 1.32), albedo, met, rough);
+        col += evalLight(N, V, normalize(vec3(-0.72, 0.42, 0.48)), vec3(0.70, 0.82, 1.02), albedo, met, rough);
+        col += evalLight(N, V, normalize(vec3(-0.20, 0.55, -0.82)), vec3(0.85, 0.92, 1.08), albedo, met, rough);
+      } else {
+        // Dramatic Night Wasteland HDR combat lighting!
+        vec3 hemi = mix(vec3(0.03, 0.04, 0.06), vec3(0.11, 0.16, 0.28), N.y * 0.5 + 0.5);
+        col += albedo * hemi * (1.0 - met * 0.4);
+        col += mix(vec3(0.55, 0.75, 1.0), albedo * 1.5, met) * envBand * 1.05;
+        // Cool moonlight key
+        col += evalLight(N, V, normalize(vec3(0.42, 0.82, 0.54)), vec3(1.15, 1.24, 1.50), albedo, met, rough);
+        // Warm amber thruster/fire bounce from below-left
+        col += evalLight(N, V, normalize(vec3(-0.72, 0.15, 0.58)), vec3(0.88, 0.48, 0.18), albedo, met, rough);
+        // Cyan energy rim from behind-right
+        col += evalLight(N, V, normalize(vec3(0.55, 0.35, -0.78)), vec3(0.32, 0.92, 1.25), albedo, met, rough);
+        // Crisp cyan/gold silhouette Fresnel rim in the dark!
+        float fres = pow(1.0 - ndv, 3.0);
+        col += mix(vec3(0.30, 0.78, 1.0), albedo * 1.6 + 0.15, 0.45) * fres * 0.58;
+      }
+
+      if (em > 0.01) {
+        col += albedo * em * 2.4;
+      }
+      outColor = vec4(col, 1.0);
+    }`;
+
+    const FLOOR_VS = `#version 300 es
+    precision highp float;
+    layout(location = 0) in vec2 aXZ;
+    uniform mat4 uViewProj;
+    out vec3 vW;
+    void main() { vW = vec3(aXZ.x, 0.0, aXZ.y); gl_Position = uViewProj * vec4(vW, 1.0); }`;
+
+    const FLOOR_FS = `#version 300 es
+    precision highp float;
+    in vec3 vW;
+    uniform int uLightMode;
+    uniform float uTime;
+    out vec4 outColor;
+    void main() {
+      vec2 p = vW.xz;
+      float r = length(p);
+      float fade = smoothstep(34.0, 3.5, r);
+      vec2 g = abs(fract(p * 0.45 - 0.5) - 0.5) / fwidth(p * 0.45);
+      float line = 1.0 - min(min(g.x, g.y), 1.0);
+      vec3 col = uLightMode == 1
+        ? mix(vec3(0.06, 0.07, 0.085), vec3(0.13, 0.14, 0.16), fade) + vec3(0.10, 0.12, 0.15) * line * fade * 0.25
+        : mix(vec3(0.008, 0.012, 0.022), vec3(0.024, 0.032, 0.052), fade) + vec3(0.05, 0.16, 0.28) * line * fade * 0.42;
+      float pulse = 0.88 + 0.12 * sin(uTime * 2.6);
+      col += vec3(1.0, 0.62, 0.14) * exp(-pow((r - 2.6) * 9.0, 2.0)) * 0.85 * pulse;
+      col += vec3(0.18, 0.90, 1.0) * exp(-pow((r - 3.2) * 12.0, 2.0)) * 0.55;
+      col += vec3(0.32, 0.18, 0.05) * exp(-r * r * 0.09) * (uLightMode == 1 ? 0.12 : 0.35);
+      outColor = vec4(col, 1.0);
+    }`;
+
+    const QUAD_VS = `#version 300 es
+    precision highp float;
+    const vec2 P[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+    out vec2 vUV;
+    void main() { vec2 p = P[gl_VertexID]; vUV = p*0.5+0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
+
+    const BRIGHT_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV; uniform sampler2D uS; out vec4 o;
+    void main() { vec3 c = texture(uS, vUV).rgb; float b = max(max(c.r,c.g),c.b); float s = clamp((b-0.9)/0.6,0.0,1.0); o = vec4(c*s*s, 1.0); }`;
+
+    const BLUR_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV; uniform sampler2D uT; uniform vec2 uD; out vec4 o;
+    void main() {
+      const float w[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+      vec3 s = texture(uT, vUV).rgb * w[0];
+      for (int i = 1; i < 5; i++) { vec2 f = uD * float(i) * 1.6; s += (texture(uT, vUV+f).rgb + texture(uT, vUV-f).rgb) * w[i]; }
+      o = vec4(s, 1.0);
+    }`;
+
+    const COMP_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV;
+    uniform sampler2D uS;
+    uniform sampler2D uB;
+    uniform int uLightMode;
+    uniform int uPixelate;
+    uniform vec2 uRes;
+    out vec4 o;
+    vec3 aces(vec3 x) { return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+    void main() {
+      vec2 uv = vUV;
+      if (uPixelate == 1) {
+        vec2 grid = vec2(384.0, 384.0 * (uRes.y / uRes.x));
+        uv = (floor(uv * grid) + 0.5) / grid;
+      }
+      vec3 col = texture(uS, uv).rgb + texture(uB, uv).rgb * (uLightMode == 1 ? 0.25 : 0.58);
+      vec2 d = vUV - 0.5;
+      col *= 1.0 - dot(d, d) * (uLightMode == 1 ? 0.22 : 0.38);
+      col = pow(aces(col * 1.06), vec3(1.0 / 2.2));
+      o = vec4(col, 1.0);
+    }`;
+
+    function mkProg(vs, fs) {
+      const p = gl.createProgram();
+      for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+        gl.attachShader(p, sh);
+      }
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    const pPbr = mkProg(PBR_VS, PBR_FS);
+    const pFloor = mkProg(FLOOR_VS, FLOOR_FS);
+    const pBright = mkProg(QUAD_VS, BRIGHT_FS);
+    const pBlur = mkProg(QUAD_VS, BLUR_FS);
+    const pComp = mkProg(QUAD_VS, COMP_FS);
+
+    const floorVao = gl.createVertexArray();
+    gl.bindVertexArray(floorVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-40,-40, 40,-40, 40,40, -40,-40, 40,40, -40,40]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    const emptyVao = gl.createVertexArray();
+
+    let sFbo, sTex, sDep, bFboA, bTexA, bFboB, bTexB, fw = 0, fh = 0, bw = 0, bh = 0;
+    function mkTex(w, h) {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, hdrFmt, w, h, 0, gl.RGBA, hdrType, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    }
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(2, Math.floor(canvas.clientWidth * dpr));
+      const h = Math.max(2, Math.floor(canvas.clientHeight * dpr));
+      if (w === fw && h === fh) return;
+      canvas.width = w; canvas.height = h; fw = w; fh = h; bw = Math.max(2, w >> 1); bh = Math.max(2, h >> 1);
+      if (sFbo) {
+        gl.deleteFramebuffer(sFbo); gl.deleteTexture(sTex); gl.deleteRenderbuffer(sDep);
+        gl.deleteFramebuffer(bFboA); gl.deleteTexture(bTexA); gl.deleteFramebuffer(bFboB); gl.deleteTexture(bTexB);
+      }
+      sFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, sFbo);
+      sTex = mkTex(w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sTex, 0);
+      sDep = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, sDep);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sDep);
+      bFboA = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA);
+      bTexA = mkTex(bw, bh); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexA, 0);
+      bFboB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB);
+      bTexB = mkTex(bw, bh); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexB, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    // Load 金翼机甲.glb split into articulated sub-assemblies (body + L/R sunburst wings!)
+    const model = await loadGLB(gl, './assets/models/gold-wing-mecha.glb', {
+      classify(name) {
+        if (name.includes('L · Sunburst wing')) return 'wingL';
+        if (name.includes('R · Sunburst wing')) return 'wingR';
+        return 'body';
+      },
+    });
+    loading.style.display = 'none';
+    statsEl.textContent = `${model.totalTris.toLocaleString()} TRIS · 16 PBR MATS · 17 ASSEMBLIES`;
+
+    const st = {
+      lightMode: 0, pixelate: 0, autoSpin: true, preset: 'hero',
+      yaw: 0.32, pitch: 0.22, dist: 12.6, ty: 2.65,
+      tYaw: 0.32, tPitch: 0.22, tDist: 12.6, tTy: 2.65,
+      drag: false, lx: 0, ly: 0,
+    };
+
+    function setPreset(p) {
+      st.preset = p;
+      for (const b of presetBtns) b.classList.toggle('active', b.dataset.preset === p);
+      if (p === 'hero') { st.tYaw = 0.32; st.tPitch = 0.22; st.tDist = 12.6; st.tTy = 2.65; st.autoSpin = true; }
+      else if (p === 'front') { st.tYaw = 0.0; st.tPitch = 0.14; st.tDist = 11.4; st.tTy = 2.65; st.autoSpin = false; }
+      else if (p === 'back') { st.tYaw = Math.PI - 0.28; st.tPitch = 0.20; st.tDist = 12.8; st.tTy = 2.65; st.autoSpin = false; }
+      else if (p === 'game56') { st.tYaw = 0.25; st.tPitch = (56 * Math.PI) / 180; st.tDist = 24.0; st.tTy = 1.6; st.autoSpin = true; }
+      btnSpin.textContent = st.autoSpin ? '自动旋转 [Space]: 开' : '自动旋转 [Space]: 关';
+      btnSpin.classList.toggle('active', st.autoSpin);
+    }
+    for (const b of presetBtns) b.addEventListener('click', () => setPreset(b.dataset.preset));
+    btnLight.addEventListener('click', () => {
+      st.lightMode = st.lightMode ? 0 : 1;
+      btnLight.textContent = st.lightMode ? '模玩棚拍光 [L]' : '暗夜废土光 [L]';
+      btnLight.classList.toggle('active', !st.lightMode);
+    });
+    btnPixel.addEventListener('click', () => {
+      st.pixelate = st.pixelate ? 0 : 1;
+      btnPixel.textContent = st.pixelate ? 'HD-2D 伪像素 [P]: 开' : 'HD-2D 伪像素 [P]: 关';
+      btnPixel.classList.toggle('active', !!st.pixelate);
+    });
+    btnSpin.addEventListener('click', () => {
+      st.autoSpin = !st.autoSpin;
+      btnSpin.textContent = st.autoSpin ? '自动旋转 [Space]: 开' : '自动旋转 [Space]: 关';
+      btnSpin.classList.toggle('active', st.autoSpin);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'l' || e.key === 'L') btnLight.click();
+      else if (e.key === 'p' || e.key === 'P') btnPixel.click();
+      else if (e.code === 'Space') { e.preventDefault(); btnSpin.click(); }
+    });
+
+    canvas.addEventListener('pointerdown', (e) => { st.drag = true; st.lx = e.clientX; st.ly = e.clientY; st.autoSpin = false; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!st.drag) return;
+      st.tYaw -= (e.clientX - st.lx) * 0.008;
+      st.tPitch = clamp(st.tPitch + (e.clientY - st.ly) * 0.007, 0.04, 1.44);
+      st.lx = e.clientX; st.ly = e.clientY;
+    });
+    canvas.addEventListener('pointerup', () => { st.drag = false; });
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); st.tDist = clamp(st.tDist * (1 + e.deltaY * 0.0011), 5.0, 34.0); }, { passive: false });
+
+    const proj = mat4Create(), view = mat4Create(), vp = mat4Create(), mBody = mat4Create(), mWing = mat4Create();
+    let last = performance.now(), t = 0;
+
+    function drawGroup(g, mat) {
+      if (!g) return;
+      gl.uniformMatrix4fv(gl.getUniformLocation(pPbr, 'uModel'), false, mat);
+      gl.bindVertexArray(g.vao);
+      gl.drawElements(gl.TRIANGLES, g.indexCount, gl.UNSIGNED_INT, 0);
+    }
+
+    function loop(now) {
+      const dt = Math.min((now - last) * 0.001, 0.05); last = now; t += dt;
+      resize();
+      if (st.autoSpin && !st.drag) st.tYaw += dt * 0.36;
+      const k = 1 - Math.exp(-dt * 8.5);
+      st.yaw += (st.tYaw - st.yaw) * k;
+      st.pitch += (st.tPitch - st.pitch) * k;
+      st.dist += (st.tDist - st.dist) * k;
+      st.ty += (st.tTy - st.ty) * k;
+
+      const cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
+      const cx = Math.sin(st.yaw) * cp * st.dist;
+      const cy = st.ty + sp * st.dist;
+      const cz = Math.cos(st.yaw) * cp * st.dist;
+
+      mat4Perspective(proj, (38 * Math.PI) / 180, fw / Math.max(1, fh), 0.2, 160);
+      mat4LookAt(view, cx, cy, cz, 0, st.ty, 0, 0, 1, 0);
+      mat4Multiply(vp, proj, view);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sFbo);
+      gl.viewport(0, 0, fw, fh);
+      if (st.lightMode === 1) gl.clearColor(0.09, 0.10, 0.125, 1.0);
+      else gl.clearColor(0.008, 0.012, 0.024, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+
+      // Floor
+      gl.useProgram(pFloor);
+      gl.uniformMatrix4fv(gl.getUniformLocation(pFloor, 'uViewProj'), false, vp);
+      gl.uniform1i(gl.getUniformLocation(pFloor, 'uLightMode'), st.lightMode);
+      gl.uniform1f(gl.getUniformLocation(pFloor, 'uTime'), t);
+      gl.bindVertexArray(floorVao); gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Articulated 金翼机甲 GLB!
+      gl.useProgram(pPbr);
+      gl.uniformMatrix4fv(gl.getUniformLocation(pPbr, 'uViewProj'), false, vp);
+      gl.uniform3f(gl.getUniformLocation(pPbr, 'uCamPos'), cx, cy, cz);
+      gl.uniform1i(gl.getUniformLocation(pPbr, 'uLightMode'), st.lightMode);
+
+      const hover = Math.sin(t * 2.2) * 0.08 + 0.12;
+      mat4Identity(mBody);
+      mat4Translate(mBody, mBody, 0, hover, 0);
+      drawGroup(model.groups.body, mBody);
+
+      // Subtle living Sunburst Wing breathing flutter around the backpack pivot!
+      const wingBreath = Math.sin(t * 2.8) * 0.075;
+      for (const [key, sgn] of [['wingL', -1], ['wingR', 1]]) {
+        mat4Identity(mWing);
+        mat4Translate(mWing, mWing, sgn * 0.65, 2.2 + hover, -0.65);
+        mat4RotateY(mWing, mWing, sgn * wingBreath);
+        mat4RotateZ(mWing, mWing, -sgn * wingBreath * 0.45);
+        mat4Translate(mWing, mWing, -sgn * 0.65, -2.2, 0.65);
+        drawGroup(model.groups[key], mWing);
+      }
+
+      // HDR Bloom + ACES Composite
+      gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(emptyVao);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.viewport(0, 0, bw, bh);
+      gl.useProgram(pBright); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.useProgram(pBlur);
+      const uD = gl.getUniformLocation(pBlur, 'uD');
+      for (let i = 0; i < 2; i++) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB); gl.bindTexture(gl.TEXTURE_2D, bTexA);
+        gl.uniform2f(uD, 1 / bw, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.bindTexture(gl.TEXTURE_2D, bTexB);
+        gl.uniform2f(uD, 0, 1 / bh); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, fw, fh);
+      gl.useProgram(pComp);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex); gl.uniform1i(gl.getUniformLocation(pComp, 'uS'), 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bTexA); gl.uniform1i(gl.getUniformLocation(pComp, 'uB'), 1);
+      gl.uniform1i(gl.getUniformLocation(pComp, 'uLightMode'), st.lightMode);
+      gl.uniform1i(gl.getUniformLocation(pComp, 'uPixelate'), st.pixelate);
+      gl.uniform2f(gl.getUniformLocation(pComp, 'uRes'), fw, fh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
