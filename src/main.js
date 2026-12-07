@@ -1,10 +1,11 @@
-// Main Bootstrap: WebGL 2 HDR 3D Scene + Retina Tactical HUD + Translucent 3D Hangar UI + Pure-Keyboard Controls
+// Main Bootstrap: 1200x1200 Open-World WebGL 2 HDR Scene + Wide Tactical Radar HUD + 2-Core Base UI + Pure-Keyboard Controls
 
 import { createAudio } from './audio.js';
 import { createGLEngine } from './gl-engine.js';
 import { createGame3D } from './game3d.js';
 import { drawTacticalHud } from './hud.js';
 import { createHangarUI } from './hangar-ui.js';
+import { WORLD_SIZE } from './world-state.js';
 
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
@@ -12,13 +13,13 @@ const uiOverlay = document.getElementById('ui-overlay');
 const hctx = hudCanvas.getContext('2d');
 
 const audio = createAudio();
-const engine = createGLEngine(glCanvas, 152, 112);
+const engine = createGLEngine(glCanvas, WORLD_SIZE, WORLD_SIZE);
 const game = createGame3D(engine, audio);
 const hangarUI = createHangarUI(uiOverlay, game);
 
-// Auto-launch straight into Sector 1 combat when sortying from the 3D Modular Customizer Hangar!
+// Auto-launch straight into Open World if sortying from assembly-preview.html
 if (new URLSearchParams(window.location.search).get('sortie') === '1') {
-  game.startNewRun();
+  game.launchFromTitle();
 }
 
 let cssW = 1280;
@@ -52,42 +53,24 @@ const moveKeys = {
   KeyD: 'right', ArrowRight: 'right',
 };
 
-const breakSlotDigits = {
-  Digit1: 'head',
-  Digit2: 'arms',
-  Digit3: 'legs',
-  Digit4: 'backpack',
-  Digit5: 'weapon',
-};
-
 window.addEventListener('keydown', (e) => {
   audio.unlock();
 
-  // Global utility toggles + Dev Showcase Backdoor (` / F9 = Cycle 3 Ultimate OVERDRIVE Builds, F8 = Unlock All 32 Parts & Free Assembly!)
+  // Global utility toggles + Dev Showcase Shortcut (` / F9)
   if (e.code === 'KeyP' && !e.repeat) { game.togglePixelMode(); return; }
   if (e.code === 'KeyM' && !e.repeat) { audio.toggleMute(); return; }
   if ((e.code === 'Backquote' || e.code === 'F9') && !e.repeat) {
     e.preventDefault();
-    game.devCycleUltimateBuild();
-    return;
-  }
-  if (e.code === 'F8' && !e.repeat) {
-    e.preventDefault();
-    game.devUnlockAllAndOpenArchive();
+    game.devGrantShowcaseKit();
     return;
   }
 
-  // Route to Hangar / Title / Sector Select / Codex / Victory pure-keyboard UI when not in combat
+  // Route to Title / Base Hangar / KIA pure-keyboard UI when not in Open World
   if (hangarUI.handleKeyDown(e)) return;
 
-  // ─── COMBAT PURE-KEYBOARD CONTROLS ───
+  // ─── OPEN WORLD & COMBAT PURE-KEYBOARD CONTROLS ───
   if (moveKeys[e.code]) {
     game.input[moveKeys[e.code]] = true;
-    e.preventDefault();
-    return;
-  }
-  if (breakSlotDigits[e.code]) {
-    if (!e.repeat) game.setBreakTargetSlot(breakSlotDigits[e.code]);
     e.preventDefault();
     return;
   }
@@ -101,15 +84,13 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat) game.input.guardPressed = true;
     game.input.guardHeld = true;
     e.preventDefault();
-  } else if (e.code === 'KeyV') {
-    if (!e.repeat) game.cycleBreakTargetSlot();
-  } else if (e.code === 'KeyB') {
-    if (!e.repeat) game.spawnMABossEncounter();
   } else if (e.code === 'KeyJ') {
     game.input.fireHeld = true;
     e.preventDefault();
-  } else if (e.code === 'KeyK' || e.code === 'KeyE') {
+  } else if (e.code === 'KeyK') {
     if (!e.repeat) game.input.meleeQueued = true;
+  } else if (e.code === 'KeyE') {
+    if (!e.repeat) game.input.interactQueued = true;
   } else if (e.code === 'KeyU' || e.code === 'KeyQ') {
     if (!e.repeat) game.input.funnelQueued = true;
   } else if (e.code === 'KeyI' || e.code === 'KeyF') {
@@ -119,14 +100,10 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat) game.cycleTarget();
   } else if (e.code === 'KeyN') {
     if (!e.repeat) game.toggleLockOn();
-  } else if (e.code === 'KeyC') {
-    if (!e.repeat) game.toggleLockedCam();
   } else if (e.code === 'Minus') {
-    game.adjustZoom(0.1);
+    game.adjustZoom(0.08);
   } else if (e.code === 'Equal') {
-    game.adjustZoom(-0.1);
-  } else if (e.code === 'KeyR') {
-    if (!e.repeat) game.startNewRun();
+    game.adjustZoom(-0.08);
   }
 });
 
@@ -146,6 +123,9 @@ window.addEventListener('blur', () => {
   game.input.guardHeld = false;
   game.input.fireHeld = false;
 });
+
+// Expose debug handle for automated verification
+window.__NIGHT_RAID__ = game;
 
 // Main 60fps loop
 let last = performance.now();

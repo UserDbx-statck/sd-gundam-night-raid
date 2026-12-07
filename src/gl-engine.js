@@ -269,6 +269,10 @@ uniform sampler2D uNormalTex;
 uniform sampler2D uDecalTex;
 uniform vec3 uCamPos;
 uniform vec2 uArenaHalf;
+uniform vec2 uDecalCenter;
+uniform float uDecalSpan;
+uniform float uOpenWorld;
+uniform float uTime;
 uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColInt[${MAX_LIGHTS}];
@@ -276,13 +280,28 @@ uniform vec4 uLightColInt[${MAX_LIGHTS}];
 out vec4 fragColor;
 
 void main() {
-  vec3 baseCol = texture(uAlbedoTex, vUV).rgb;
-  vec3 nMap = texture(uNormalTex, vUV).rgb * 2.0 - 1.0;
+  vec2 sampleUV = uOpenWorld > 0.5 ? (vWorldPos.xz / 92.0) : vUV;
+  vec3 baseCol = texture(uAlbedoTex, sampleUV).rgb;
+  vec3 nMap = texture(uNormalTex, sampleUV).rgb * 2.0 - 1.0;
+
+  if (uOpenWorld > 0.5) {
+    // Macro-scale rotated blend eliminates any tiling repetition across 1200m x 1200m!
+    vec2 macroUV = vec2(vWorldPos.x * 0.78 - vWorldPos.z * 0.62, vWorldPos.x * 0.62 + vWorldPos.z * 0.78) / 235.0;
+    vec3 macroAlb = texture(uAlbedoTex, macroUV).rgb;
+    vec3 macroN = texture(uNormalTex, macroUV).rgb * 2.0 - 1.0;
+    baseCol = mix(baseCol, macroAlb, 0.36);
+    nMap = normalize(mix(nMap, macroN, 0.32));
+  }
+
   // Convert tangent-space normal (x, y, z) onto horizontal XZ ground plane (N = x, z, y)
   vec3 N = normalize(vec3(nMap.x * 1.45, max(0.22, nMap.z), nMap.y * 1.45));
 
-  // Persistent scorched boost-drift skid tracks & crater blast burns (darkens & roughens ground!)
-  vec4 decal = texture(uDecalTex, vUV);
+  // Sliding local high-res scorch drift-track decal window
+  vec2 dUV = uOpenWorld > 0.5
+    ? ((vWorldPos.xz - uDecalCenter) / max(1.0, uDecalSpan) + 0.5)
+    : vUV;
+  float inDecal = step(0.01, dUV.x) * step(dUV.x, 0.99) * step(0.01, dUV.y) * step(dUV.y, 0.99);
+  vec4 decal = texture(uDecalTex, clamp(dUV, 0.0, 1.0)) * inDecal;
   float scorch = decal.r;
   float glowEmber = decal.g;
   baseCol *= (1.0 - scorch * 0.82);
@@ -293,9 +312,40 @@ void main() {
   vec3 Hmoon = normalize(Lmoon + V);
   float moonSpec = pow(max(0.0, dot(N, Hmoon)), 34.0) * (1.0 - scorch) * 0.09;
 
-  // TRUE DEEP NIGHT DOOMSDAY WASTELAND (linear ~0.02-0.06 -> sRGB dark slate-charcoal like Douyin video!)
-  vec3 col = baseCol * (vec3(0.022, 0.030, 0.046) + vec3(0.065, 0.082, 0.112) * moonDiff)
-           + vec3(0.12, 0.16, 0.24) * moonSpec;
+  // Inverted 4-Ring subtle biome tint in Open World mode (keeps linear night ambiance low ~0.02-0.06!)
+  vec3 ringTint = vec3(1.0);
+  vec3 ringEmission = vec3(0.0);
+  if (uOpenWorld > 0.5) {
+    float r = length(vWorldPos.xz);
+    vec3 cOuter = vec3(0.96, 1.00, 1.08);
+    vec3 cRift  = vec3(0.82, 1.04, 1.15);
+    vec3 cAce   = vec3(1.12, 0.88, 0.86);
+    vec3 cCore  = vec3(1.20, 0.78, 1.06);
+    ringTint = mix(cCore, cAce, smoothstep(105.0, 145.0, r));
+    ringTint = mix(ringTint, cRift, smoothstep(235.0, 275.0, r));
+    ringTint = mix(ringTint, cOuter, smoothstep(365.0, 405.0, r));
+
+    // Crisp 0.45m tactical ring perimeter laser beacons at r = 125 (Ring 4), 255 (Ring 3), 385 (Ring 2)
+    float ang = atan(vWorldPos.z, vWorldPos.x);
+    float b4 = smoothstep(0.50, 0.0, abs(r - 125.0)) * (0.45 + 0.55 * sin(uTime * 2.5 + ang * 24.0));
+    float b3 = smoothstep(0.45, 0.0, abs(r - 255.0)) * step(0.32, fract(ang * 24.0));
+    float b2 = smoothstep(0.42, 0.0, abs(r - 385.0)) * step(0.42, fract(ang * 36.0));
+    ringEmission += vec3(0.95, 0.16, 0.24) * b4 * 0.45;
+    ringEmission += vec3(0.75, 0.24, 0.92) * b3 * 0.28;
+    ringEmission += vec3(0.18, 0.65, 0.92) * b2 * 0.22;
+
+    // Subtle pulsing magma/abyssal crack glow inside Ring 4 Forbidden Core
+    if (r < 125.0) {
+      float coreMask = smoothstep(125.0, 40.0, r);
+      float crack = smoothstep(0.34, 0.16, baseCol.r) * coreMask;
+      float pulse = 0.65 + 0.35 * sin(uTime * 2.4 - r * 0.08);
+      ringEmission += vec3(0.95, 0.14, 0.28) * crack * pulse * 0.26;
+    }
+  }
+
+  // TRUE DEEP NIGHT DOOMSDAY WASTELAND (linear ~0.02-0.06 -> crisp dark slate-charcoal!)
+  vec3 col = baseCol * ringTint * (vec3(0.022, 0.030, 0.046) + vec3(0.065, 0.082, 0.112) * moonDiff)
+           + vec3(0.12, 0.16, 0.24) * moonSpec + ringEmission;
 
   // Subtle glowing heat embers along fresh mega-beam burns
   col += vec3(2.8, 0.72, 0.18) * glowEmber;
@@ -318,13 +368,13 @@ void main() {
     }
   }
 
-  // Subtle tactical hazard border line near arena edge
+  // Tactical hazard border line near world edge
   float edge = min(uArenaHalf.x - abs(vWorldPos.x), uArenaHalf.y - abs(vWorldPos.z));
-  if (edge < 2.2) {
-    float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.35));
-    float line = smoothstep(0.6, 0.0, abs(edge - 0.8));
+  if (edge < 3.6) {
+    float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.28));
+    float line = smoothstep(0.9, 0.0, abs(edge - 1.2));
     col += vec3(0.95, 0.38, 0.14) * line * (0.4 + 0.6 * stripe);
-    col *= smoothstep(-2.0, 1.2, edge) * 0.6 + 0.4;
+    col *= smoothstep(-2.0, 1.8, edge) * 0.6 + 0.4;
   }
 
   fragColor = vec4(col, 1.0);
@@ -736,43 +786,48 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
   function vNoise(x, y, s) {
-    const sx = x / s, sy = y / s;
+    const per = Math.max(1, Math.round(TEX_SIZE / s));
+    const sx = (x / TEX_SIZE) * per;
+    const sy = (y / TEX_SIZE) * per;
     const ix = Math.floor(sx), iy = Math.floor(sy);
     const fx = sx - ix, fy = sy - iy;
     const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-    const a = hash2(ix, iy), b = hash2(ix + 1, iy), c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    const x0 = ((ix % per) + per) % per, x1 = (x0 + 1) % per;
+    const y0 = ((iy % per) + per) % per, y1 = (y0 + 1) % per;
+    const a = hash2(x0, y0), b = hash2(x1, y0), c = hash2(x0, y1), d = hash2(x1, y1);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   }
 
-  // Craters in UV space (0..1)
+  // Tile-safe craters well inside [0.22..0.78] so UV REPEAT has zero seams
   const craters = [
-    { u: 0.16, v: 0.78, r: 0.085 },
-    { u: 0.84, v: 0.20, r: 0.095 },
-    { u: 0.86, v: 0.76, r: 0.062 },
-    { u: 0.14, v: 0.22, r: 0.058 },
-    { u: 0.48, v: 0.86, r: 0.050 },
+    { u: 0.24, v: 0.72, r: 0.075 },
+    { u: 0.76, v: 0.26, r: 0.082 },
+    { u: 0.62, v: 0.68, r: 0.055 },
   ];
 
-  const CELL = 68;
+  const CELL = 64; // Divides 1024 cleanly into 16 periodic cells!
+  const CELLS = TEX_SIZE / CELL;
   for (let y = 0; y < TEX_SIZE; y++) {
     for (let x = 0; x < TEX_SIZE; x++) {
-      const n1 = vNoise(x, y, 86);
-      const n2 = vNoise(x + 211, y + 83, 28);
-      const n3 = vNoise(x + 17, y + 311, 8);
-      const fineSand = vNoise(x + 503, y + 127, 3);
-      // Wind-blown night desert sand dunes & fine gravel ripples (Douyin video texture!)
-      const ripple = Math.sin((x * 0.19 + y * 0.08) + n1 * 11.0 + n2 * 3.0) * 0.5 + 0.5;
+      const n1 = vNoise(x, y, 128);
+      const n2 = vNoise(x + 256, y + 128, 32);
+      const n3 = vNoise(x + 32, y + 320, 8);
+      const fineSand = vNoise(x + 512, y + 128, 4);
+      // Seamless periodic wind-blown night desert sand ripples
+      const ripple = Math.sin((x / TEX_SIZE) * Math.PI * 2 * 12 + (y / TEX_SIZE) * Math.PI * 2 * 6 + n1 * 7.0 + n2 * 2.5) * 0.5 + 0.5;
 
-      // Subtle sporadic dry-earth fracture lines (only in dry low-sand basins, NOT a grid!)
-      const px = (x + (n2 - 0.5) * 18) / CELL;
-      const py = (y + (n2 - 0.5) * 18) / CELL;
+      // Subtle sporadic dry-earth fracture lines (periodic across tile boundary!)
+      const px = (x + (n2 - 0.5) * 16) / CELL;
+      const py = (y + (n2 - 0.5) * 16) / CELL;
       const cx = Math.floor(px), cy = Math.floor(py);
       let d1 = 9, d2 = 9;
       for (let oy = -1; oy <= 1; oy++) {
         for (let ox = -1; ox <= 1; ox++) {
           const gx = cx + ox, gy = cy + oy;
-          const sx = gx + 0.12 + hash2(gx * 17 + 3, gy * 31 + 9) * 0.76;
-          const sy = gy + 0.12 + hash2(gx * 29 + 11, gy * 13 + 5) * 0.76;
+          const wgX = ((gx % CELLS) + CELLS) % CELLS;
+          const wgY = ((gy % CELLS) + CELLS) % CELLS;
+          const sx = gx + 0.12 + hash2(wgX * 17 + 3, wgY * 31 + 9) * 0.76;
+          const sy = gy + 0.12 + hash2(wgX * 29 + 11, wgY * 13 + 5) * 0.76;
           const d = Math.hypot(px - sx, py - sy);
           if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
         }
@@ -835,29 +890,38 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     }
   }
 
-  function makeTex2D(w, h, data, filter = gl.LINEAR) {
+  function makeTex2D(w, h, data, filter = gl.LINEAR, wrap = gl.CLAMP_TO_EDGE) {
     const t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     return t;
   }
 
-  const albedoTex = makeTex2D(TEX_SIZE, TEX_SIZE, albedoData, gl.LINEAR);
-  const normalTex = makeTex2D(TEX_SIZE, TEX_SIZE, normalData, gl.LINEAR);
+  const isOpenWorld = arenaW >= 400;
+  const albedoTex = makeTex2D(TEX_SIZE, TEX_SIZE, albedoData, gl.LINEAR, isOpenWorld ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  const normalTex = makeTex2D(TEX_SIZE, TEX_SIZE, normalData, gl.LINEAR, isOpenWorld ? gl.REPEAT : gl.CLAMP_TO_EDGE);
 
   // Real-time persistent scorched drift tracks & crater scorch decal canvas (1024x1024)!
+  // In Open-World mode (1200x1200), this slides smoothly in a high-res 160m x 160m local window around the player!
   const decalCanvas = document.createElement('canvas');
   decalCanvas.width = 1024;
   decalCanvas.height = 1024;
   const decalCtx = decalCanvas.getContext('2d');
   decalCtx.fillStyle = '#000000';
   decalCtx.fillRect(0, 0, 1024, 1024);
-  const decalTex = makeTex2D(1024, 1024, decalCanvas, gl.LINEAR);
+  const decalScratch = document.createElement('canvas');
+  decalScratch.width = 1024;
+  decalScratch.height = 1024;
+  const decalScratchCtx = decalScratch.getContext('2d');
+  const decalTex = makeTex2D(1024, 1024, decalCanvas, gl.LINEAR, gl.CLAMP_TO_EDGE);
   let decalDirty = false;
+  let decalCenterX = 0;
+  let decalCenterZ = 0;
+  const decalSpan = isOpenWorld ? 160 : arenaW;
 
   // Ground quad VAO covering [-arenaW/2..arenaW/2] x [-arenaH/2..arenaH/2] at y = 0
   const hw = arenaW * 0.5, hh = arenaH * 0.5;
@@ -955,14 +1019,36 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     }
   }
 
-  // Persistent scorched boost-drift tracks on ground decal canvas!
+  // Persistent scorched boost-drift tracks on local sliding decal canvas!
+  function updateDecalCenter(px, pz) {
+    if (!isOpenWorld) return;
+    const dx = px - decalCenterX;
+    const dz = pz - decalCenterZ;
+    if (Math.hypot(dx, dz) < 32) return;
+    const pixPerWorld = 1024 / decalSpan;
+    const shiftPxX = Math.round(dx * pixPerWorld);
+    const shiftPxZ = Math.round(dz * pixPerWorld);
+    decalCenterX += shiftPxX / pixPerWorld;
+    decalCenterZ += shiftPxZ / pixPerWorld;
+    decalScratchCtx.clearRect(0, 0, 1024, 1024);
+    decalScratchCtx.drawImage(decalCanvas, 0, 0);
+    decalCtx.fillStyle = '#000000';
+    decalCtx.fillRect(0, 0, 1024, 1024);
+    decalCtx.drawImage(decalScratch, -shiftPxX, -shiftPxZ);
+    decalDirty = true;
+  }
+
   function worldToDecal(x, z) {
+    if (isOpenWorld) {
+      return [((x - decalCenterX) / decalSpan + 0.5) * 1024, ((z - decalCenterZ) / decalSpan + 0.5) * 1024];
+    }
     return [((x / arenaW) + 0.5) * 1024, ((z / arenaH) + 0.5) * 1024];
   }
 
   function stampDriftLine(x0, z0, x1, z1, width = 4.5, alpha = 0.52, ember = false) {
     const [u0, v0] = worldToDecal(x0, z0);
     const [u1, v1] = worldToDecal(x1, z1);
+    if ((u0 < -40 && u1 < -40) || (u0 > 1064 && u1 > 1064) || (v0 < -40 && v1 < -40) || (v0 > 1064 && v1 > 1064)) return;
     decalCtx.save();
     decalCtx.globalCompositeOperation = 'lighter';
     decalCtx.strokeStyle = ember
@@ -980,7 +1066,8 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
 
   function stampScorchBlast(x, z, radWorld = 2.6, alpha = 0.65) {
     const [u, v] = worldToDecal(x, z);
-    const r = (radWorld / arenaW) * 1024;
+    const r = (radWorld / (isOpenWorld ? decalSpan : arenaW)) * 1024;
+    if (u + r < 0 || u - r > 1024 || v + r < 0 || v - r > 1024) return;
     const grad = decalCtx.createRadialGradient(u, v, r * 0.1, u, v, r);
     grad.addColorStop(0, `rgba(${Math.round(alpha * 255)}, 95, 0, 1)`);
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -1073,11 +1160,15 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.cullFace(gl.BACK);
   }
 
-  function drawTerrain() {
+  function drawTerrain(timeSec = 0) {
     gl.useProgram(terrainProg.prog);
     gl.uniformMatrix4fv(terrainProg.u.uVP, false, curVP);
     gl.uniform3fv(terrainProg.u.uCamPos, curCamPos);
     gl.uniform2f(terrainProg.u.uArenaHalf, arenaW * 0.5, arenaH * 0.5);
+    gl.uniform2f(terrainProg.u.uDecalCenter, decalCenterX, decalCenterZ);
+    gl.uniform1f(terrainProg.u.uDecalSpan, decalSpan);
+    gl.uniform1f(terrainProg.u.uOpenWorld, isOpenWorld ? 1.0 : 0.0);
+    gl.uniform1f(terrainProg.u.uTime, timeSec);
     gl.uniform1i(terrainProg.u.uLightCount, lightCount);
     gl.uniform4fv(terrainProg.u.uLightPosRad, lightPosRad);
     gl.uniform4fv(terrainProg.u.uLightColInt, lightColInt);
@@ -1253,6 +1344,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     fxFlush,
     stampDriftLine,
     stampScorchBlast,
+    updateDecalCenter,
     fadeDecalEmbers,
     clearDecals,
     endSceneAndPost,

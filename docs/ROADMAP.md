@@ -42,3 +42,12 @@
 - [ ] Gamepad (`navigator.getGamepads()`) support alongside pure keyboard
 - [ ] High-score / mission rank (`S / A / B`) summary screen
 - [ ] Deploy to custom/anonymous domain (Netlify / Cloudflare Pages) when ready for public sharing
+
+---
+
+## Milestone 5: 1200m Open-World Hardcore Extraction & Personal Base Raid ✅ (Implemented)
+- [x] **`1200m × 1200m` Continuous Night Wasteland & Inverted 4-Ring Zones**: Seamless world-space tiled normal-mapped terrain with macro variation, 4 concentric danger zones (`Ring 1 Outer Bases` → `Ring 2 Rift Outpost` → `Ring 3 Ancient Ace Frontier` → `Ring 4 Abyssal Boss Core`), and local `160m × 160m` sliding high-res scorch drift-track decal window (`src/gl-engine.js`)
+- [x] **Seamless 3-State Damped Camera (`95m ↔ 48m ↔ Base Hangar`)**: Zero scene cuts — wide panoramic exploration zooms smoothly in `~0.45s` into combat with a crisp 72-segment holographic Tactical Engagement Ring and `1.2s` push-out disengage mechanic (`src/game3d.js`)
+- [x] **Extreme Hardcore Extraction & Corpse-Run Loop**: Starter `⚪ 废土基础素体` progression, field loot light pillars → on-board Cargo Bay → auto-bank & heal at Player Base Safe Dome; dying in the wild drops 100% Cargo + 1–2 random equipped non-base parts into a timed `☠ 阵亡残骸信标` for corpse-runs (with free starter fallback to prevent soft-locks)
+- [x] **Streamlined 2-Core Personal Base (`机甲工坊` & `基地防卫`)**: 6-slot cross-kit `.glb` modular assembly from Stash, live 3D hover preview, 7 unified paint schemes, `Mk-I → Mk-II → OVERDRIVE` evolution & Ion FX, plus real-time 3D Base Turrets (Lv.1–5), Shield Dome (Lv.1–5), and `.glb` Garrison AI Defender (Lv.1–5) (`src/hangar-ui.js`, `src/world-meshes.js`)
+- [x] **3 Raidable AI Rival Bases & Multiplayer-Ready `BaseState` Schema**: Symmetrical `BaseState` data layer (`src/world-state.js`) powering Player Base & 3 outer-ring AI Rival Bases (breakable Shield Dome, targetable rotating Laser Turrets, `.glb` Garrison AI Ace, and burst-open Loot Vault) + Wide Tactical Radar HUD (`src/hud.js`)
