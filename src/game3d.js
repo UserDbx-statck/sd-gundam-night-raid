@@ -552,11 +552,58 @@ export function createGame3D(engine, audio) {
     return 'guard';
   }
 
-  function damageRivalBaseShield(base, dmg, hitX, hitZ) {
+  function getRarityVfxPalette(rarity, kitId = 'base') {
+    // 5-tier rarity VFX progression (common -> uncommon -> rare -> epic -> legendary) + kit elemental hue
+    const kitCols = {
+      base:     [1.35, 1.15, 0.82],
+      iron:     [0.52, 1.78, 2.38],
+      crimson:  [2.65, 0.42, 0.34],
+      qinglong: [0.24, 2.65, 1.48],
+      baihu:    [0.45, 2.15, 3.25],
+      goldwing: [2.95, 2.15, 0.38],
+      abyss:    [3.15, 0.34, 0.52],
+    };
+    const baseCol = kitCols[kitId] || kitCols.iron;
+    if (rarity === 'common') {
+      return {
+        col: [1.32, 1.12, 0.78], slashCol: [1.18, 1.28, 1.44],
+        bulletW: 0.16, bulletLen: 2.35, muzzleScale: 0.72, muzzleSparks: 2,
+        slashW: 0.64, coreW: 0.22, hitSparks: 6, shockRing: false, scorch: false,
+      };
+    }
+    if (rarity === 'uncommon') {
+      return {
+        col: baseCol, slashCol: baseCol,
+        bulletW: 0.27, bulletLen: 3.6, muzzleScale: 1.12, muzzleSparks: 4,
+        slashW: 1.08, coreW: 0.38, hitSparks: 11, shockRing: false, scorch: false,
+      };
+    }
+    if (rarity === 'rare') {
+      return {
+        col: baseCol, slashCol: baseCol,
+        bulletW: 0.38, bulletLen: 4.8, muzzleScale: 1.45, muzzleSparks: 6,
+        slashW: 1.52, coreW: 0.56, hitSparks: 16, shockRing: true, scorch: false,
+      };
+    }
+    if (rarity === 'epic') {
+      return {
+        col: baseCol, slashCol: baseCol,
+        bulletW: 0.48, bulletLen: 5.8, muzzleScale: 1.78, muzzleSparks: 9,
+        slashW: 1.92, coreW: 0.72, hitSparks: 22, shockRing: true, scorch: true,
+      };
+    }
+    return {
+      col: baseCol, slashCol: baseCol,
+      bulletW: 0.60, bulletLen: 6.9, muzzleScale: 2.15, muzzleSparks: 12,
+      slashW: 2.40, coreW: 0.94, hitSparks: 28, shockRing: true, scorch: true,
+    };
+  }
+
+  function damageRivalBaseShield(base, dmg, hitX, hitZ, isMelee = false) {
     if (!base || base.shieldHp <= 0) return false;
     base.shieldHp = Math.max(0, base.shieldHp - dmg);
-    spawnSparks(hitX, 3.2, hitZ, 12, [1.0, 0.35, 0.18], 20);
-    addPopup(hitX, 3.6, hitZ, `SHIELD -${dmg}`, '#ff9468', false);
+    spawnSparks(hitX, 3.2, hitZ, isMelee ? 18 : 10, isMelee ? [2.6, 2.0, 0.45] : [1.0, 0.35, 0.18], isMelee ? 26 : 18);
+    addPopup(hitX, 3.6, hitZ, isMelee ? `破盾暴击 -${dmg}!!` : `SHIELD -${dmg}`, isMelee ? '#ffe45e' : '#ff9468', isMelee);
     if (base.shieldHp <= 0) {
       audio.staggerBreak(); addShake(1.8); screenFlash = Math.max(screenFlash, 0.32);
       addRing(base.x, 1.0, base.z, 8, base.safeRadius + 6, [2.6, 0.45, 0.22], 0.55);
@@ -567,12 +614,13 @@ export function createGame3D(engine, audio) {
 
   function damageMech(target, dmg, attacker, opts = {}) {
     if (!target.alive || target.iframeT > 0) return;
-    if (target.team === 'enemy' && target.baseRef && target.baseRef.shieldHp > 0 && attacker === player) {
-      const absorbed = Math.round(dmg * 0.65);
-      damageRivalBaseShield(target.baseRef, absorbed, target.x, target.z);
-      dmg = Math.max(6, Math.round(dmg * 0.35));
-    }
     const { kx = 0, kz = 0, launchY = 0, staggerDmg = 0, isMelee = false, isCrit = false } = opts;
+    if (target.team === 'enemy' && target.baseRef && target.baseRef.shieldHp > 0 && attacker === player) {
+      // EXVS Dual-Synergy: Melee shreds shields at 2.0x; Ranged is resisted (0.55x) by shields!
+      const shieldHit = Math.max(4, Math.round(dmg * (isMelee ? 2.0 : 0.55)));
+      damageRivalBaseShield(target.baseRef, shieldHit, target.x, target.z, isMelee);
+      dmg = Math.max(4, Math.round(dmg * (isMelee ? 0.68 : 0.32)));
+    }
     const isTurret = target.kind === 'turret';
     const brokenMult = target.brokenT > 0 ? 1.65 : 1.0;
     const headCritMult = (attacker === player && (isCrit || target.brokenT > 0)) ? playerStats.critMult : 1.0;
@@ -621,13 +669,15 @@ export function createGame3D(engine, audio) {
     const isP = shooter.team === 'player' || shooter.team === 'ally';
     const mx = opts.mx ?? (shooter.x + fx * 1.9), my = opts.my ?? (shooter.y + 1.15), mz = opts.mz ?? (shooter.z + fz * 1.9);
     shooter.muzzleT = 0.085; shooter.recoilT = 0.13;
+    if (opts.col) shooter.muzzleCol = opts.col;
+    if (opts.muzzleScale) shooter.muzzleScale = opts.muzzleScale;
     projectiles.push({
       team: isP ? 'player' : 'enemy', owner: shooter, x: mx, y: my, z: mz,
       vx: fx * speed, vy: 0, vz: fz * speed, len: opts.len ?? 4.2, width: opts.width ?? 0.34,
       dmg: opts.dmg ?? 55, stagger: opts.stagger ?? 8,
       col: opts.col ?? (isP ? [0.45, 2.15, 2.65] : [2.4, 0.75, 0.22]), life: 1.15,
     });
-    spawnSparks(mx, my, mz, 3, opts.col ?? [0.6, 1.8, 2.2], 12);
+    spawnSparks(mx, my, mz, opts.muzzleSparks ?? 3, opts.col ?? [0.6, 1.8, 2.2], 12);
     if (shooter === player && !opts.silent) { audio.beam(opts.pitch ?? 1.0, opts.vol ?? 0.10); addShake(opts.shake ?? 0.20, -fx, -fz); }
   }
 
@@ -774,63 +824,119 @@ export function createGame3D(engine, audio) {
   }
 
   function triggerMelee(mech) {
+    const style = playerStats.meleeStyle || 'dagger'; // 'dagger' | 'axe' | 'blade' | 'spear'
     const maxSteps = playerStats.meleeSteps || 1;
-    const isBareFist = profile.equippedSlots.weapon?.partId === 'none' && profile.equippedSlots.arms?.partId === 'base';
+    const vfx = getRarityVfxPalette(playerStats.meleeRarity, playerStats.meleeKit);
     const tgt = getLockedEnemy();
     let aimYaw = mech.aimYaw, dist = 999;
     if (tgt) { aimYaw = Math.atan2(tgt.x - mech.x, tgt.z - mech.z); dist = Math.hypot(tgt.x - mech.x, tgt.z - mech.z); }
 
     mech.meleeStep = (mech.meleeWindowT > 0 && maxSteps > 1) ? (mech.meleeStep + 1) % maxSteps : 0;
+    mech.meleeStyle = style;
     const step = mech.meleeStep;
-    const heavy = maxSteps >= 3 && step === maxSteps - 1;
+    const heavy = maxSteps >= 2 && step === maxSteps - 1;
+    const isWhirlwind = style === 'blade' && heavy;
+    const isSpearThrust = style === 'spear' && !heavy;
+    const isAxeSlam = style === 'axe' && heavy;
 
     mech.aimYaw = aimYaw; mech.moveYaw = aimYaw;
     const speedScale = 1 / Math.max(0.65, playerStats.atkSpdMul);
-    mech.meleeDur = (isBareFist ? 0.36 : maxSteps === 1 ? 0.28 : heavy ? 0.26 : 0.19) * speedScale;
+    const baseDur = style === 'dagger' ? 0.25 : style === 'axe' ? (heavy ? 0.34 : 0.26) : style === 'spear' ? (heavy ? 0.27 : 0.17) : (heavy ? 0.28 : 0.19);
+    mech.meleeDur = baseDur * speedScale;
     mech.meleeT = mech.meleeDur;
-    mech.meleeWindowT = 0.68;
-    mech.saberGlow = isBareFist ? 0 : 1.0;
+    mech.meleeWindowT = 0.72;
+    mech.saberGlow = 1.0;
 
     const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
-    // Lv.0 bare-fist barely steps forward (no flying magnetic lunge until upgraded!)
-    const rush = isBareFist ? 7.5 : (dist < 22 ? Math.min(54, 18 + dist * 1.9) : 28) * (maxSteps === 1 ? 0.5 : 1.0);
+    // Magnetic lunge scales by weapon style & rarity (dagger stays grounded, spear thrusts deep!)
+    const rushScale = style === 'dagger' ? 0.42 : style === 'axe' ? 0.72 : style === 'spear' ? 1.18 : 1.0;
+    const rush = (dist < 22 ? Math.min(54, 16 + dist * 1.85) : 26) * rushScale;
     mech.vx = fx * rush; mech.vz = fz * rush;
-    if (heavy) mech.vy = 8.0;
+    if (heavy && playerStats.hasThrusters) mech.vy = isAxeSlam ? 5.5 : 8.0;
 
-    if (maxSteps > 1 && playerStats.hasThrusters) spawnGhost(mech, [0.22, 0.92, 1.0]);
-    if (!isBareFist) {
-      const warm = profile.equippedSlots.weapon?.partId === 'goldwing' || profile.equippedSlots.weapon?.partId === 'abyss';
-      slashes.push({
-        x: mech.x + fx * 1.6, y: mech.y + 1.2, z: mech.z + fz * 1.6,
-        yaw: aimYaw, sweepDir: step === 1 ? -1 : 1,
-        radius: (heavy ? 1.22 : 0.92) * (playerStats.meleeRange * 0.72),
-        span: heavy ? 4.8 : 2.5, life: heavy ? 0.26 : 0.18, maxLife: heavy ? 0.26 : 0.18, heavy, warm,
+    if (maxSteps > 1 && playerStats.hasThrusters) spawnGhost(mech, vfx.slashCol.map((c) => clamp(c * 0.42, 0.15, 1.0)));
+
+    const hitRange = playerStats.meleeRange * (heavy ? 1.24 : isSpearThrust ? 1.28 : 1.04);
+
+    // ── Weapon-Specific Choreography & Rarity-Scaled VFX ──
+    if (isSpearThrust) {
+      // SPEAR Steps 0-1: Piercing forward dragon-lance shock beam!
+      const lx0 = mech.x + fx * 1.4, lz0 = mech.z + fz * 1.4;
+      const lx1 = mech.x + fx * (hitRange + 1.4), lz1 = mech.z + fz * (hitRange + 1.4);
+      megaBeams.push({
+        x0: lx0, y0: mech.y + 1.18, z0: lz0, x1: lx1, y1: mech.y + 1.18, z1: lz1,
+        width: vfx.slashW * 0.72, col: vfx.slashCol, life: 0.19, maxLife: 0.19,
       });
+      addRing(lx1, mech.y + 0.9, lz1, 0.4, 2.8 + vfx.slashW, vfx.slashCol, 0.22);
     } else {
-      addRing(mech.x + fx * 1.8, 1.1, mech.z + fz * 1.8, 0.4, 2.4, [1.2, 1.1, 0.9], 0.18);
+      const span = isWhirlwind ? Math.PI * 2 : style === 'dagger' ? 1.55 : isAxeSlam ? 3.2 : style === 'blade' ? 3.1 : heavy ? 4.4 : 2.4;
+      const rad = (isWhirlwind ? hitRange * 0.88 : (heavy ? 1.12 : 0.88) * (playerStats.meleeRange * 0.76));
+      slashes.push({
+        x: mech.x + (isWhirlwind ? 0 : fx * 1.5), y: mech.y + 1.18, z: mech.z + (isWhirlwind ? 0 : fz * 1.5),
+        yaw: aimYaw, sweepDir: step === 1 ? -1 : 1,
+        radius: rad, span, life: heavy ? 0.28 : 0.19, maxLife: heavy ? 0.28 : 0.19,
+        heavy, col: vfx.slashCol, width: vfx.slashW * (heavy ? 1.28 : 1.0), coreW: vfx.coreW * (heavy ? 1.25 : 1.0),
+      });
     }
-    audio.saberSlash(step);
-    addShake(heavy ? 0.95 : 0.35, fx, fz);
 
-    const hitRange = playerStats.meleeRange * (heavy ? 1.25 : 1.05);
+    if (isAxeSlam || (heavy && vfx.scorch)) {
+      const sx = mech.x + fx * (hitRange * 0.55), sz = mech.z + fz * (hitRange * 0.55);
+      engine.stampScorchBlast(sx, sz, isAxeSlam ? 3.8 : 4.6, 0.62);
+      spawnDust(sx, 0.35, sz, fx * 6, fz * 6, 4, true);
+      addRing(sx, 0.35, sz, 0.8, hitRange * 0.95, vfx.slashCol, 0.34);
+    } else if (isWhirlwind || (heavy && vfx.shockRing)) {
+      addRing(mech.x, 0.45, mech.z, 1.0, hitRange * 1.05, vfx.slashCol, 0.36);
+    }
+
+    audio.saberSlash(heavy ? 2 : step);
+    addShake(heavy ? 1.05 : style === 'axe' ? 0.55 : 0.30, fx, fz);
+
+    // ── Hit Detection & EXVS Melee Rewards (Boost/SPA Refill + 3x Stagger + 2x Shield Shred!) ──
+    const dmgMult = isWhirlwind ? 1.65 : isAxeSlam ? 1.55 : heavy ? 1.58 : step === 1 ? 1.15 : 1.0;
+    const hitDmg = Math.round(playerStats.meleeDmg * dmgMult);
     let hitAny = false;
     for (const e of activeEnemies) {
       if (!e.alive) continue;
       const dx = e.x - mech.x, dz = e.z - mech.z, d = Math.hypot(dx, dz);
       if (d > hitRange + e.radius) continue;
-      const angDiff = Math.abs(wrapAngle(Math.atan2(dx, dz) - aimYaw));
-      if (!heavy && angDiff > 1.4 && d > 2.8) continue;
+      if (isSpearThrust) {
+        // Piercing straight line check in front of mech!
+        const proj = dx * fx + dz * fz;
+        const perp = Math.abs(dx * fz - dz * fx);
+        if (proj < -0.5 || proj > hitRange + e.radius + 0.8 || perp > e.radius + 1.85) continue;
+      } else if (!isWhirlwind) {
+        const maxArc = style === 'dagger' ? 1.05 : style === 'blade' ? 1.85 : 1.45;
+        const angDiff = Math.abs(wrapAngle(Math.atan2(dx, dz) - aimYaw));
+        if (!heavy && angDiff > maxArc && d > 2.6) continue;
+      }
       hitAny = true;
-      const dmg = Math.round(playerStats.meleeDmg * (heavy ? 1.55 : step === 1 ? 1.15 : 1.0));
-      damageMech(e, dmg, mech, {
-        kx: fx * (heavy ? 28 : 9), kz: fz * (heavy ? 28 : 9),
-        launchY: heavy ? 12.5 : isBareFist ? 1.5 : 4.0,
-        staggerDmg: Math.round((heavy ? 32 : 14) * playerStats.meleeStaggerMul),
+      damageMech(e, hitDmg, mech, {
+        kx: fx * (heavy ? 28 : isSpearThrust ? 15 : 9), kz: fz * (heavy ? 28 : isSpearThrust ? 15 : 9),
+        launchY: heavy ? 12.0 : style === 'dagger' ? 1.8 : 4.5,
+        staggerDmg: Math.round(playerStats.meleeStagger * (heavy ? 1.65 : 1.0)),
         isMelee: true, isCrit: heavy,
       });
-      spawnSparks(e.x, e.y + 1.2, e.z, heavy ? 22 : 9, isBareFist ? [1.6, 1.3, 0.8] : [0.45, 2.2, 2.6], heavy ? 26 : 16);
+      spawnSparks(e.x, e.y + 1.2, e.z, Math.round(vfx.hitSparks * (heavy ? 1.35 : 1.0)), vfx.slashCol, heavy ? 28 : 18);
     }
-    if (hitAny) { hitstop = Math.max(hitstop, heavy ? 0.075 : 0.032); audio.hitImpact(heavy); addShake(heavy ? 1.45 : 0.55, fx, fz); }
+
+    // Direct 2.0x Shield-Shred when slashing Rival Base Shield Dome!
+    if (engagement && engagement.kind === 'rival_base' && engagement.base.shieldHp > 0) {
+      const b = engagement.base;
+      const dB = Math.hypot(mech.x - b.x, mech.z - b.z);
+      if (Math.abs(dB - b.safeRadius) <= hitRange + 2.5 || dB <= b.safeRadius) {
+        hitAny = true;
+        damageRivalBaseShield(b, Math.round(hitDmg * 2.0), mech.x + fx * 2.0, mech.z + fz * 2.0, true);
+      }
+    }
+
+    if (hitAny) {
+      // EXVS Core Loop: Melee hits instantly refill Boost & SPA (Zero Ammo!)
+      if (mech.maxBoost > 0) mech.boost = Math.min(mech.maxBoost, mech.boost + playerStats.meleeBoostGain);
+      if (playerStats.canSpa) mech.spa = Math.min(100, mech.spa + playerStats.meleeSpaGain);
+      hitstop = Math.max(hitstop, heavy ? 0.075 : 0.032);
+      audio.hitImpact(heavy);
+      addShake(heavy ? 1.45 : 0.55, fx, fz);
+    }
   }
 
   function triggerSpa(mech) {
@@ -962,19 +1068,32 @@ export function createGame3D(engine, audio) {
     }
     player.guardPose += ((player.guarding ? 1 : 0) - player.guardPose) * Math.min(1, dt * 22);
 
-    // Quick Step Dash (STRICTLY LOCKED AT LV.0!)
+    // Quick Step Dash (White Starter Backpack has short 1.45s sputter-dash; Upgraded thrusters unlock full EXVS Boost Step!)
     if (input.dashQueued) {
       input.dashQueued = false;
+      const dashCost = playerStats.hasThrusters ? 16 : 18;
       if (!playerStats.canDash) {
-        showLockHint('废土素体无推进器！击倒铁卫获取推进躯干/背包解锁 [Shift]!');
-      } else if (player.dashCd <= 0 && player.boost >= 16) {
-        player.boost -= 16; player.dashT = 0.24; player.dashCd = playerStats.dashCd;
-        player.iframeT = Math.max(player.iframeT, 0.24); player.meleeT = 0; player.guarding = false;
+        showLockHint('未装备推进背包！');
+      } else if (player.dashCd <= 0 && player.boost >= dashCost) {
+        player.boost -= dashCost;
+        player.dashT = playerStats.hasThrusters ? 0.24 : 0.17;
+        player.dashCd = playerStats.dashCd;
+        player.iframeT = Math.max(player.iframeT, playerStats.hasThrusters ? 0.24 : 0.18);
+        player.meleeT = 0; player.guarding = false;
         const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
-        const dSpd = playerStats.dashSpd * (engagement ? 1.0 : 1.32);
+        const dSpd = playerStats.dashSpd * (engagement || !playerStats.hasThrusters ? 1.0 : 1.32);
         player.vx = dx * dSpd; player.vz = dz * dSpd; player.moveYaw = Math.atan2(dx, dz);
-        audio.boostDash(); addRing(player.x, player.y + 0.5, player.z, 0.5, 4.4, [0.35, 1.9, 2.4], 0.22);
-        spawnDust(player.x, 0.3, player.z, -player.vx, -player.vz, 5, true); spawnGhost(player, [0.22, 0.92, 1.0]);
+        audio.boostDash();
+        if (playerStats.hasThrusters) {
+          addRing(player.x, player.y + 0.5, player.z, 0.5, 4.4, [0.35, 1.9, 2.4], 0.22);
+          spawnDust(player.x, 0.3, player.z, -player.vx, -player.vz, 5, true);
+          spawnGhost(player, [0.22, 0.92, 1.0]);
+        } else {
+          // Sputtering amber spark burst for White Starter Civilian Thruster Pack!
+          addRing(player.x, player.y + 0.4, player.z, 0.4, 2.8, [1.8, 1.25, 0.45], 0.18);
+          spawnSparks(player.x - dx * 0.9, player.y + 1.2, player.z - dz * 0.9, 8, [2.1, 1.35, 0.42], 16);
+          spawnDust(player.x, 0.25, player.z, -player.vx * 0.6, -player.vz * 0.6, 3, true);
+        }
         if (engagement) checkJustEvade(player);
       }
     }
@@ -983,22 +1102,33 @@ export function createGame3D(engine, audio) {
     if (input.funnelQueued) { input.funnelQueued = false; triggerBackpackSkill(player); }
     if (input.spaQueued) { input.spaQueued = false; triggerSpa(player); }
 
-    // Ranged Fire (STRICTLY LOCKED AT LV.0!)
+    // Ranged Fire (White Starter Rust Pistol -> Rarity-Scaled Beams!)
     if (input.fireHeld && !player.guarding) {
       if (!playerStats.canRanged) {
-        showLockHint('未装备远程武器！请靠近敌人按 [K] 徒手击倒抢枪!');
+        showLockHint('未装备远程武器！');
         input.chargeT = 0;
       } else {
         input.chargeT += dt;
         if (input.chargeT <= 0.22 && player.fireCd <= 0 && player.reloadT <= 0 && player.ammo > 0) {
+          const rVfx = getRarityVfxPalette(playerStats.rangedRarity, playerStats.rangedKit);
           player.fireCd = playerStats.wpnFireCd; player.ammo--;
           if (player.ammo <= 0) player.reloadT = 1.05 / Math.max(0.75, playerStats.atkSpdMul);
-          fireBeam(player, targetAimYaw, { dmg: playerStats.wpnDmg, speed: 84 });
+          fireBeam(player, targetAimYaw, {
+            dmg: playerStats.wpnDmg,
+            speed: playerStats.wpnBulletSpd,
+            stagger: playerStats.rangedRarity === 'common' ? 4 : 8,
+            col: rVfx.col, width: rVfx.bulletW, len: rVfx.bulletLen,
+            muzzleScale: rVfx.muzzleScale, muzzleSparks: rVfx.muzzleSparks,
+            pitch: playerStats.rangedRarity === 'common' ? 0.78 : playerStats.rangedRarity === 'legendary' ? 1.18 : 1.0,
+            vol: playerStats.rangedRarity === 'common' ? 0.07 : 0.11,
+            shake: playerStats.rangedRarity === 'common' ? 0.10 : 0.22,
+          });
         }
       }
     } else {
       if (playerStats.canRanged && playerStats.chargeMode !== 'none' && input.chargeT >= 0.45 && !player.guarding) {
-        fireMegaBeam(player, targetAimYaw, { dmg: playerStats.chargeDmg, width: 1.55, col: [0.45, 2.25, 2.65] });
+        const rVfx = getRarityVfxPalette(playerStats.rangedRarity, playerStats.rangedKit);
+        fireMegaBeam(player, targetAimYaw, { dmg: playerStats.chargeDmg, width: 1.45 + rVfx.bulletW, col: rVfx.col });
       }
       input.chargeT = 0;
     }
@@ -1387,7 +1517,10 @@ export function createGame3D(engine, audio) {
       }
       if (!hit && p.team === 'player' && engagement && engagement.kind === 'rival_base' && engagement.base.shieldHp > 0) {
         const b = engagement.base;
-        if (Math.abs(Math.hypot(p.x - b.x, p.z - b.z) - b.safeRadius) < 2.2) { damageRivalBaseShield(b, p.dmg, p.x, p.z); hit = true; }
+        if (Math.abs(Math.hypot(p.x - b.x, p.z - b.z) - b.safeRadius) < 2.2) {
+          damageRivalBaseShield(b, Math.max(4, Math.round(p.dmg * 0.55)), p.x, p.z, false);
+          hit = true;
+        }
       }
       if (hit) projectiles.splice(i, 1);
     }
@@ -1477,8 +1610,13 @@ export function createGame3D(engine, audio) {
     const spd = player ? Math.hypot(player.vx, player.vz) : 0;
     const isCombat = !!engagement;
     const isWalkingOnly = playerStats && !playerStats.hasThrusters;
-    cam.targetHeight = isCombat ? (48 * cam.zoomOffset) : ((isWalkingOnly ? 66 : (94 + Math.min(14, spd * 0.25))) * cam.zoomOffset);
-    cam.targetBackZ  = isCombat ? (32 * cam.zoomOffset) : ((isWalkingOnly ? 44 : (63 + Math.min(9, spd * 0.16))) * cam.zoomOffset);
+    // Heroic ~41° 3D action-RPG pitch (rich 3D depth for .glb mechs & skyscrapers, zero top-down flatness & zero sky gap!)
+    cam.targetHeight = isCombat
+      ? (34 * cam.zoomOffset)
+      : ((isWalkingOnly ? 46 : (68 + Math.min(10, spd * 0.18))) * cam.zoomOffset);
+    cam.targetBackZ = isCombat
+      ? (40 * cam.zoomOffset)
+      : ((isWalkingOnly ? 52 : (76 + Math.min(12, spd * 0.22))) * cam.zoomOffset);
     const zoomRate = 1 - Math.exp(-7.2 * rawDt);
     cam.height += (cam.targetHeight - cam.height) * zoomRate;
     cam.backZ  += (cam.targetBackZ  - cam.backZ)  * zoomRate;
@@ -1569,11 +1707,12 @@ export function createGame3D(engine, audio) {
     lights.length = 0;
     const addL = (x, y, z, r, cr, cg, cb, intensity) => { if (lights.length < 24) lights.push({ x, y, z, r, cr, cg, cb, intensity }); };
     if (player && player.alive) {
-      if (playerStats.hasThrusters || mode !== 'world') {
+      if (playerStats.hasThrusters || player.dashT > 0 || mode !== 'world') {
         const bx = player.x - Math.sin(player.aimYaw) * 1.6, bz = player.z - Math.cos(player.aimYaw) * 1.6;
-        addL(bx, player.y + 1.0, bz, player.dashT > 0 ? 22 : 16, 0.28, 0.88, 1.0, player.dashT > 0 ? 1.9 : 1.15);
+        const warmDash = !playerStats.hasThrusters && player.dashT > 0;
+        addL(bx, player.y + 1.0, bz, player.dashT > 0 ? 22 : 16, warmDash ? 1.0 : 0.28, warmDash ? 0.65 : 0.88, warmDash ? 0.22 : 1.0, player.dashT > 0 ? 1.9 : 1.15);
       } else {
-        // Dim warm head flashlight cone for Lv.0 bare starter walker!
+        // Dim warm head flashlight cone for White Starter walker!
         addL(player.x + Math.sin(player.aimYaw) * 3.5, 2.2, player.z + Math.cos(player.aimYaw) * 3.5, 16, 0.92, 0.82, 0.55, 0.72);
       }
       if (mode === 'title' || mode === 'base_hangar') {
@@ -1604,7 +1743,10 @@ export function createGame3D(engine, audio) {
         addL(ld.x, 2.4, ld.z, 14, c[0], c[1], c[2], 1.4);
       }
     }
-    for (const s of slashes) addL(s.x, s.y + 0.5, s.z, 16, 1.0, s.warm ? 0.55 : 0.3, s.warm ? 0.16 : 0.85, (s.life / s.maxLife) * 2.2);
+    for (const s of slashes) {
+      const sc = s.col || (s.warm ? [2.2, 0.7, 0.2] : [0.35, 2.0, 1.5]);
+      addL(s.x, s.y + 0.5, s.z, 17, sc[0] * 0.45, sc[1] * 0.45, sc[2] * 0.45, (s.life / s.maxLife) * 2.2);
+    }
     for (const b of megaBeams) addL((b.x0 + b.x1) * 0.5, 1.5, (b.z0 + b.z1) * 0.5, 18, b.col[0] * 0.5, b.col[1] * 0.5, b.col[2] * 0.5, (b.life / b.maxLife) * 1.8);
     for (let i = 0; i < projectiles.length && lights.length < 23; i++) {
       const p = projectiles[i]; addL(p.x, p.y, p.z, 8.5, p.col[0] * 0.45, p.col[1] * 0.45, p.col[2] * 0.45, 0.9);
@@ -1633,9 +1775,21 @@ export function createGame3D(engine, audio) {
     const recoil = (m.recoilT || 0) * 1.4;
     if (m.meleeT > 0) {
       const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1), ease = 1 - Math.pow(1 - u, 3);
-      if (m.meleeStep === 0) { armYaw = -1.25 + ease * 2.55; armPitch = -0.78 + ease * 0.42; armRoll = 0.65 - ease * 0.35; meleeTorsoYaw = -0.45 + ease * 0.92; }
-      else if (m.meleeStep === 1) { armYaw = 1.35 - ease * 2.65; armPitch = 0.25 - ease * 1.15; armRoll = -0.58 + ease * 0.45; meleeTorsoYaw = 0.50 - ease * 1.0; }
-      else { armPitch = -1.75 + ease * 2.55; armYaw = -0.35 + ease * 0.72; armRoll = 0.28 - ease * 0.52; meleeTorsoYaw = -0.25 + ease * 0.55; }
+      const st = m.meleeStyle || 'dagger';
+      if (st === 'dagger') {
+        armPitch = -0.95 + ease * 0.35; armYaw = -0.65 + ease * 1.45; armRoll = 0.25; meleeTorsoYaw = -0.30 + ease * 0.65;
+      } else if (st === 'axe') {
+        if (m.meleeStep === 0) { armPitch = -1.65 + ease * 2.25; armYaw = -0.85 + ease * 1.65; armRoll = 0.45 - ease * 0.75; meleeTorsoYaw = -0.55 + ease * 1.15; }
+        else { armPitch = -2.15 + ease * 2.95; armYaw = -0.25 + ease * 0.55; armRoll = 0.15; meleeTorsoYaw = -0.35 + ease * 0.70; }
+      } else if (st === 'spear') {
+        if (m.meleeStep < 2) { armPitch = -1.42 + ease * 0.15; armYaw = -0.15 + ease * 0.22; armRoll = 0.12; meleeTorsoYaw = -0.52 + ease * 0.85; }
+        else { armYaw = -1.55 + ease * 3.15; armPitch = -0.85 + ease * 0.45; armRoll = 0.65 - ease * 0.95; meleeTorsoYaw = -0.75 + ease * 1.55; }
+      } else {
+        // 'blade' (Qinglong Crescent / Abyss Demon Blade) — Step 2 executes full 360° spinning whirlwind!
+        if (m.meleeStep === 0) { armYaw = -1.35 + ease * 2.75; armPitch = -0.78 + ease * 0.42; armRoll = 0.65 - ease * 0.35; meleeTorsoYaw = -0.55 + ease * 1.12; }
+        else if (m.meleeStep === 1) { armYaw = 1.45 - ease * 2.85; armPitch = 0.25 - ease * 1.15; armRoll = -0.58 + ease * 0.45; meleeTorsoYaw = 0.55 - ease * 1.12; }
+        else { armYaw = 0.95; armPitch = -0.65; armRoll = 0.55; meleeTorsoYaw = ease * Math.PI * 2; }
+      }
     } else if (recoil > 0.01 || (m === player && input.chargeT > 0.15)) {
       armPitch = -0.82 - recoil * 0.32; armYaw = 0.14; armRoll = 0.12;
     } else if (isWalker && wBlend > 0.05) {
@@ -1664,6 +1818,7 @@ export function createGame3D(engine, audio) {
       wingFlare: 0.10 + m.wingOpen * 0.46 + Math.sin(time * 4.2) * 0.04,
       wingDrift: clamp((m.aimLatDot || 0) * 0.14, -0.18, 0.18),
       armPitch, armYaw, armRoll,
+      preferMeleeMesh: m.meleeT > 0 || m.meleeWindowT > 0,
       shYaw: -gp * 1.05 + (isWalker && gp < 0.1 ? wSin * 0.22 : Math.sin(time * 3.0) * 0.03),
       shPitch: -gp * 0.58 + (isWalker && gp < 0.1 ? wSin * 0.78 - 0.14 * wBlend : -m.pitch * 0.18),
       shRoll: gp * 0.42 - (isWalker && gp < 0.1 ? 0.14 * wBlend : 0),
@@ -1679,19 +1834,21 @@ export function createGame3D(engine, audio) {
       engine.drawMesh(assets.beamShield, mPart, { tint: isJG ? [2.2, 1.9, 0.45] : [0.45, 1.85, 1.25], alpha: (isJG ? 0.88 : 0.54) * gp, outline: 0, doubleSided: true });
     }
     if (!isGhost && m.muzzleT > 0 && m.meleeT <= 0) {
-      const ms = (m.muzzleT / 0.085) * 1.45;
+      const ms = (m.muzzleT / 0.085) * (m.muzzleScale || 1.35);
+      const mc = m.muzzleCol || [0.45, 1.45, 1.65];
       mat4Translate(mPart, mTorso, -1.55, 1.88, 1.95); mat4RotateZ(mPart, mPart, time * 24); mat4Scale(mPart, mPart, ms, ms, ms);
-      engine.drawMesh(assets.muzzleFlash, mPart, { tint: [0.45, 1.45, 1.65], alpha: 0.92, outline: 0, doubleSided: true });
+      engine.drawMesh(assets.muzzleFlash, mPart, { tint: [mc[0] * 0.75, mc[1] * 0.75, mc[2] * 0.75], alpha: 0.92, outline: 0, doubleSided: true });
     }
-    // STRICT LV.0 VISUAL FIDELITY: Hide jet thruster cones unless this mech actually has Thrusters/Backpack!
-    const showJets = !isGhost && (m !== player ? (buildToDraw.backpack && buildToDraw.backpack !== 'none') : playerStats.hasThrusters);
+    // White Starter Backpack ONLY fires sputtering amber spark-jets during [Shift] short dash; Upgraded Thrusters fire continuously!
+    const showJets = !isGhost && (m !== player ? (buildToDraw.backpack && buildToDraw.backpack !== 'none' && buildToDraw.backpack !== 'base') : (playerStats.hasThrusters || m.dashT > 0));
     if (showJets) {
-      const jetLen = (m.dashT > 0 ? 2.9 : 0.85 + Math.min(1.25, spd / 28)) * (0.86 + Math.random() * 0.28);
-      const jetW = m.dashT > 0 ? 1.32 : 0.86;
-      const coneMesh = m.team === 'enemy' ? assets.thrusterRed : (m.dashT > 0 ? assets.thrusterAmber : assets.thrusterCyan);
+      const isStarterBurst = m === player && !playerStats.hasThrusters;
+      const jetLen = (isStarterBurst ? 1.55 : (m.dashT > 0 ? 2.9 : 0.85 + Math.min(1.25, spd / 28))) * (0.86 + Math.random() * 0.28);
+      const jetW = isStarterBurst ? 0.78 : (m.dashT > 0 ? 1.32 : 0.86);
+      const coneMesh = m.team === 'enemy' ? assets.thrusterRed : ((m.dashT > 0 || isStarterBurst) ? assets.thrusterAmber : assets.thrusterCyan);
       for (const sx of [-0.28, 0.28]) {
         mat4Translate(mPart, mTorso, sx, 1.66, -0.98); mat4RotateX(mPart, mPart, -0.26); mat4Scale(mPart, mPart, jetW, jetW, jetLen);
-        engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.92, outline: 0 });
+        engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: isStarterBurst ? 0.82 : 0.92, outline: 0 });
       }
     }
     return true;
@@ -1772,12 +1929,12 @@ export function createGame3D(engine, audio) {
     // Streamed Apocalyptic Landmarks, Rival Bases, Signal Beacons & Patrols across active 3x3 Chunks!
     for (const ch of world.activeChunks) {
       if (ch.rivalBase) drawBaseStructure(ch.rivalBase);
-      if (ch.beacon && Math.hypot(ch.beacon.x - cam.x, ch.beacon.z - cam.z) < 230) {
+      if (ch.beacon && Math.hypot(ch.beacon.x - cam.x, ch.beacon.z - cam.z) < 280) {
         mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ch.beacon.x, 0, ch.beacon.z);
         engine.drawMesh(worldMeshes.signalBeacon, mWorld, { tint: ch.beacon.lit ? [0.25, 0.95, 1.0] : [1.0, 0.65, 0.22], outline: 0.025 });
       }
       for (const prop of ch.props) {
-        if (Math.hypot(prop.x - cam.x, prop.z - cam.z) > 235) continue;
+        if (Math.hypot(prop.x - cam.x, prop.z - cam.z) > 280) continue;
         const mesh = worldMeshes[prop.kind] || worldMeshes.rockM;
         mat4Identity(mWorld); mat4Translate(mWorld, mWorld, prop.x, 0, prop.z); mat4RotateY(mWorld, mWorld, prop.yaw);
         engine.drawMesh(mesh, mWorld, { outline: 0 });
@@ -1877,16 +2034,20 @@ export function createGame3D(engine, audio) {
       }
     }
     for (const s of slashes) {
-      const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.95, segs = 20;
+      const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.95, segs = s.span > 5 ? 32 : 20;
       const a0 = s.yaw - s.span * 0.5 * s.sweepDir, a1 = s.yaw + s.span * 0.5 * s.sweepDir, rad = s.radius * (0.85 + 0.22 * u);
+      const outW = s.width ?? (s.heavy ? 1.85 : 1.25);
+      const corW = s.coreW ?? (s.heavy ? 0.65 : 0.45);
+      const sc = s.col || (s.warm ? [2.5, 0.72, 0.18] : [0.35, 2.35, 1.55]);
       const ptsO = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
-        const t = i / segs, a = a0 + (a1 - a0) * t, taper = Math.sin(t * Math.PI);
-        ptsO.push({ x: s.x + Math.sin(a) * rad, y: s.y, z: s.z + Math.cos(a) * rad, w: (s.heavy ? 1.85 : 1.25) * taper });
-        ptsC.push({ x: s.x + Math.sin(a) * rad, y: s.y + 0.08, z: s.z + Math.cos(a) * rad, w: (s.heavy ? 0.65 : 0.45) * taper });
+        const t = i / segs, a = a0 + (a1 - a0) * t;
+        const taper = s.span > 5 ? (0.45 + 0.55 * Math.sin(t * Math.PI)) : Math.sin(t * Math.PI);
+        ptsO.push({ x: s.x + Math.sin(a) * rad, y: s.y, z: s.z + Math.cos(a) * rad, w: outW * taper });
+        ptsC.push({ x: s.x + Math.sin(a) * rad, y: s.y + 0.08, z: s.z + Math.cos(a) * rad, w: corW * taper });
       }
-      pushRibbon(ptsO, s.warm ? 2.5 : 0.35, s.warm ? 0.72 : 2.35, s.warm ? 0.18 : 1.55, alpha, 1.2);
-      pushRibbon(ptsC, 3.0, 2.8, 3.0, alpha, 0.5);
+      pushRibbon(ptsO, sc[0], sc[1], sc[2], alpha, outW);
+      pushRibbon(ptsC, 3.0, 2.85, 3.0, alpha, corW);
     }
 
     pushCrispRing(world.playerBase.x, 0.16, world.playerBase.z, world.playerBase.safeRadius, 0.55, 0.22, 1.85, 2.4, 0.55, 64, false);
@@ -1942,11 +2103,12 @@ export function createGame3D(engine, audio) {
     const sc = 0.88 * player.scale;
     const pts = {
       head:     [px, py + 2.35 * sc, pz],
-      body:     [px, py + 1.48 * sc, pz],
-      arms:     [px - 0.95 * sc, py + 1.65 * sc, pz],
-      backpack: [px, py + 1.85 * sc, pz - 0.72 * sc],
-      weapon:   [px - 1.35 * sc, py + 1.10 * sc, pz + 0.55 * sc],
-      shield:   [px + 1.10 * sc, py + 1.25 * sc, pz + 0.25 * sc],
+      body:     [px, py + 1.52 * sc, pz],
+      arms:     [px - 0.92 * sc, py + 1.72 * sc, pz],
+      backpack: [px, py + 1.88 * sc, pz - 0.72 * sc],
+      ranged:   [px - 1.38 * sc, py + 1.28 * sc, pz + 0.58 * sc],
+      melee:    [px - 1.22 * sc, py + 0.85 * sc, pz - 0.15 * sc],
+      shield:   [px + 1.12 * sc, py + 1.25 * sc, pz + 0.25 * sc],
     };
     const out = {};
     for (const [k, v] of Object.entries(pts)) {
@@ -1960,7 +2122,7 @@ export function createGame3D(engine, audio) {
   function launchFromTitle() {
     mode = 'world'; audio.boostDash();
     showBanner(playerStats.nonStarterCount === 0
-      ? 'LV.0 废土素体启动 // 按 [K] 徒手击倒基地外受损铁卫抢夺首批装备!'
+      ? '白装新手起步 // [J]小手枪消耗 · [K]近战破盾回能 · [Shift]短距推进!'
       : 'INFINITE WASTELAND // 按 [M] 展开末日大陆战争迷雾大地图!', '#64efff', 3.2);
     notifyUI();
   }
@@ -2072,42 +2234,44 @@ export function createGame3D(engine, audio) {
     profile = createDefaultProfile(); savePlayerProfile(profile);
     world = createChunkWorld(profile); engagement = null; extractionState = null; activeEnemies = []; waypoint = null;
     syncPlayerFromProfile(true); player.x = 0; player.z = 2; cam.x = 0; cam.z = 0;
-    mode = 'world'; showBanner('LV.0 废土素体全新开荒 // 徒手起步!', '#64efff', 2.6); notifyUI();
+    mode = 'world'; showBanner('全新 7 槽白装开荒 // 手枪+短刃+老旧推进包就绪!', '#64efff', 2.6); notifyUI();
   }
 
-  // Dev Showcase Shortcut [F9]: Gives a full 7-Mecha sample arsenal into Stash + equips Baihu/Qinglong/Abyss/Goldwing hybrid + 60 Cores!
+  // Dev Showcase Shortcut [F9]: Gives a full 7-Slot 7-Mecha Arsenal (all 4 Melee styles + 5 Rarity Tiers!) + 60 Cores!
   function devGrantShowcaseKit() {
     profile.cores += 60;
-    const samplePack = [
-      createPartItem('head', 'abyss', 1),
-      createPartItem('body', 'baihu', 1),
-      createPartItem('arms', 'qinglong', 1),
-      createPartItem('backpack', 'qinglong', 1),
-      createPartItem('backpack', 'baihu', 1),
-      createPartItem('backpack', 'goldwing', 2),
-      createPartItem('backpack', 'abyss', 1),
-      createPartItem('weapon', 'qinglong', 1),
-      createPartItem('weapon', 'baihu', 1),
-      createPartItem('weapon', 'abyss', 2),
-      createPartItem('shield', 'goldwing', 1),
-      createPartItem('shield', 'iron', 0),
-    ];
-    // Equip a blazing cross-kit build immediately and stash the rest so Tarkov Grid Stash is full & testable!
     const equipSet = {
-      head: samplePack[0], body: samplePack[1], arms: samplePack[2],
-      backpack: samplePack[5], weapon: samplePack[9], shield: samplePack[10],
+      head:     createPartItem('head', 'abyss', 1),
+      body:     createPartItem('body', 'baihu', 1),
+      arms:     createPartItem('arms', 'qinglong', 1),
+      backpack: createPartItem('backpack', 'goldwing', 2),
+      ranged:   createPartItem('ranged', 'baihu', 1),
+      melee:    createPartItem('melee', 'qinglong', 1),
+      shield:   createPartItem('shield', 'goldwing', 1),
     };
     for (const s of MODULAR_SLOTS) {
       const old = profile.equippedSlots[s.key];
       if (old && !isStarterFreePart(s.key, old.partId)) profile.stashParts.push(old);
       profile.equippedSlots[s.key] = equipSet[s.key];
     }
-    profile.stashParts.push(samplePack[3], samplePack[4], samplePack[6], samplePack[7], samplePack[8], samplePack[11]);
+    profile.stashParts.push(
+      createPartItem('melee', 'iron', 0),
+      createPartItem('melee', 'crimson', 1),
+      createPartItem('melee', 'baihu', 1),
+      createPartItem('melee', 'abyss', 2),
+      createPartItem('ranged', 'iron', 0),
+      createPartItem('ranged', 'goldwing', 2),
+      createPartItem('ranged', 'abyss', 2),
+      createPartItem('backpack', 'qinglong', 1),
+      createPartItem('backpack', 'baihu', 1),
+      createPartItem('backpack', 'abyss', 1),
+      createPartItem('shield', 'iron', 0),
+    );
     profile.paint = 'original'; profile.manualIon = true;
     savePlayerProfile(profile); syncPlayerFromProfile(true);
     audio.spaBurst(); screenFlash = Math.max(screenFlash, 0.35);
     addRing(player.x, 1.0, player.z, 1.0, 14.0, [2.6, 2.1, 0.45], 0.48);
-    showBanner('DEV ARSENAL // 7大实模神装 + 随机词条 +60◆ 已入库!', '#ffe45e', 2.4);
+    showBanner('DEV ARSENAL // 7槽全流派神装 (斧/刀/枪/雷炮) +60◆ 已入库!', '#ffe45e', 2.4);
     notifyUI();
   }
 

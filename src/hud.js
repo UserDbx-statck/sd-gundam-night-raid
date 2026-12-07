@@ -190,9 +190,9 @@ export function drawTacticalHud(ctx, w, h, hud) {
     ctx.fillStyle = isJG ? '#ffe658' : '#7ef6ff'; ctx.fillText(isJG ? 'JUST GUARD!' : 'SHIELD', 0, -40 * s); ctx.restore();
   }
 
-  // 5. TOP-LEFT: Current Biome + Cargo Bay + Home Compass + Live Propulsion Mode + 6 Equipped Slot Pips
+  // 5. TOP-LEFT: Current Biome + Cargo Bay + Home Compass + Live Propulsion Mode + 7 Equipped Slot Pips
   {
-    const x = 16 * s, y = 14 * s, bw = 304 * s, bh = 88 * s;
+    const x = 16 * s, y = 14 * s, bw = 316 * s, bh = 88 * s;
     const biome = hud.biome;
     const cargoN = hud.cargoBay.length;
     const hasRisk = cargoN > 0 || hud.cargoCores > 0;
@@ -224,27 +224,29 @@ export function drawTacticalHud(ctx, w, h, hud) {
     ctx.fillStyle = hud.inPlayerBaseSafe ? '#7ef2a6' : '#64efff';
     ctx.fillText(hud.inPlayerBaseSafe ? 'BASE 安全区' : `BASE ${hud.distHome}m ${compassArrow(hud.angleHome)}`, x + bw - 10 * s, y + 36 * s);
 
-    // Row 3: Live Movement/Propulsion Telemetry (Makes Lv.0 Walker vs Thruster Flight crystal clear!)
+    // Row 3: Live Movement/Propulsion + Melee Style Telemetry
     ctx.textAlign = 'left';
     ctx.font = `800 ${Math.round(9.4 * s)}px monospace`;
     const spdPct = Math.round(stats.speedMul * 100);
     ctx.fillStyle = stats.hasThrusters ? '#7ef4ff' : '#ffaa58';
     ctx.fillText(
-      stats.hasThrusters ? `推进引擎就绪 · 移速 ${spdPct}% · 攻速 ${Math.round(stats.atkSpdMul * 100)}%` : `LV.0 步行素体 (无推进/无枪) · 移速 ${spdPct}%`,
+      stats.hasThrusters
+        ? `推进引擎 · 移速${spdPct}% · 近战[${stats.meleeStyleLabel}]`
+        : `白装步行 (Shift短推) · 移速${spdPct}% · [${stats.meleeStyleLabel}]`,
       x + 12 * s, y + 51 * s
     );
 
-    // Row 4: 6 Equipped Slot Pips
-    const pillW = 43 * s;
+    // Row 4: 7 Equipped Slot Pips (头 躯 臂 背 枪 刃 盾)
+    const pillW = 38 * s;
     MODULAR_SLOTS.forEach((sl, i) => {
       const px = x + 12 * s + i * (pillW + 4 * s), py = y + 61 * s;
       const item = hud.equippedSlots[sl.key];
       const rm = RARITY_META[item?.rarity || 'common'] || RARITY_META.common;
-      const isEmpty = item && item.partId === 'none';
+      const isEmpty = !item || item.partId === 'none';
       chamferRect(ctx, px, py, pillW, 18 * s, 3.5 * s);
       ctx.fillStyle = isEmpty ? 'rgba(14, 18, 24, 0.72)' : 'rgba(12, 28, 42, 0.88)'; ctx.fill();
       ctx.strokeStyle = isEmpty ? 'rgba(100, 120, 138, 0.45)' : rm.color; ctx.lineWidth = 1.1 * s; ctx.stroke();
-      ctx.textAlign = 'center'; ctx.font = `900 ${Math.round(9 * s)}px monospace`;
+      ctx.textAlign = 'center'; ctx.font = `900 ${Math.round(8.8 * s)}px monospace`;
       ctx.fillStyle = isEmpty ? '#6c7e90' : rm.color;
       ctx.fillText(`${sl.short}${item && item.tier > 0 ? '+' + item.tier : ''}`, px + pillW * 0.5, py + 12.5 * s);
     });

@@ -8,13 +8,14 @@ import {
   isStarterFreePart, computeModularCombatStats,
 } from './world-state.js';
 
-// Crisp Game-Native SVG Blueprint Silhouettes (NO emojis anywhere!)
+// Crisp Game-Native SVG Blueprint Silhouettes (7 Equipment Slots, ZERO emojis!)
 const SLOT_SVG = {
   head: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M7 20V11L11 7h6l4 4v9H7z" fill="${c}" fill-opacity="0.14"/><path d="M14 9L5 3M14 9l9-6"/><rect x="10" y="13" width="8" height="2.6" fill="${c}" stroke="none"/></svg>`,
   body: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M6 6h16l-2 9-6 7-6-7L6 6z" fill="${c}" fill-opacity="0.14"/><path d="M10 10h8M14 6v16"/></svg>`,
   arms: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M4 9l6-3h8l6 3-2 7-5-1v7h-6v-7l-5 1-2-7z" fill="${c}" fill-opacity="0.14"/></svg>`,
   backpack: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M10 8h8v12h-8z" fill="${c}" fill-opacity="0.14"/><path d="M10 10L3 5v10l7 3M18 10l7-5v10l-7 3"/></svg>`,
-  weapon: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M5 23L21 7l3-3-1 5-16 16-2-2z" fill="${c}" fill-opacity="0.16"/><path d="M13 11l4 4"/></svg>`,
+  ranged: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M3 13h17l4-2v4l-4-1H12l-2 7H6l2-6H3v-2z" fill="${c}" fill-opacity="0.16"/><path d="M7 10h9"/></svg>`,
+  melee: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M5 23L21 7l3-3-1 5-16 16-2-2z" fill="${c}" fill-opacity="0.16"/><path d="M13 11l4 4"/></svg>`,
   shield: (c) => `<svg viewBox="0 0 28 28" fill="none" stroke="${c}" stroke-width="1.8"><path d="M14 3l9 4v7c0 6-4 9-9 11-5-2-9-5-9-11V7l9-4z" fill="${c}" fill-opacity="0.16"/><path d="M14 8v11M9 12h10"/></svg>`,
 };
 
@@ -59,7 +60,7 @@ export function createHangarUI(container, game) {
               SD GUNDAM<br/><span style="color:#ffbe42;font-size:44px;letter-spacing:8px;">NIGHT RAID</span>
             </div>
             <div style="margin-top:14px;font-size:11.5px;letter-spacing:2px;color:rgba(175,212,232,0.78);">
-              ${isStarter ? 'UNIT // LV.0 废土素体 (零推进 · 徒手开荒)' : `CUSTOM UNIT // ${stats.nonStarterCount}/6 实模武装 · ◆${profile.cores}`}
+              ${isStarter ? 'UNIT // 7槽白装废土机甲 (小手枪 · 铁管短刃 · 老旧推进包)' : `CUSTOM UNIT // ${stats.nonStarterCount}/7 实模武装 · ${stats.meleeStyleLabel} · ◆${profile.cores}`}
             </div>
           </div>
 
@@ -75,7 +76,7 @@ export function createHangarUI(container, game) {
               </button>
               <button class="cmd-trigger danger" id="btn-reset-save" style="padding:9px 18px;font-size:12px;">
                 <span class="keycap red">R</span>
-                <span>重置 LV.0 素体存档</span>
+                <span>重置白装新手存档</span>
               </button>
             </div>
 
@@ -133,11 +134,14 @@ export function createHangarUI(container, game) {
         ${row('攻击速度', Math.round(curStats.atkSpdMul * 100), Math.round(newStats.atkSpdMul * 100), '%')}
         ${row('远程攻击', curStats.wpnDmg, newStats.wpnDmg)}
         ${row('近战威力', curStats.meleeDmg, newStats.meleeDmg)}
+        ${candItem.slot === 'melee' ? row('近战破盾/失衡', curStats.meleeStagger, newStats.meleeStagger) : ''}
+        ${candItem.slot === 'melee' ? row('命中回能', curStats.meleeBoostGain, newStats.meleeBoostGain) : ''}
         ${row('U技能范围', curStats.uRange, newStats.uRange, 'm')}
         ${row('U技能威力', curStats.uPower, newStats.uPower)}
         ${newStats.uCd > 0 ? row('U技能冷却', curStats.uCd || 9, newStats.uCd, 's', true) : ''}
         ${row('I技能威力', curStats.iPower, newStats.iPower)}
-        <div style="margin-top:8px;font-size:9.5px;color:#ffe45e;letter-spacing:1px;">[左键点击] 立即焊装 · [右键] 分解换晶核</div>
+        ${candItem.slot === 'melee' ? `<div style="margin-top:4px;font-size:10px;color:#34d399;font-weight:900;">流派: ${newStats.meleeStyleLabel} · 2×破盾 · 命中回能</div>` : ''}
+        <div style="margin-top:7px;font-size:9.5px;color:#ffe45e;letter-spacing:1px;">[左键点击] 立即焊装 · [右键] 分解换晶核</div>
       </div>
     `;
   }
@@ -171,7 +175,7 @@ export function createHangarUI(container, game) {
 
     let mainContent = '';
     if (hangarTab === 'workshop') {
-      // LEFT COLUMN: 6 Spatial Callout Nodes connected via Live 3D Leader-Lines to your spinning .glb mech!
+      // LEFT COLUMN: 7 Spatial Callout Nodes connected via Live 3D Leader-Lines to your spinning .glb mech!
       const slotCallouts = MODULAR_SLOTS.map((sl) => {
         const it = profile.equippedSlots[sl.key];
         const rm = RARITY_META[it?.rarity || 'common'] || RARITY_META.common;
@@ -183,26 +187,26 @@ export function createHangarUI(container, game) {
 
         return `
           <div data-anchor-slot="${sl.key}" data-anchor-color="${rm.color}" data-filter-slot="${sl.key}"
-               style="position:relative;display:flex;align-items:center;gap:8px;padding:6px 9px;cursor:pointer;
+               style="position:relative;display:flex;align-items:center;gap:7px;padding:5px 8px;cursor:pointer;
                       background:${active ? 'rgba(54,42,14,0.88)' : 'rgba(5,12,20,0.78)'};
                       border-left:3px solid ${active ? '#ffe45e' : rm.color};
                       border-bottom:1px solid rgba(100,239,255,0.14);
                       clip-path:polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);">
-            <div style="width:30px;height:30px;flex-shrink:0;border:1px solid ${rm.color}55;background:rgba(4,9,15,0.9);display:flex;align-items:center;justify-content:center;">
-              ${SLOT_SVG[sl.key](rm.color)}
+            <div style="width:26px;height:26px;flex-shrink:0;border:1px solid ${rm.color}55;background:rgba(4,9,15,0.9);display:flex;align-items:center;justify-content:center;">
+              ${(SLOT_SVG[sl.key] || SLOT_SVG.melee)(rm.color)}
             </div>
             <div style="flex:1;min-width:0;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-                <span style="font-size:11.5px;font-weight:900;color:${rm.color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</span>
-                <span style="font-size:9px;color:#7ca4bc;">${sl.code}</span>
+                <span style="font-size:11px;font-weight:900;color:${rm.color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</span>
+                <span style="font-size:8.5px;color:#7ca4bc;">${sl.code}</span>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px;">
-                <span style="font-size:9.5px;color:${evo.color};font-weight:800;">${evo.label}${affCnt > 0 ? ` · ${affCnt}词条` : ''}</span>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
+                <span style="font-size:9px;color:${evo.color};font-weight:800;">${evo.label}${affCnt > 0 ? ` · ${affCnt}词条` : ''}</span>
                 <div style="display:flex;gap:4px;">
-                  ${!isStarter ? `<button data-unequip="${sl.key}" style="background:rgba(20,30,42,0.9);border:1px solid #476072;color:#b8d4e6;font-size:9px;padding:1px 5px;cursor:pointer;">入库</button>` : ''}
+                  ${!isStarter ? `<button data-unequip="${sl.key}" style="background:rgba(20,30,42,0.9);border:1px solid #476072;color:#b8d4e6;font-size:8.5px;padding:1px 5px;cursor:pointer;">入库</button>` : ''}
                   ${!isStarter && it.tier < 2
-                    ? `<button data-evolve="${sl.key}" ${canEvo ? '' : 'disabled'} style="background:${canEvo ? 'rgba(92,68,14,0.92)' : 'rgba(18,24,32,0.6)'};border:1px solid ${canEvo ? '#ffe45e' : '#354554'};color:${canEvo ? '#ffe45e' : '#667'};font-size:9px;font-weight:900;padding:1px 6px;cursor:${canEvo ? 'pointer' : 'not-allowed'};">进阶-${evo.costNext}◆</button>`
-                    : (!isStarter ? `<span style="font-size:9px;color:#ffe45e;font-weight:900;">MAX</span>` : '')}
+                    ? `<button data-evolve="${sl.key}" ${canEvo ? '' : 'disabled'} style="background:${canEvo ? 'rgba(92,68,14,0.92)' : 'rgba(18,24,32,0.6)'};border:1px solid ${canEvo ? '#ffe45e' : '#354554'};color:${canEvo ? '#ffe45e' : '#667'};font-size:8.5px;font-weight:900;padding:1px 5px;cursor:${canEvo ? 'pointer' : 'not-allowed'};">进阶-${evo.costNext}◆</button>`
+                    : (!isStarter ? `<span style="font-size:8.5px;color:#ffe45e;font-weight:900;">MAX</span>` : '')}
                 </div>
               </div>
             </div>
@@ -229,7 +233,7 @@ export function createHangarUI(container, game) {
                         border:1.5px solid ${isHov ? '#ffffff' : rm.color};
                         box-shadow:inset 0 0 12px ${rm.color}28;
                         clip-path:polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);">
-              <div style="width:32px;height:32px;">${SLOT_SVG[it.slot](rm.color)}</div>
+              <div style="width:32px;height:32px;">${(SLOT_SVG[it.slot] || SLOT_SVG.melee)(rm.color)}</div>
               <div style="font-size:9.5px;font-weight:900;color:${rm.color};margin-top:2px;letter-spacing:0.5px;">${KIT_TAG[it.partId] || it.partId}</div>
               ${it.tier > 0 ? `<span style="position:absolute;top:2px;right:4px;font-size:9px;font-weight:900;color:#ffe45e;">+${it.tier}</span>` : ''}
               ${dots ? `<span style="position:absolute;bottom:1px;left:4px;font-size:10px;color:#7dd3fc;line-height:1;">${dots}</span>` : ''}
@@ -246,8 +250,8 @@ export function createHangarUI(container, game) {
       mainContent = `
         ${renderStatDeltaHtml(hoveredItem)}
         <div style="display:flex;justify-content:space-between;align-items:center;flex:1;margin:8px 0;min-height:0;">
-          <!-- LEFT: 6 Spatial Socket Callouts (Tracked to 3D Mech via Canvas Leader Lines!) -->
-          <div style="width:246px;display:flex;flex-direction:column;gap:8px;">
+          <!-- LEFT: 7 Spatial Socket Callouts (Tracked to 3D Mech via Canvas Leader Lines!) -->
+          <div style="width:248px;display:flex;flex-direction:column;gap:5px;">
             ${slotCallouts}
           </div>
 
@@ -315,16 +319,16 @@ export function createHangarUI(container, game) {
       `;
     }
 
-    // BOTTOM LIVE RPG STAT TELEMETRY STRIP (Full visibility of SPD / ATK / ASPD / U-Skill / I-Skill!)
+    // BOTTOM LIVE RPG STAT TELEMETRY STRIP (Full visibility of SPD / ATK / ASPD / Melee Style / U-Skill / I-Skill!)
     const bottomTelemetry = `
-      <div class="hud-strip" style="display:flex;justify-content:space-between;align-items:center;padding:6px 16px;font-size:11px;font-weight:900;letter-spacing:0.8px;">
+      <div class="hud-strip" style="display:flex;justify-content:space-between;align-items:center;padding:6px 16px;font-size:10.8px;font-weight:900;letter-spacing:0.7px;">
         <span>HP <b style="color:#4ade80;">${stats.maxHp}</b></span>
         <span>移速 <b style="color:${stats.hasThrusters ? '#64efff' : '#ff9d48'};">${Math.round(stats.speedMul * 100)}%</b></span>
         <span>攻速 <b style="color:#64efff;">${Math.round(stats.atkSpdMul * 100)}%</b></span>
-        <span>远程 <b style="color:${stats.canRanged ? '#ffe45e' : '#ff6b52'};">${stats.canRanged ? stats.wpnDmg : '无枪'}</b></span>
-        <span>近战 <b style="color:#ffe45e;">${stats.meleeDmg} (${stats.meleeSteps}段)</b></span>
-        <span>U技能 <b style="color:#c084fc;">${stats.uSkillName}</b> ${stats.uSkill !== 'none' ? `(${stats.uRange}m / ${stats.uCd}s / 威力${stats.uPower})` : ''}</span>
-        <span>I必杀 <b style="color:#ffd84d;">${stats.iSkillName}</b> ${stats.iSkill !== 'none' ? `(${stats.iRange}m / 威力${stats.iPower})` : ''}</span>
+        <span>枪械[J] <b style="color:#ffe45e;">${stats.wpnDmg}</b></span>
+        <span>近战[K] <b style="color:#34d399;">${stats.meleeDmg} · ${stats.meleeStyleLabel}</b></span>
+        <span>U技能 <b style="color:#c084fc;">${stats.uSkillName}</b> ${stats.uSkill !== 'none' ? `(${stats.uRange}m/${stats.uCd}s)` : ''}</span>
+        <span>I必杀 <b style="color:#ffd84d;">${stats.iSkillName}</b> ${stats.iSkill !== 'none' ? `(${stats.iRange}m/威${stats.iPower})` : ''}</span>
       </div>
     `;
 

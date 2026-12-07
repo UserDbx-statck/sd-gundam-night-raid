@@ -113,9 +113,9 @@ export function createChunkWorld(profile) {
     if (cx === 0 && cz === 0) {
       // 3 very close, weak Rusted Starter Scouts (75~105 HP) so Lv.0 bare-fist walker can punch them down immediately!
       const starterSpots = [
-        { x: -72, z: -48, name: '生锈废土残兵 · SCRAP DRONE', hp: 80,  cnt: 1, kit: 'iron', dropGuaranteed: 'weapon' },
-        { x:  84, z: -56, name: '损坏铁卫斥候 · DAMAGED SCOUT', hp: 95,  cnt: 1, kit: 'iron', dropGuaranteed: 'backpack' },
-        { x:  18, z: -125, name: '废土铁卫双人组 · IRON PAIR',  hp: 120, cnt: 2, kit: 'iron', dropGuaranteed: 'arms' },
+        { x: -72, z: -48, name: '生锈废土残兵 · SCRAP DRONE', hp: 85,  cnt: 1, kit: 'iron', dropGuaranteed: 'ranged' },
+        { x:  84, z: -56, name: '损坏铁卫斥候 · DAMAGED SCOUT', hp: 95,  cnt: 1, kit: 'iron', dropGuaranteed: 'melee' },
+        { x:  18, z: -125, name: '废土铁卫双人组 · IRON PAIR',  hp: 125, cnt: 2, kit: 'iron', dropGuaranteed: 'backpack' },
         { x: -165, z: -155, name: '外围铁卫巡逻队 · IRON SQUAD', hp: 165, cnt: 2, kit: 'iron', dropGuaranteed: null },
         { x:  180, z:  140, name: '南坡铁卫巡逻队 · IRON SQUAD', hp: 165, cnt: 2, kit: 'iron', dropGuaranteed: null },
       ];
@@ -185,8 +185,8 @@ export function createChunkWorld(profile) {
             vaultLoot: {
               cores: 10 + lv * 9,
               parts: [
-                createPartItem(['weapon', 'backpack', 'arms', 'body'][Math.floor(rand() * 4)], garKit, Math.min(1, lv >= 4 ? 1 : 0)),
-                createPartItem(['head', 'shield', 'body', 'weapon'][Math.floor(rand() * 4)], garKit, 0),
+                createPartItem(['ranged', 'melee', 'backpack', 'arms', 'body'][Math.floor(rand() * 5)], garKit, Math.min(1, lv >= 4 ? 1 : 0)),
+                createPartItem(['head', 'shield', 'body', 'melee', 'ranged'][Math.floor(rand() * 5)], garKit, 0),
               ],
             },
           });

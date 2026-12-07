@@ -25,14 +25,15 @@ export const PAINT_SCHEMES = {
   imperial:  { id: 'imperial',  name: '曜黑鎏金', badge: 'LEGEND',   accent: '#ffcf5c' },
 };
 
-// Clean game-native slot definitions (NO emojis!)
+// Clean game-native 7-slot definitions (Ranged Gun [J] & Melee Blade/Polearm [K] independent!)
 export const MODULAR_SLOTS = [
   { key: 'head',     code: 'HD-01', label: '头部战盔', short: '头' },
   { key: 'body',     code: 'BD-02', label: '核心躯干', short: '躯' },
   { key: 'arms',     code: 'AM-03', label: '肩甲战臂', short: '臂' },
   { key: 'backpack', code: 'BP-04', label: '推进背包', short: '背' },
-  { key: 'weapon',   code: 'WP-05', label: '主手武装', short: '武' },
-  { key: 'shield',   code: 'SH-06', label: '副手盾甲', short: '盾' },
+  { key: 'ranged',   code: 'RG-05', label: '远程枪械', short: '枪' },
+  { key: 'melee',    code: 'ML-06', label: '近战武装', short: '刃' },
+  { key: 'shield',   code: 'SH-07', label: '副手盾甲', short: '盾' },
 ];
 
 export const PART_CATALOG = {
@@ -64,26 +65,43 @@ export const PART_CATALOG = {
     { id: 'abyss',    kit: 'abyss',    name: '渊狱焚天魔爪臂',   rarity: 'legendary' },
   ],
   backpack: [
-    { id: 'none',     kit: null,       name: '未装配背包',       rarity: 'common' },
+    { id: 'base',     kit: 'base',     name: '老旧民用推进包',   rarity: 'common' },
     { id: 'iron',     kit: 'iron',     name: '铁卫双喷口推进包', rarity: 'uncommon' },
-    { id: 'base',     kit: 'base',     name: '军工 4 喷口推进包', rarity: 'uncommon' },
     { id: 'crimson',  kit: 'crimson',  name: '赤曜 4 喷口短晶翼', rarity: 'rare' },
     { id: 'qinglong', kit: 'qinglong', name: '青龙疾风青翎翼',   rarity: 'rare' },
     { id: 'baihu',    kit: 'baihu',    name: '白虎雷光瞬影翼',   rarity: 'epic' },
     { id: 'goldwing', kit: 'gold',     name: '金翼·烈日大金翼',  rarity: 'legendary' },
     { id: 'abyss',    kit: 'abyss',    name: '渊狱·魔炎焚天翼',  rarity: 'legendary' },
   ],
-  weapon: [
-    { id: 'none',     kit: null,       name: '徒手格斗',         rarity: 'common' },
-    { id: 'iron',     kit: 'iron',     name: '铁卫重型实弹步枪', rarity: 'uncommon' },
-    { id: 'crimson',  kit: 'crimson',  name: '冰青透晶·方天画戟', rarity: 'rare' },
+  ranged: [
+    { id: 'base',     kit: null,       name: '废土生锈小手枪',   rarity: 'common' },
+    { id: 'iron',     kit: 'iron',     name: '铁卫实弹突击枪',   rarity: 'uncommon' },
+    { id: 'crimson',  kit: 'crimson',  name: '赤曜光束脉冲枪',   rarity: 'rare' },
+    { id: 'qinglong', kit: 'qinglong', name: '青龙疾风连发弩',   rarity: 'rare' },
+    { id: 'baihu',    kit: 'baihu',    name: '白虎雷电速射枪',   rarity: 'epic' },
+    { id: 'goldwing', kit: 'gold',     name: '金翼·烈日光束炮',  rarity: 'legendary' },
+    { id: 'abyss',    kit: 'abyss',    name: '渊狱·魔炎射线炮',  rarity: 'legendary' },
+  ],
+  melee: [
+    { id: 'base',     kit: null,       name: '废土铁管短刃',     rarity: 'common' },
+    { id: 'iron',     kit: 'iron',     name: '铁卫重型战斧',     rarity: 'uncommon' },
+    { id: 'crimson',  kit: 'crimson',  name: '赤曜·方天画戟',    rarity: 'rare' },
     { id: 'qinglong', kit: 'qinglong', name: '疾风·青龙偃月刀',  rarity: 'rare' },
     { id: 'baihu',    kit: 'baihu',    name: '雷电·亮银龙胆枪',  rarity: 'epic' },
-    { id: 'goldwing', kit: 'gold',     name: '鎏金礼仪·烈日长戟', rarity: 'legendary' },
+    { id: 'goldwing', kit: 'gold',     name: '鎏金·烈日长戟',    rarity: 'legendary' },
     { id: 'abyss',    kit: 'abyss',    name: '渊狱·灭世魔刃',    rarity: 'legendary' },
   ],
+  weapon: [
+    { id: 'none',     kit: null,       name: '空手',             rarity: 'common' },
+    { id: 'iron',     kit: 'iron',     name: '铁卫步枪',         rarity: 'uncommon' },
+    { id: 'crimson',  kit: 'crimson',  name: '赤曜方天画戟',     rarity: 'rare' },
+    { id: 'qinglong', kit: 'qinglong', name: '青龙偃月刀',       rarity: 'rare' },
+    { id: 'baihu',    kit: 'baihu',    name: '白虎龙胆枪',       rarity: 'epic' },
+    { id: 'goldwing', kit: 'gold',     name: '金翼烈日长戟',     rarity: 'legendary' },
+    { id: 'abyss',    kit: 'abyss',    name: '赤狱灭世魔刃',     rarity: 'legendary' },
+  ],
   shield: [
-    { id: 'none',     kit: null,       name: '未装配盾甲',       rarity: 'common' },
+    { id: 'base',     kit: null,       name: '废土铁皮小盾',     rarity: 'common' },
     { id: 'iron',     kit: 'iron',     name: '铁卫铆钉装甲盾',   rarity: 'uncommon' },
     { id: 'crimson',  kit: 'crimson',  name: '赤曜龙纹臂盾',     rarity: 'rare' },
     { id: 'qinglong', kit: 'qinglong', name: '青龙御风玉盾',     rarity: 'rare' },
@@ -315,7 +333,8 @@ export function createModularMechaLibrary(gl) {
     const paint = build.paint || 'original';
     const needed = new Set();
     for (const s of MODULAR_SLOTS) {
-      const opt = PART_CATALOG[s.key].find((o) => o.id === build[s.key]);
+      const val = build[s.key] ?? (s.key === 'ranged' || s.key === 'melee' ? build.weapon : null);
+      const opt = PART_CATALOG[s.key].find((o) => o.id === val);
       if (opt && opt.kit) needed.add(opt.kit);
     }
     const loaded = {};
@@ -334,8 +353,9 @@ export function createModularMechaLibrary(gl) {
 
   function drawArticulatedModularMecha(drawBucketFn, scratchMat, rootMat, torsoMat, build, anim = {}) {
     const paint = build.paint || 'original';
-    const getSlotKit = (slotKey) => {
-      const opt = PART_CATALOG[slotKey].find((o) => o.id === build[slotKey]);
+    const getSlotKit = (slotKey, overrideId = null) => {
+      const val = overrideId ?? build[slotKey];
+      const opt = PART_CATALOG[slotKey] && PART_CATALOG[slotKey].find((o) => o.id === val);
       if (!opt || !opt.kit) return null;
       return getLoadedSync(opt.kit, paint);
     };
@@ -344,7 +364,11 @@ export function createModularMechaLibrary(gl) {
     const headKit = getSlotKit('head');
     const armsKit = getSlotKit('arms');
     const bpKit = getSlotKit('backpack');
-    const wpnKit = getSlotKit('weapon');
+    // Support BOTH legacy 6-slot `build.weapon` AND new 7-slot `build.ranged` / `build.melee` (swaps visibly during melee!)
+    const activeWpnSlot = anim.preferMeleeMesh ? 'melee' : 'ranged';
+    const wpnKit = build.melee || build.ranged
+      ? (getSlotKit(activeWpnSlot) || getSlotKit(activeWpnSlot === 'melee' ? 'ranged' : 'melee'))
+      : getSlotKit('weapon');
     const shdKit = getSlotKit('shield');
     if (!bodyKit) return false;
 
