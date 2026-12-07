@@ -1036,15 +1036,38 @@ export function createGame3D(engine, audio) {
     const aimFwdDot = (player.vx * Math.sin(player.aimYaw) + player.vz * Math.cos(player.aimYaw)) / 34;
     const latDot = (player.vx * Math.cos(player.aimYaw) - player.vz * Math.sin(player.aimYaw)) / 34;
     player.aimFwdDot = aimFwdDot; player.aimLatDot = latDot;
-    player.bank += (clamp(playerStats.hasThrusters ? -latDot * 0.56 : 0, -0.65, 0.65) - player.bank) * Math.min(1, dt * 13);
-    player.pitch += (clamp(playerStats.hasThrusters ? aimFwdDot * 0.42 : (spd > 1.5 ? 0.10 : 0), -0.35, 0.54) - player.pitch) * Math.min(1, dt * 13);
-    player.wingOpen += ((hovering || player.dashT > 0 ? 1.15 : 0.25 + Math.min(0.55, spd / 44)) - player.wingOpen) * Math.min(1, dt * 11);
+    const moveBlend = clamp(spd / 4.2, 0, 1);
     if (playerStats.hasThrusters) {
+      player.bank += (clamp(-latDot * 0.56, -0.65, 0.65) - player.bank) * Math.min(1, dt * 13);
+      player.pitch += (clamp(aimFwdDot * 0.42, -0.35, 0.54) - player.pitch) * Math.min(1, dt * 13);
+      player.wingOpen += ((hovering || player.dashT > 0 ? 1.15 : 0.25 + Math.min(0.55, spd / 44)) - player.wingOpen) * Math.min(1, dt * 11);
       const targetLeg = (locked && aimFwdDot < -0.18) ? clamp(aimFwdDot * 0.65, -0.58, 0) : clamp(spd / 32 + (hovering ? 0.35 : 0), 0, 0.92);
       player.legSweep += (targetLeg - player.legSweep) * Math.min(1, dt * 11);
+      player.walkBlend = (player.walkBlend || 0) * Math.exp(-10 * dt);
     } else {
-      player.walkPhase += spd * dt * 0.85;
-      player.legSweep = spd > 1.0 ? Math.sin(player.walkPhase) * 0.55 : 0;
+      // Heavy full-body bipedal mecha march cycle (bold stride, torso rock, footstep dust & prints!)
+      const prevStepIdx = Math.floor(player.walkPhase / Math.PI);
+      if (spd > 0.6) {
+        player.walkPhase += Math.max(5.4, spd * 1.45) * dt;
+      }
+      player.walkBlend = (player.walkBlend || 0) + (moveBlend - (player.walkBlend || 0)) * Math.min(1, dt * 12);
+      const sPhase = Math.sin(player.walkPhase);
+      const cPhase = Math.cos(player.walkPhase);
+      player.legSweep = sPhase * 0.94 * player.walkBlend;
+      // Weighty left-right body rock onto each planted foot + forward march lean!
+      player.bank += (cPhase * 0.16 * player.walkBlend - player.bank) * Math.min(1, dt * 14);
+      player.pitch += ((0.14 + Math.abs(sPhase) * 0.11) * player.walkBlend - player.pitch) * Math.min(1, dt * 14);
+      player.wingOpen = 0.15;
+
+      // Trigger crisp footstep dust puff + dark boot footprint on every foot plant!
+      const curStepIdx = Math.floor(player.walkPhase / Math.PI);
+      if (spd > 1.2 && curStepIdx !== prevStepIdx) {
+        const side = (curStepIdx & 1) === 0 ? 1 : -1;
+        const fx = player.x + Math.cos(player.moveYaw) * side * 0.62;
+        const fz = player.z - Math.sin(player.moveYaw) * side * 0.62;
+        spawnDust(fx, 0.22, fz, -player.vx * 0.35, -player.vz * 0.35, 2, true);
+        engine.stampScorchBlast(fx, fz, 0.85, 0.36);
+      }
     }
 
     // Infinite movement — NO world boundary clamp! Only block impassable Deep Toxic Ocean when walking!
@@ -1319,9 +1342,18 @@ export function createGame3D(engine, audio) {
       }
       resolvePropCollisions(e);
       const spd = Math.hypot(e.vx, e.vz);
-      if (spd > 2) e.moveYaw = wrapAngle(e.moveYaw + wrapAngle(Math.atan2(e.vx, e.vz) - e.moveYaw) * Math.min(1, dt * 7));
-      e.pitch = e.brokenT > 0 ? -0.35 : clamp(spd / 45, 0, 0.28);
-      e.legSweep = clamp(spd / 30, 0, 0.55);
+      if (spd > 1.5) e.moveYaw = wrapAngle(e.moveYaw + wrapAngle(Math.atan2(e.vx, e.vz) - e.moveYaw) * Math.min(1, dt * 7));
+      const eHasJet = e.glbBuild && e.glbBuild.backpack && e.glbBuild.backpack !== 'none';
+      if (!eHasJet) {
+        e.walkPhase = (e.walkPhase || 0) + (spd > 0.6 ? Math.max(4.8, spd * 1.4) * dt : 0);
+        e.walkBlend = clamp(spd / 4.0, 0, 1);
+        e.legSweep = Math.sin(e.walkPhase) * 0.88 * e.walkBlend;
+        e.bank = Math.cos(e.walkPhase) * 0.14 * e.walkBlend;
+        e.pitch = e.brokenT > 0 ? -0.35 : (0.12 + Math.abs(Math.sin(e.walkPhase)) * 0.10) * e.walkBlend;
+      } else {
+        e.pitch = e.brokenT > 0 ? -0.35 : clamp(spd / 45, 0, 0.28);
+        e.legSweep = clamp(spd / 30, 0, 0.55);
+      }
       e.wingOpen = isBoss ? 0.58 + Math.min(0.4, spd / 40) : 0.2;
     }
 
@@ -1444,8 +1476,9 @@ export function createGame3D(engine, audio) {
 
     const spd = player ? Math.hypot(player.vx, player.vz) : 0;
     const isCombat = !!engagement;
-    cam.targetHeight = isCombat ? (48 * cam.zoomOffset) : ((94 + Math.min(14, spd * 0.25)) * cam.zoomOffset);
-    cam.targetBackZ  = isCombat ? (32 * cam.zoomOffset) : ((63 + Math.min(9, spd * 0.16)) * cam.zoomOffset);
+    const isWalkingOnly = playerStats && !playerStats.hasThrusters;
+    cam.targetHeight = isCombat ? (48 * cam.zoomOffset) : ((isWalkingOnly ? 66 : (94 + Math.min(14, spd * 0.25))) * cam.zoomOffset);
+    cam.targetBackZ  = isCombat ? (32 * cam.zoomOffset) : ((isWalkingOnly ? 44 : (63 + Math.min(9, spd * 0.16))) * cam.zoomOffset);
     const zoomRate = 1 - Math.exp(-7.2 * rawDt);
     cam.height += (cam.targetHeight - cam.height) * zoomRate;
     cam.backZ  += (cam.targetBackZ  - cam.backZ)  * zoomRate;
@@ -1583,7 +1616,12 @@ export function createGame3D(engine, audio) {
     const glbScale = 0.88 * m.scale;
     const pbrOpts = isGhost ? { tint: ghostCol, alpha: ghostAlpha, flash: 0 } : { tint: [1, 1, 1], alpha: 1.0, flash: m.flashT > 0 ? 1.0 : 0.0 };
     engine.beginPBRMeshes();
-    const baseY = Math.max(0.05, m.y - 0.72);
+    const isWalker = m === player ? !playerStats.hasThrusters : (!buildToDraw.backpack || buildToDraw.backpack === 'none');
+    const wBlend = isWalker ? (m.walkBlend ?? (Math.hypot(m.vx || 0, m.vz || 0) > 0.8 ? 1 : 0)) : 0;
+    const wSin = isWalker ? Math.sin(m.walkPhase || 0) * wBlend : 0;
+    const wBounce = isWalker ? Math.abs(wSin) * 0.28 : 0;
+
+    const baseY = Math.max(0.05, m.y - 0.72) + wBounce;
     mat4Identity(mRoot);
     mat4Translate(mRoot, mRoot, m.x, baseY, m.z);
     mat4RotateY(mRoot, mRoot, m.moveYaw);
@@ -1600,28 +1638,35 @@ export function createGame3D(engine, audio) {
       else { armPitch = -1.75 + ease * 2.55; armYaw = -0.35 + ease * 0.72; armRoll = 0.28 - ease * 0.52; meleeTorsoYaw = -0.25 + ease * 0.55; }
     } else if (recoil > 0.01 || (m === player && input.chargeT > 0.15)) {
       armPitch = -0.82 - recoil * 0.32; armYaw = 0.14; armRoll = 0.12;
+    } else if (isWalker && wBlend > 0.05) {
+      // Bold counter-arm swing while marching (clearly visible from 56° bird's-eye camera!)
+      armPitch = -wSin * 0.78 - 0.14 * wBlend;
+      armYaw = -wSin * 0.22;
+      armRoll = 0.14 * wBlend;
     }
 
-    const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw;
+    // Torso pumps opposite to legs on each heavy footstep!
+    const walkTorsoTwist = (isWalker && m.meleeT <= 0) ? -wSin * 0.26 : 0;
+    const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw + walkTorsoTwist;
     mat4Translate(mTorso, mRoot, 0, 1.42, -0.03);
     mat4RotateY(mTorso, mTorso, torsoTwist);
     mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
     const gp = m.guardPose || 0, spd = Math.hypot(m.vx || 0, m.vz || 0);
-    const isWalker = m === player && !playerStats.hasThrusters;
     const anim = {
       legAngWpn: isWalker ? m.legSweep : (m.legSweep * 0.58 + Math.sin(time * 7.5) * 0.04),
       legAngShd: isWalker ? -m.legSweep : (m.legSweep * 0.42 - Math.sin(time * 7.5) * 0.04),
       legSplay: Math.abs(m.bank) * 0.18,
-      headYaw: clamp(-meleeTorsoYaw * 0.45 - (m.aimLatDot || 0) * 0.18, -0.35, 0.35),
+      headYaw: clamp(-meleeTorsoYaw * 0.45 - walkTorsoTwist * 0.65 - (m.aimLatDot || 0) * 0.18, -0.35, 0.35),
       headPitch: clamp(-m.pitch * 0.35, -0.22, 0.22),
       plumeSway: Math.sin(time * 5.2) * 0.08 + clamp(-(m.aimLatDot || 0) * 0.28, -0.32, 0.32),
       plumePitch: clamp(-spd * 0.012 - (m.dashT > 0 ? 0.28 : 0), -0.48, 0.15),
       wingFlare: 0.10 + m.wingOpen * 0.46 + Math.sin(time * 4.2) * 0.04,
       wingDrift: clamp((m.aimLatDot || 0) * 0.14, -0.18, 0.18),
       armPitch, armYaw, armRoll,
-      shYaw: -gp * 1.05 + Math.sin(time * 3.0) * 0.03,
-      shPitch: -gp * 0.58 - m.pitch * 0.18, shRoll: gp * 0.42,
+      shYaw: -gp * 1.05 + (isWalker && gp < 0.1 ? wSin * 0.22 : Math.sin(time * 3.0) * 0.03),
+      shPitch: -gp * 0.58 + (isWalker && gp < 0.1 ? wSin * 0.78 - 0.14 * wBlend : -m.pitch * 0.18),
+      shRoll: gp * 0.42 - (isWalker && gp < 0.1 ? 0.14 * wBlend : 0),
     };
 
     const drawn = modularLib.drawArticulatedModularMecha((bucket, mat) => engine.drawPBRMesh(bucket, mat, pbrOpts), mPart, mRoot, mTorso, buildToDraw, anim);
