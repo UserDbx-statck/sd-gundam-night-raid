@@ -126,7 +126,10 @@ function uploadPBRBucket(gl, floatArr, idxArr) {
  * Load a .glb binary file into WebGL 2 PBR VAOs grouped by optional classifier function.
  * @param {WebGL2RenderingContext} gl
  * @param {string} url
- * @param {{ classify?: (groupName: string) => string }} opts
+ * @param {{
+ *   classify?: (groupName: string, nodeName: string, matName: string) => string | null,
+ *   mapMaterial?: (matName: string, info: { col: number[], met: number, rough: number, em: number }, nodeName: string) => ({ col: number[], met: number, rough: number, em: number })
+ * }} opts
  */
 export async function loadGLB(gl, url, opts = {}) {
   const res = await fetch(url);
@@ -145,6 +148,7 @@ export async function loadGLB(gl, url, opts = {}) {
   const binBuffer = buf.slice(binOffset + 8, binOffset + 8 + binLen);
 
   const classify = opts.classify || (() => 'all');
+  const mapMaterial = opts.mapMaterial || null;
   const buckets = new Map(); // key -> { verts: [], indices: [], vertCount: 0 }
 
   function getBucket(key) {
@@ -171,9 +175,12 @@ export async function loadGLB(gl, url, opts = {}) {
 
     if (n.mesh !== undefined) {
       const mesh = gltf.meshes[n.mesh];
-      const bucketKey = classify(grp || nm);
       for (const prim of mesh.primitives) {
-        drawTasks.push({ prim, worldMat, bucketKey });
+        const mat = prim.material !== undefined ? gltf.materials[prim.material] : {};
+        const matName = (mat.name || '');
+        const bucketKey = classify(grp || nm, nm, matName);
+        if (!bucketKey) continue; // Allow filtering out primitives cleanly!
+        drawTasks.push({ prim, worldMat, bucketKey, nodeName: nm });
       }
     }
     if (n.children) {
@@ -211,16 +218,24 @@ export async function loadGLB(gl, url, opts = {}) {
 
     const mat = prim.material !== undefined ? gltf.materials[prim.material] : {};
     const pbr = mat.pbrMetallicRoughness || {};
-    const col = pbr.baseColorFactor || [0.7, 0.7, 0.7, 1];
-    const met = pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.5;
-    const rough = pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.35;
+    let col = pbr.baseColorFactor ? [...pbr.baseColorFactor] : [0.7, 0.7, 0.7, 1];
+    let met = pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.5;
+    let rough = pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.35;
     const emVec = mat.emissiveFactor || [0, 0, 0];
-    const matName = (mat.name || '').toLowerCase();
+    const rawMatName = mat.name || '';
+    const matName = rawMatName.toLowerCase();
     // Boost emissive glow for glowing gems/eyes/lights so HDR Bloom makes them shine in night combat!
     let em = Math.max(emVec[0], emVec[1], emVec[2]) * 6.5;
-    if (matName.includes('greenlight')) em = Math.max(em, 2.2);
-    else if (matName.includes('emerald')) em = Math.max(em, 0.75);
+    if (matName.includes('greenlight') || matName.includes('optic')) em = Math.max(em, 2.2);
+    else if (matName.includes('emerald') || matName.includes('exhaust')) em = Math.max(em, 1.15);
     else if (matName.includes('redlight')) em = Math.max(em, 0.35);
+
+    if (mapMaterial) {
+      const mapped = mapMaterial(rawMatName, { col, met, rough, em }, t.nodeName);
+      if (mapped) {
+        col = mapped.col; met = mapped.met; rough = mapped.rough; em = mapped.em;
+      }
+    }
 
     const m = t.worldMat;
     const nm = normalMat3(m);

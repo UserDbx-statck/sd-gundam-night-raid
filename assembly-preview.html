@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>赤曜机甲 · 四档品质进化 & 模块化自由拆装实时预览</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #050811; color: #ebf4ff;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+    }
+    #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+    #gl:active { cursor: grabbing; }
+
+    .top {
+      position: fixed; top: 12px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      pointer-events: none; z-index: 10;
+    }
+    .panel {
+      pointer-events: auto;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      padding: 6px 10px;
+      background: rgba(8, 13, 24, 0.82);
+      border: 1px solid rgba(110, 195, 255, 0.28);
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      backdrop-filter: blur(8px);
+    }
+    .badge {
+      font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 0.1em;
+      color: #6ef6ff; padding: 2px 7px; border: 1px solid rgba(110, 246, 255, 0.42);
+      background: rgba(60, 210, 255, 0.10);
+    }
+    .btn {
+      appearance: none; cursor: pointer;
+      border: 1px solid rgba(140, 185, 240, 0.24);
+      background: rgba(16, 26, 46, 0.72);
+      color: #a6bede; font-size: 12px; font-weight: 600;
+      padding: 5px 10px;
+      clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+      transition: all 0.15s ease;
+    }
+    .btn:hover { color: #fff; border-color: #6ef6ff; }
+    .btn.active { color: #fff; background: rgba(34, 112, 185, 0.72); border-color: #6ef6ff; box-shadow: 0 0 12px rgba(70, 210, 255, 0.28); }
+    .btn.t-common.active { background: rgba(88, 102, 116, 0.78); border-color: #cbd5e1; color: #fff; }
+    .btn.t-uncommon.active { background: rgba(24, 132, 92, 0.76); border-color: #5eead4; color: #fff; }
+    .btn.t-rare.active { background: rgba(188, 28, 48, 0.78); border-color: #ff6b7a; color: #fff; box-shadow: 0 0 12px rgba(255, 70, 95, 0.35); }
+    .btn.t-legend.active {
+      background: linear-gradient(135deg, rgba(220, 140, 20, 0.80), rgba(20, 155, 195, 0.80));
+      border-color: #ffe066; color: #fff; box-shadow: 0 0 16px rgba(255, 210, 70, 0.42);
+    }
+
+    .link {
+      pointer-events: auto; text-decoration: none; color: #9ab4d6; font-size: 12px; font-weight: 600;
+      padding: 7px 11px; background: rgba(8, 13, 24, 0.82); border: 1px solid rgba(110, 190, 255, 0.28);
+    }
+    .link:hover { color: #fff; border-color: #6ef6ff; }
+
+    /* Right Modular Part Toggle Rack */
+    .rack {
+      position: fixed; top: 68px; right: 14px; width: 204px;
+      padding: 10px 11px;
+      background: rgba(8, 13, 24, 0.78);
+      border: 1px solid rgba(110, 195, 255, 0.28);
+      border-right: 3px solid #6ef6ff;
+      backdrop-filter: blur(8px);
+      z-index: 9;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .rack.hidden { opacity: 0; pointer-events: none; transform: translateX(16px); }
+    .rack-title {
+      font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.12em;
+      color: #6ef6ff; margin-bottom: 8px; border-bottom: 1px solid rgba(110, 195, 255, 0.2); padding-bottom: 4px;
+    }
+    .part-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 5px 7px; margin-bottom: 4px;
+      background: rgba(18, 28, 48, 0.65); border: 1px solid rgba(130, 170, 220, 0.18);
+      font-size: 12px; color: #9eb6d6; cursor: pointer; transition: all 0.14s ease;
+    }
+    .part-row:hover { border-color: rgba(110, 246, 255, 0.55); color: #fff; }
+    .part-row.on {
+      background: rgba(24, 68, 102, 0.68); border-color: #5eead4; color: #fff;
+    }
+    .part-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: #334155;
+    }
+    .part-row.on .part-dot { background: #5eead4; box-shadow: 0 0 8px #5eead4; }
+    .part-row.ion.on { background: linear-gradient(135deg, rgba(160, 95, 16, 0.72), rgba(14, 118, 148, 0.72)); border-color: #ffe066; }
+    .part-row.ion.on .part-dot { background: #ffe066; box-shadow: 0 0 10px #ffe066; }
+
+    /* Bottom Legend & Camera Controls */
+    .tier-strip {
+      position: fixed; bottom: 102px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 12px; pointer-events: none; z-index: 8;
+      transition: opacity 0.2s ease;
+    }
+    .tier-strip.hidden { opacity: 0; }
+    .tier-card {
+      width: 170px; padding: 6px 10px; text-align: center;
+      background: rgba(7, 12, 22, 0.76); border-top: 2px solid #94a3b8;
+      backdrop-filter: blur(6px);
+    }
+    .tier-card.c1 { border-top-color: #cbd5e1; }
+    .tier-card.c2 { border-top-color: #34d399; }
+    .tier-card.c3 { border-top-color: #f43f5e; }
+    .tier-card.c4 { border-top-color: #facc15; }
+    .tier-card b { display: block; font-size: 12px; color: #fff; }
+    .tier-card span { font-size: 10px; color: #9ab4d6; }
+
+    .bottom {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center;
+      padding: 7px 12px;
+      background: rgba(8, 13, 24, 0.84);
+      border: 1px solid rgba(110, 190, 255, 0.28);
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px);
+      backdrop-filter: blur(8px); z-index: 10;
+      max-width: calc(100vw - 24px);
+    }
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(5, 8, 17, 0.92); font-size: 15px; letter-spacing: 0.08em; color: #6ef6ff; z-index: 20;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="loading">正在从 赤曜机甲-精修版.glb 提取四档品质模型与独立可拆装部件...</div>
+
+  <header class="top">
+    <div class="panel">
+      <span class="badge">MODULAR · 4-TIER LAB</span>
+      <button class="btn active" data-mode="lineup">★ 四档同屏进化 [0]</button>
+      <button class="btn t-common" data-mode="common">⚪ 普通素体 [1]</button>
+      <button class="btn t-uncommon" data-mode="uncommon">🟢 罕见改装 [2]</button>
+      <button class="btn t-rare" data-mode="rare">🟣 稀有赤曜 [3]</button>
+      <button class="btn t-legend" data-mode="legendary">🟡 传说觉醒·离子 [4]</button>
+    </div>
+    <div class="panel">
+      <a class="link" href="./glb-preview.html">GLB检视</a>
+      <a class="link" href="./index.html">主游戏</a>
+    </div>
+  </header>
+
+  <aside class="rack hidden" id="partRack">
+    <div class="rack-title">MODULAR SOCKET TOGGLES</div>
+    <div class="part-row on" data-part="plumes"><span>头饰 · 双白雉鸡翎</span><i class="part-dot"></i></div>
+    <div class="part-row on" data-part="crystals"><span>肩部 · 冰青肩晶焰</span><i class="part-dot"></i></div>
+    <div class="part-row on" data-part="backpack"><span>背部 · 4喷口重装背包</span><i class="part-dot"></i></div>
+    <div class="part-row on" data-part="backWings"><span>背翼 · 透晶短战翼</span><i class="part-dot"></i></div>
+    <div class="part-row on" data-part="weapon"><span>主手 · 冰青方天画戟</span><i class="part-dot"></i></div>
+    <div class="part-row on" data-part="shield"><span>副手 · 龙纹臂盾</span><i class="part-dot"></i></div>
+    <div class="part-row ion" data-part="ionFx"><span>觉醒 · 实时离子光效</span><i class="part-dot"></i></div>
+  </aside>
+
+  <div class="tier-strip" id="tierStrip">
+    <div class="tier-card c1"><b>⚪ 普通 · 废土素体</b><span>提取原型骨架 · 哑光军工涂装</span></div>
+    <div class="tier-card c2"><b>🟢 罕见 · 精锐改装</b><span>战术烤漆 + 4喷口背包 + 臂盾</span></div>
+    <div class="tier-card c3"><b>🟣 稀有 · 赤曜吕布</b><span>电镀红黑 + 雉鸡翎 + 冰青画戟</span></div>
+    <div class="tier-card c4"><b>🟡 传说 · 星宿觉醒</b><span>高亮晶脉 + 实时离子粒子电弧</span></div>
+  </div>
+
+  <footer class="bottom">
+    <button class="btn active" data-preset="hero">英雄 3/4</button>
+    <button class="btn" data-preset="front">正面</button>
+    <button class="btn" data-preset="side">侧面 90°</button>
+    <button class="btn" data-preset="back">背面 180°</button>
+    <button class="btn" data-preset="game56">★ 56° 实机战场视角</button>
+    <button class="btn active" id="btnLight">暗夜废土光 [L]</button>
+    <button class="btn" id="btnPixel">HD-2D 伪像素 [P]: 关</button>
+    <button class="btn active" id="btnSpin">自动旋转 [Space]: 关</button>
+  </footer>
+
+  <script type="module">
+    import {
+      mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4LookAt,
+      mat4Translate, mat4RotateY, mat4RotateX, mat4RotateZ, clamp,
+    } from './src/math.js';
+    import { loadGLB } from './src/glb-loader.js';
+
+    const canvas = document.getElementById('gl');
+    const loading = document.getElementById('loading');
+    const modeBtns = [...document.querySelectorAll('[data-mode]')];
+    const presetBtns = [...document.querySelectorAll('[data-preset]')];
+    const partRows = [...document.querySelectorAll('[data-part]')];
+    const partRack = document.getElementById('partRack');
+    const tierStrip = document.getElementById('tierStrip');
+    const btnLight = document.getElementById('btnLight');
+    const btnPixel = document.getElementById('btnPixel');
+    const btnSpin = document.getElementById('btnSpin');
+
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+    const hasFloat = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    const hdrFmt = hasFloat ? gl.RGBA16F : gl.RGBA8;
+    const hdrType = hasFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+    // ─── SHADERS ─────────────────────────────────────────────────────────────
+    const PBR_VS = `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNorm;
+    layout(location=2) in vec3 aCol;
+    layout(location=3) in vec3 aPbr;
+    uniform mat4 uModel;
+    uniform mat4 uViewProj;
+    out vec3 vW; out vec3 vN; out vec3 vC; out vec3 vP;
+    void main() {
+      vec4 wp = uModel * vec4(aPos, 1.0);
+      vW = wp.xyz;
+      vN = normalize(mat3(uModel) * aNorm);
+      vC = aCol; vP = aPbr;
+      gl_Position = uViewProj * wp;
+    }`;
+
+    const PBR_FS = `#version 300 es
+    precision highp float;
+    in vec3 vW; in vec3 vN; in vec3 vC; in vec3 vP;
+    uniform vec3 uCamPos;
+    uniform int uLightMode;
+    uniform float uIonBoost; // >0 on Legendary for live pulsing plasma rim & energy veins!
+    uniform float uTime;
+    out vec4 o;
+
+    vec3 evalLight(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 a, float met, float r) {
+      vec3 H = normalize(L + V);
+      float ndl = max(dot(N, L), 0.0);
+      if (ndl <= 0.0) return vec3(0.0);
+      float ndh = max(dot(N, H), 0.0);
+      float vdh = max(dot(V, H), 0.0);
+      vec3 F0 = mix(vec3(0.04), a, met);
+      vec3 F = F0 + (1.0 - F0) * pow(1.0 - vdh, 5.0);
+      float sp = mix(155.0, 14.0, r * r);
+      vec3 spec = F * pow(ndh, sp) * ((sp + 8.0) / 25.1327) * 0.42;
+      float coat = pow(ndh, 110.0) * (1.0 - r) * 0.52;
+      return (a * (1.0 - met * 0.82) * 0.96 + spec + vec3(coat)) * lCol * ndl;
+    }
+
+    void main() {
+      vec3 N = normalize(vN);
+      if (!gl_FrontFacing) N = -N;
+      vec3 V = normalize(uCamPos - vW);
+      float ndv = max(dot(N, V), 0.001);
+      vec3 a = vC; float met = vP.x; float r = clamp(vP.y, 0.08, 0.95); float em = vP.z;
+
+      vec3 R = reflect(-V, N);
+      float env = smoothstep(0.08, 0.65, R.y) * 0.20 + smoothstep(-0.12, 0.14, R.y) * smoothstep(0.38, 0.12, R.y) * 0.25;
+      vec3 col = vec3(0.0);
+
+      if (uLightMode == 1) {
+        vec3 hemi = mix(vec3(0.10, 0.11, 0.14), vec3(0.35, 0.38, 0.44), N.y * 0.5 + 0.5);
+        col += a * hemi * (1.0 - met * 0.45) + mix(vec3(0.85), a * 1.4, met) * env * 1.15;
+        col += evalLight(N, V, normalize(vec3(0.55, 0.78, 0.62)), vec3(1.42, 1.38, 1.32), a, met, r);
+        col += evalLight(N, V, normalize(vec3(-0.72, 0.42, 0.48)), vec3(0.68, 0.80, 1.00), a, met, r);
+        col += evalLight(N, V, normalize(vec3(-0.20, 0.55, -0.82)), vec3(0.85, 0.92, 1.08), a, met, r);
+      } else {
+        vec3 hemi = mix(vec3(0.03, 0.04, 0.06), vec3(0.11, 0.16, 0.28), N.y * 0.5 + 0.5);
+        col += a * hemi * (1.0 - met * 0.4) + mix(vec3(0.55, 0.75, 1.0), a * 1.45, met) * env * 0.95;
+        col += evalLight(N, V, normalize(vec3(0.42, 0.82, 0.54)), vec3(1.15, 1.24, 1.50), a, met, r);
+        col += evalLight(N, V, normalize(vec3(-0.72, 0.15, 0.58)), vec3(0.82, 0.44, 0.18), a, met, r);
+        col += evalLight(N, V, normalize(vec3(0.55, 0.35, -0.78)), vec3(0.30, 0.88, 1.22), a, met, r);
+        float fres = pow(1.0 - ndv, 3.0);
+        col += mix(vec3(0.30, 0.76, 1.0), a * 1.45 + 0.14, 0.42) * fres * 0.56;
+      }
+
+      if (em > 0.01) {
+        float pulse = 1.0 + uIonBoost * 0.35 * sin(uTime * 6.5 + vW.y * 2.5);
+        col += a * em * (2.2 + uIonBoost * 1.3) * pulse;
+      }
+
+      // Legendary Live Ion Rim & Energy Scanline Pulse!
+      if (uIonBoost > 0.01) {
+        float fresIon = pow(1.0 - ndv, 2.3);
+        float wave = 0.65 + 0.35 * sin(vW.y * 5.2 - uTime * 7.5);
+        vec3 ionCol = mix(vec3(0.15, 0.95, 1.0), vec3(1.0, 0.78, 0.20), 0.35 + 0.35 * sin(uTime * 3.0 + vW.y));
+        col += ionCol * fresIon * wave * 1.35 * uIonBoost;
+      }
+
+      o = vec4(col, 1.0);
+    }`;
+
+    // Real-Time 3D Glowing Ion Particles & Electric Arcs Shader (Additive HDR!)
+    const FX_VS = `#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec2 aUV;
+    layout(location=2) in vec4 aCol;
+    uniform mat4 uViewProj;
+    out vec2 vUV; out vec4 vCol;
+    void main() { vUV = aUV; vCol = aCol; gl_Position = uViewProj * vec4(aPos, 1.0); }`;
+
+    const FX_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV; in vec4 vCol;
+    uniform int uMode; // 0 = soft radial ion orb/spark, 1 = electric plasma arc ribbon
+    out vec4 o;
+    void main() {
+      if (uMode == 0) {
+        vec2 d = vUV * 2.0 - 1.0;
+        float r2 = dot(d, d);
+        if (r2 > 1.0) discard;
+        float glow = pow(1.0 - r2, 2.1);
+        float core = smoothstep(0.28, 0.0, r2);
+        o = vec4(vCol.rgb * (glow + core * 1.6), vCol.a * glow);
+      } else {
+        float edge = sin(clamp(vUV.y, 0.0, 1.0) * 3.14159265);
+        float core = pow(edge, 1.4);
+        o = vec4(vCol.rgb * (0.8 + core * 1.4), vCol.a * core);
+      }
+    }`;
+
+    const FLOOR_VS = `#version 300 es
+    precision highp float;
+    layout(location=0) in vec2 aXZ;
+    uniform mat4 uViewProj;
+    out vec3 vW;
+    void main() { vW = vec3(aXZ.x, 0.0, aXZ.y); gl_Position = uViewProj * vec4(vW, 1.0); }`;
+
+    const FLOOR_FS = `#version 300 es
+    precision highp float;
+    in vec3 vW;
+    uniform int uLightMode;
+    uniform int uCount;
+    uniform vec3 uPeds[4]; // x, z, radius
+    uniform vec3 uPedCols[4];
+    uniform float uTime;
+    out vec4 o;
+    void main() {
+      vec2 p = vW.xz;
+      float r = length(p);
+      float fade = smoothstep(42.0, 5.0, r);
+      vec2 g = abs(fract(p * 0.45 - 0.5) - 0.5) / fwidth(p * 0.45);
+      float line = 1.0 - min(min(g.x, g.y), 1.0);
+      vec3 col = uLightMode == 1
+        ? mix(vec3(0.06, 0.07, 0.085), vec3(0.13, 0.14, 0.16), fade) + vec3(0.10, 0.12, 0.15) * line * fade * 0.25
+        : mix(vec3(0.008, 0.012, 0.022), vec3(0.024, 0.032, 0.052), fade) + vec3(0.04, 0.14, 0.24) * line * fade * 0.42;
+      float pulse = 0.88 + 0.12 * sin(uTime * 3.0);
+      for (int i = 0; i < 4; i++) {
+        if (i >= uCount) break;
+        float d = length(p - uPeds[i].xy);
+        float rad = uPeds[i].z;
+        vec3 pc = uPedCols[i];
+        col += pc * exp(-pow((d - rad) * 10.0, 2.0)) * 0.95 * pulse;
+        col += pc * exp(-pow((d - rad * 1.24) * 14.0, 2.0)) * 0.45;
+        col += pc * exp(-d * d * 0.16) * (uLightMode == 1 ? 0.08 : 0.24);
+      }
+      o = vec4(col, 1.0);
+    }`;
+
+    const QUAD_VS = `#version 300 es
+    precision highp float;
+    const vec2 P[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+    out vec2 vUV;
+    void main() { vec2 p = P[gl_VertexID]; vUV = p*0.5+0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
+
+    const BRIGHT_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV; uniform sampler2D uS; out vec4 o;
+    void main() { vec3 c = texture(uS, vUV).rgb; float b = max(max(c.r,c.g),c.b); float s = clamp((b-0.88)/0.55,0.0,1.0); o = vec4(c*s*s, 1.0); }`;
+
+    const BLUR_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV; uniform sampler2D uT; uniform vec2 uD; out vec4 o;
+    void main() {
+      const float w[5] = float[5](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+      vec3 s = texture(uT, vUV).rgb * w[0];
+      for (int i = 1; i < 5; i++) { vec2 f = uD * float(i) * 1.65; s += (texture(uT, vUV+f).rgb + texture(uT, vUV-f).rgb) * w[i]; }
+      o = vec4(s, 1.0);
+    }`;
+
+    const COMP_FS = `#version 300 es
+    precision highp float;
+    in vec2 vUV;
+    uniform sampler2D uS; uniform sampler2D uB;
+    uniform int uLightMode; uniform int uPixelate; uniform vec2 uRes;
+    out vec4 o;
+    vec3 aces(vec3 x) { return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+    void main() {
+      vec2 uv = vUV;
+      if (uPixelate == 1) {
+        vec2 grid = vec2(384.0, 384.0 * (uRes.y / uRes.x));
+        uv = (floor(uv * grid) + 0.5) / grid;
+      }
+      vec3 col = texture(uS, uv).rgb + texture(uB, uv).rgb * (uLightMode == 1 ? 0.28 : 0.68);
+      vec2 d = vUV - 0.5;
+      col *= 1.0 - dot(d, d) * (uLightMode == 1 ? 0.22 : 0.38);
+      col = pow(aces(col * 1.06), vec3(1.0 / 2.2));
+      o = vec4(col, 1.0);
+    }`;
+
+    function mkProg(vs, fs) {
+      const p = gl.createProgram();
+      for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+        gl.attachShader(p, sh);
+      }
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    const pPbr = mkProg(PBR_VS, PBR_FS);
+    const pFx = mkProg(FX_VS, FX_FS);
+    const pFloor = mkProg(FLOOR_VS, FLOOR_FS);
+    const pBright = mkProg(QUAD_VS, BRIGHT_FS);
+    const pBlur = mkProg(QUAD_VS, BLUR_FS);
+    const pComp = mkProg(QUAD_VS, COMP_FS);
+
+    // Floor + FX Dynamic Buffer
+    const floorVao = gl.createVertexArray();
+    gl.bindVertexArray(floorVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-55,-55, 55,-55, 55,55, -55,-55, 55,55, -55,55]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+
+    const FX_MAX = 12000;
+    const fxBuf = new Float32Array(FX_MAX * 9);
+    const fxVao = gl.createVertexArray();
+    const fxVbo = gl.createBuffer();
+    gl.bindVertexArray(fxVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, fxBuf.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 36, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 20);
+    gl.bindVertexArray(null);
+    const emptyVao = gl.createVertexArray();
+
+    let sFbo, sTex, sDep, bFboA, bTexA, bFboB, bTexB, fw = 0, fh = 0, bw = 0, bh = 0;
+    function mkTex(w, h) {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, hdrFmt, w, h, 0, gl.RGBA, hdrType, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return t;
+    }
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(2, Math.floor(canvas.clientWidth * dpr));
+      const h = Math.max(2, Math.floor(canvas.clientHeight * dpr));
+      if (w === fw && h === fh) return;
+      canvas.width = w; canvas.height = h; fw = w; fh = h; bw = Math.max(2, w >> 1); bh = Math.max(2, h >> 1);
+      if (sFbo) {
+        gl.deleteFramebuffer(sFbo); gl.deleteTexture(sTex); gl.deleteRenderbuffer(sDep);
+        gl.deleteFramebuffer(bFboA); gl.deleteTexture(bTexA); gl.deleteFramebuffer(bFboB); gl.deleteTexture(bTexB);
+      }
+      sFbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, sFbo);
+      sTex = mkTex(w, h); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sTex, 0);
+      sDep = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, sDep);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sDep);
+      bFboA = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA);
+      bTexA = mkTex(bw, bh); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexA, 0);
+      bFboB = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB);
+      bTexB = mkTex(bw, bh); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexB, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    // ─── EXTRACT 4 TIER MODELS DIRECTLY FROM REFINED CRIMSON MECHA GLB! ──────
+    function classifyPart(_grp, nodeName, matName) {
+      if (nodeName === 'Wing L') return 'plumeL';
+      if (nodeName === 'Wing R') return 'plumeR';
+      if (nodeName === 'Backpack') return 'backpack';
+      if (nodeName === 'Wing_L') return 'backWingL';
+      if (nodeName === 'Wing_R') return 'backWingR';
+      if (nodeName === 'Weapon') return 'weapon';
+      if (nodeName === 'Shield') return 'shield';
+      if ((nodeName === 'Pauldron L' || nodeName === 'Pauldron R') && (matName === 'cyan' || matName === 'ice' || matName === 'teal')) {
+        return 'crystals';
+      }
+      return 'core';
+    }
+
+    const materialMappers = {
+      // ⚪ Common: Matte Wasteland Prototype Steel + Olive Military Frame!
+      common(matName, m) {
+        if (matName === 'red' || matName === 'redlight') return { col: [0.13, 0.17, 0.13], met: 0.36, rough: 0.56, em: 0 };
+        if (matName === 'ruby') return { col: [0.07, 0.09, 0.08], met: 0.40, rough: 0.58, em: 0 };
+        if (matName === 'gold' || matName === 'brass') return { col: [0.19, 0.21, 0.23], met: 0.52, rough: 0.48, em: 0 };
+        if (matName === 'white' || matName === 'pearl') return { col: [0.34, 0.37, 0.40], met: 0.28, rough: 0.52, em: 0 };
+        if (matName === 'optic' || matName === 'blue') return { col: [0.85, 0.42, 0.06], met: 0.20, rough: 0.28, em: 0.9 };
+        if (matName === 'cyan' || matName === 'ice' || matName === 'teal') return { col: [0.16, 0.19, 0.21], met: 0.45, rough: 0.50, em: 0 };
+        if (matName === 'exhaust') return { col: [0.75, 0.32, 0.08], met: 0.3, rough: 0.3, em: 0.55 };
+        return m;
+      },
+      // 🟢 Uncommon: Clean Painted Cobalt-Titanium Tactical Ace!
+      uncommon(matName, m) {
+        if (matName === 'red' || matName === 'redlight') return { col: [0.06, 0.18, 0.36], met: 0.64, rough: 0.32, em: 0 };
+        if (matName === 'ruby') return { col: [0.03, 0.09, 0.20], met: 0.68, rough: 0.30, em: 0 };
+        if (matName === 'gold' || matName === 'brass') return { col: [0.62, 0.66, 0.72], met: 0.78, rough: 0.25, em: 0 };
+        if (matName === 'optic' || matName === 'blue') return { col: [0.06, 0.86, 0.58], met: 0.2, rough: 0.18, em: 1.65 };
+        if (matName === 'cyan' || matName === 'ice' || matName === 'teal') return { col: [0.08, 0.55, 0.48], met: 0.45, rough: 0.25, em: 0.35 };
+        if (matName === 'exhaust') return { col: [0.10, 0.88, 0.62], met: 0.3, rough: 0.22, em: 1.4 };
+        return m;
+      },
+      // 🟣 Rare: Authentic Original Electroplated Crimson-Black Lu Bu!
+      rare(matName, m) {
+        if (matName === 'cyan' || matName === 'ice') return { ...m, em: Math.max(m.em, 0.55) };
+        return m;
+      },
+      // 🟡 Legendary: Awakened Star-Ion Overdrive (blazing cyan/gold crystal veins + live ion FX!)
+      legendary(matName, m) {
+        if (matName === 'gold' || matName === 'brass') return { col: [1.0, 0.56, 0.04], met: 0.82, rough: 0.18, em: 0.32 };
+        if (matName === 'redlight') return { col: [1.0, 0.06, 0.08], met: 0.78, rough: 0.18, em: 0.22 };
+        if (matName === 'cyan' || matName === 'ice' || matName === 'teal') return { col: [0.12, 0.88, 1.0], met: 0.35, rough: 0.12, em: 1.55 };
+        if (matName === 'optic' || matName === 'blue') return { col: [0.18, 0.92, 1.0], met: 0.18, rough: 0.12, em: 2.8 };
+        if (matName === 'exhaust') return { col: [0.22, 0.96, 1.0], met: 0.25, rough: 0.15, em: 2.4 };
+        return m;
+      },
+    };
+
+    const tiers = {};
+    for (const key of ['common', 'uncommon', 'rare', 'legendary']) {
+      tiers[key] = await loadGLB(gl, './assets/models/crimson-mecha.glb', {
+        classify: classifyPart,
+        mapMaterial: materialMappers[key],
+      });
+    }
+    loading.style.display = 'none';
+
+    const DEFAULT_PARTS = {
+      common:    { plumes: false, crystals: false, backpack: false, backWings: false, weapon: false, shield: false, ionFx: false },
+      uncommon:  { plumes: false, crystals: false, backpack: true,  backWings: false, weapon: false, shield: true,  ionFx: false },
+      rare:      { plumes: true,  crystals: true,  backpack: true,  backWings: true,  weapon: true,  shield: true,  ionFx: false },
+      legendary: { plumes: true,  crystals: true,  backpack: true,  backWings: true,  weapon: true,  shield: true,  ionFx: true  },
+    };
+
+    const st = {
+      mode: 'lineup', // 'lineup' | 'common' | 'uncommon' | 'rare' | 'legendary'
+      parts: { ...DEFAULT_PARTS.rare },
+      lightMode: 0,
+      pixelate: 0,
+      autoSpin: false,
+      preset: 'hero',
+      yaw: 0.14, pitch: 0.17, dist: 28.5, ty: 1.85,
+      tYaw: 0.14, tPitch: 0.17, tDist: 28.5, tTy: 1.85,
+      drag: false, lx: 0, ly: 0,
+    };
+
+    function syncRack() {
+      const isLineup = st.mode === 'lineup';
+      partRack.classList.toggle('hidden', isLineup);
+      tierStrip.classList.toggle('hidden', !isLineup);
+      for (const row of partRows) {
+        row.classList.toggle('on', !!st.parts[row.dataset.part]);
+      }
+      for (const b of modeBtns) b.classList.toggle('active', b.dataset.mode === st.mode);
+    }
+
+    function setPreset(p) {
+      st.preset = p;
+      const isLineup = st.mode === 'lineup';
+      for (const b of presetBtns) b.classList.toggle('active', b.dataset.preset === p);
+      if (p === 'hero') {
+        st.tYaw = isLineup ? 0.14 : 0.34;
+        st.tPitch = isLineup ? 0.17 : 0.20;
+        st.tDist = isLineup ? 28.5 : 10.6;
+        st.tTy = isLineup ? 1.85 : 2.15;
+      } else if (p === 'front') {
+        st.tYaw = 0.0; st.tPitch = 0.12; st.tDist = isLineup ? 27.5 : 9.8; st.tTy = 1.95;
+      } else if (p === 'side') {
+        st.tYaw = Math.PI * 0.5; st.tPitch = 0.12; st.tDist = isLineup ? 24.0 : 9.8; st.tTy = 2.05;
+      } else if (p === 'back') {
+        st.tYaw = Math.PI - (isLineup ? 0.12 : 0.24); st.tPitch = 0.17; st.tDist = isLineup ? 28.5 : 10.6; st.tTy = 1.95;
+      } else if (p === 'game56') {
+        st.tYaw = 0.10; st.tPitch = (56 * Math.PI) / 180; st.tDist = isLineup ? 31.5 : 18.5; st.tTy = 1.15;
+      }
+    }
+
+    function setMode(m) {
+      st.mode = m;
+      if (m !== 'lineup') st.parts = { ...DEFAULT_PARTS[m] };
+      syncRack();
+      setPreset(st.preset);
+    }
+
+    for (const b of modeBtns) b.addEventListener('click', () => setMode(b.dataset.mode));
+    for (const b of presetBtns) b.addEventListener('click', () => setPreset(b.dataset.preset));
+    for (const r of partRows) {
+      r.addEventListener('click', () => {
+        const k = r.dataset.part;
+        st.parts[k] = !st.parts[k];
+        syncRack();
+      });
+    }
+    btnLight.addEventListener('click', () => {
+      st.lightMode = st.lightMode ? 0 : 1;
+      btnLight.textContent = st.lightMode ? '模玩棚拍光 [L]' : '暗夜废土光 [L]';
+      btnLight.classList.toggle('active', !st.lightMode);
+    });
+    btnPixel.addEventListener('click', () => {
+      st.pixelate = st.pixelate ? 0 : 1;
+      btnPixel.textContent = st.pixelate ? 'HD-2D 伪像素 [P]: 开' : 'HD-2D 伪像素 [P]: 关';
+      btnPixel.classList.toggle('active', !!st.pixelate);
+    });
+    btnSpin.addEventListener('click', () => {
+      st.autoSpin = !st.autoSpin;
+      btnSpin.textContent = st.autoSpin ? '自动旋转 [Space]: 开' : '自动旋转 [Space]: 关';
+      btnSpin.classList.toggle('active', st.autoSpin);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === '0') setMode('lineup');
+      else if (e.key === '1') setMode('common');
+      else if (e.key === '2') setMode('uncommon');
+      else if (e.key === '3') setMode('rare');
+      else if (e.key === '4') setMode('legendary');
+      else if (e.key === 'l' || e.key === 'L') btnLight.click();
+      else if (e.key === 'p' || e.key === 'P') btnPixel.click();
+      else if (e.code === 'Space') { e.preventDefault(); btnSpin.click(); }
+    });
+
+    canvas.addEventListener('pointerdown', (e) => { st.drag = true; st.lx = e.clientX; st.ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!st.drag) return;
+      st.tYaw -= (e.clientX - st.lx) * 0.008;
+      st.tPitch = clamp(st.tPitch + (e.clientY - st.ly) * 0.007, 0.04, 1.44);
+      st.lx = e.clientX; st.ly = e.clientY;
+    });
+    canvas.addEventListener('pointerup', () => { st.drag = false; });
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); st.tDist = clamp(st.tDist * (1 + e.deltaY * 0.0011), 4.5, 38.0); }, { passive: false });
+
+    // Pre-seed live 3D Ion Particle Swarm (deterministic rich orbital + rising sparks!)
+    const ionSeeds = Array.from({ length: 85 }, (_, i) => ({
+      phase: (i / 85) * Math.PI * 2 + (i % 7) * 0.4,
+      rad: 1.05 + ((i * 37) % 100) / 100 * 1.45,
+      speed: 1.2 + ((i * 53) % 100) / 100 * 2.1,
+      rise: 0.45 + ((i * 29) % 100) / 100 * 0.95,
+      size: 0.07 + ((i * 19) % 100) / 100 * 0.12,
+      warm: (i % 4 === 0),
+    }));
+
+    let fxCount = 0;
+    function pushFxVert(x, y, z, u, v, r, g, b, a) {
+      if (fxCount >= FX_MAX) return;
+      const o = fxCount * 9;
+      fxBuf[o] = x; fxBuf[o+1] = y; fxBuf[o+2] = z;
+      fxBuf[o+3] = u; fxBuf[o+4] = v;
+      fxBuf[o+5] = r; fxBuf[o+6] = g; fxBuf[o+7] = b; fxBuf[o+8] = a;
+      fxCount++;
+    }
+    function pushFxQuad(p0, p1, p2, p3, r, g, b, a) {
+      if (fxCount + 6 > FX_MAX) return;
+      pushFxVert(p0[0],p0[1],p0[2], 0,0, r,g,b,a);
+      pushFxVert(p1[0],p1[1],p1[2], 1,0, r,g,b,a);
+      pushFxVert(p2[0],p2[1],p2[2], 1,1, r,g,b,a);
+      pushFxVert(p0[0],p0[1],p0[2], 0,0, r,g,b,a);
+      pushFxVert(p2[0],p2[1],p2[2], 1,1, r,g,b,a);
+      pushFxVert(p3[0],p3[1],p3[2], 0,1, r,g,b,a);
+    }
+
+    const proj = mat4Create(), view = mat4Create(), vp = mat4Create(), mMat = mat4Create(), mSub = mat4Create();
+    let last = performance.now(), t = 0;
+
+    function drawBucket(b, mat) {
+      if (!b || !b.indexCount) return;
+      gl.uniformMatrix4fv(gl.getUniformLocation(pPbr, 'uModel'), false, mat);
+      gl.bindVertexArray(b.vao);
+      gl.drawElements(gl.TRIANGLES, b.indexCount, gl.UNSIGNED_INT, 0);
+    }
+
+    function drawMechInstance(tierKey, xPos, parts, timeNow) {
+      const mdl = tiers[tierKey];
+      const G = mdl.groups;
+      const hover = parts.ionFx ? (Math.sin(timeNow * 3.0) * 0.11 + 0.18) : (Math.sin(timeNow * 2.1 + xPos) * 0.04 + 0.05);
+      gl.uniform1f(gl.getUniformLocation(pPbr, 'uIonBoost'), parts.ionFx ? 1.0 : 0.0);
+
+      mat4Identity(mMat);
+      mat4Translate(mMat, mMat, xPos, hover, 0);
+      drawBucket(G.core, mMat);
+      if (parts.crystals) drawBucket(G.crystals, mMat);
+      if (parts.backpack) drawBucket(G.backpack, mMat);
+      if (parts.weapon) drawBucket(G.weapon, mMat);
+      if (parts.shield) drawBucket(G.shield, mMat);
+
+      if (parts.plumes) {
+        const sway = Math.sin(timeNow * 3.6 + xPos) * 0.06;
+        for (const [k, sgn] of [['plumeL', -1], ['plumeR', 1]]) {
+          mat4Translate(mSub, mMat, sgn * 0.42, 3.12, -0.06);
+          mat4RotateZ(mSub, mSub, sgn * sway);
+          mat4RotateX(mSub, mSub, Math.cos(timeNow * 2.8) * 0.04);
+          mat4Translate(mSub, mSub, -sgn * 0.42, -3.12, 0.06);
+          drawBucket(G[k], mSub);
+        }
+      }
+      if (parts.backWings) {
+        const wfl = Math.sin(timeNow * 4.0) * 0.09 + (parts.ionFx ? 0.16 : 0);
+        for (const [k, sgn] of [['backWingL', -1], ['backWingR', 1]]) {
+          mat4Translate(mSub, mMat, sgn * 0.45, 1.80, -0.68);
+          mat4RotateY(mSub, mSub, sgn * wfl);
+          mat4Translate(mSub, mSub, -sgn * 0.45, -1.80, 0.68);
+          drawBucket(G[k], mSub);
+        }
+      }
+    }
+
+    function emitIonEffects(xPos, camRight, camUp, timeNow) {
+      // 1. Crisp Fine Spiraling & Rising 3D Ion Plasma Sparks (keeps face/armor crystal-clear!)
+      for (const s of ionSeeds) {
+        const ang = s.phase + timeNow * s.speed;
+        const yFrac = (timeNow * s.rise + s.phase * 0.3) % 1.0;
+        const y = 0.25 + yFrac * 4.35;
+        const r = (s.rad + 0.32) * (1.0 - yFrac * 0.25 + Math.sin(timeNow * 4.0 + s.phase) * 0.06);
+        const px = xPos + Math.cos(ang) * r;
+        const pz = Math.sin(ang) * r;
+        const sz = s.size * Math.sin(yFrac * Math.PI) * 0.72;
+        const col = s.warm ? [2.9, 1.95, 0.38] : [0.30, 2.55, 3.2];
+        const rx = camRight[0] * sz, ry = camRight[1] * sz, rz = camRight[2] * sz;
+        const ux = camUp[0] * sz, uy = camUp[1] * sz, uz = camUp[2] * sz;
+        pushFxQuad(
+          [px - rx - ux, y - ry - uy, pz - rz - uz],
+          [px + rx - ux, y + ry - uy, pz + rz - uz],
+          [px + rx + ux, y + ry + uy, pz + rz + uz],
+          [px - rx + ux, y - ry + uy, pz - rz + uz],
+          col[0], col[1], col[2], 0.90
+        );
+      }
+
+      // 2. Razor-Sharp 3D Electric Ion Arc Ribbons orbiting the outer perimeter!
+      const arcSegs = 32;
+      for (let ring = 0; ring < 2; ring++) {
+        const baseY = ring === 0 ? 1.35 : 2.65;
+        const baseR = ring === 0 ? 2.10 : 1.85;
+        const dir = ring === 0 ? 1 : -1;
+        const pts = [];
+        for (let i = 0; i <= arcSegs; i++) {
+          const frac = i / arcSegs;
+          const a = frac * Math.PI * 2 + timeNow * 2.6 * dir + ring * 1.7;
+          const jitter = Math.sin(frac * 28.0 + timeNow * 24.0 + ring * 5.0) * 0.12;
+          const jy = Math.cos(frac * 20.0 - timeNow * 19.0) * 0.18;
+          pts.push([
+            xPos + Math.cos(a) * (baseR + jitter),
+            baseY + jy + Math.sin(a * 2.0 + timeNow * 3.0) * 0.22,
+            Math.sin(a) * (baseR + jitter),
+          ]);
+        }
+        const halfW = 0.032;
+        const c = ring === 0 ? [0.35, 2.65, 3.3] : [2.9, 1.85, 0.35];
+        for (let i = 0; i < arcSegs; i++) {
+          const p0 = pts[i], p1 = pts[i + 1];
+          const ux = camUp[0] * halfW, uy = camUp[1] * halfW, uz = camUp[2] * halfW;
+          pushFxQuad(
+            [p0[0] - ux, p0[1] - uy, p0[2] - uz],
+            [p1[0] - ux, p1[1] - uy, p1[2] - uz],
+            [p1[0] + ux, p1[1] + uy, p1[2] + uz],
+            [p0[0] + ux, p0[1] + uy, p0[2] + uz],
+            c[0], c[1], c[2], 0.88
+          );
+        }
+      }
+    }
+
+    syncRack();
+    setPreset('hero');
+
+    function loop(now) {
+      const dt = Math.min((now - last) * 0.001, 0.05); last = now; t += dt;
+      resize();
+      if (st.autoSpin && !st.drag) st.tYaw += dt * 0.34;
+      const k = 1 - Math.exp(-dt * 8.5);
+      st.yaw += (st.tYaw - st.yaw) * k;
+      st.pitch += (st.tPitch - st.pitch) * k;
+      st.dist += (st.tDist - st.dist) * k;
+      st.ty += (st.tTy - st.ty) * k;
+
+      const cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
+      const cx = Math.sin(st.yaw) * cp * st.dist;
+      const cy = st.ty + sp * st.dist;
+      const cz = Math.cos(st.yaw) * cp * st.dist;
+
+      mat4Perspective(proj, (36 * Math.PI) / 180, fw / Math.max(1, fh), 0.2, 180);
+      mat4LookAt(view, cx, cy, cz, 0, st.ty, 0, 0, 1, 0);
+      mat4Multiply(vp, proj, view);
+      const camRight = [view[0], view[4], view[8]];
+      const camUp = [view[1], view[5], view[9]];
+
+      // Build active lineup list
+      const slots = st.mode === 'lineup'
+        ? [
+            { tier: 'common',    x: -7.5, parts: DEFAULT_PARTS.common,    pedCol: [0.55, 0.62, 0.72] },
+            { tier: 'uncommon',  x: -2.5, parts: DEFAULT_PARTS.uncommon,  pedCol: [0.16, 0.88, 0.58] },
+            { tier: 'rare',      x:  2.5, parts: DEFAULT_PARTS.rare,      pedCol: [1.0,  0.22, 0.32] },
+            { tier: 'legendary', x:  7.5, parts: DEFAULT_PARTS.legendary, pedCol: [1.0,  0.76, 0.16] },
+          ]
+        : [
+            {
+              tier: st.mode, x: 0, parts: st.parts,
+              pedCol: st.mode === 'common' ? [0.55, 0.62, 0.72]
+                    : st.mode === 'uncommon' ? [0.16, 0.88, 0.58]
+                    : st.mode === 'rare' ? [1.0, 0.22, 0.32]
+                    : [1.0, 0.76, 0.16],
+            },
+          ];
+
+      // ─── PASS 1: HDR SCENE ───
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sFbo);
+      gl.viewport(0, 0, fw, fh);
+      if (st.lightMode === 1) gl.clearColor(0.09, 0.10, 0.125, 1.0);
+      else gl.clearColor(0.008, 0.012, 0.024, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+
+      // Floor + Rarity Pedestal Glow Rings
+      gl.useProgram(pFloor);
+      gl.uniformMatrix4fv(gl.getUniformLocation(pFloor, 'uViewProj'), false, vp);
+      gl.uniform1i(gl.getUniformLocation(pFloor, 'uLightMode'), st.lightMode);
+      gl.uniform1f(gl.getUniformLocation(pFloor, 'uTime'), t);
+      gl.uniform1i(gl.getUniformLocation(pFloor, 'uCount'), slots.length);
+      const pedFlat = new Float32Array(12);
+      const colFlat = new Float32Array(12);
+      for (let i = 0; i < slots.length; i++) {
+        pedFlat[i*3] = slots[i].x; pedFlat[i*3+1] = 0; pedFlat[i*3+2] = 1.95;
+        colFlat[i*3] = slots[i].pedCol[0]; colFlat[i*3+1] = slots[i].pedCol[1]; colFlat[i*3+2] = slots[i].pedCol[2];
+      }
+      gl.uniform3fv(gl.getUniformLocation(pFloor, 'uPeds'), pedFlat);
+      gl.uniform3fv(gl.getUniformLocation(pFloor, 'uPedCols'), colFlat);
+      gl.bindVertexArray(floorVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+      // Draw Mecha Instances
+      gl.useProgram(pPbr);
+      gl.uniformMatrix4fv(gl.getUniformLocation(pPbr, 'uViewProj'), false, vp);
+      gl.uniform3f(gl.getUniformLocation(pPbr, 'uCamPos'), cx, cy, cz);
+      gl.uniform1i(gl.getUniformLocation(pPbr, 'uLightMode'), st.lightMode);
+      gl.uniform1f(gl.getUniformLocation(pPbr, 'uTime'), t);
+
+      for (const s of slots) drawMechInstance(s.tier, s.x, s.parts, t);
+
+      // Draw Real-Time Legendary Ion Particles & Plasma Arcs (Additive HDR!)
+      fxCount = 0;
+      for (const s of slots) {
+        if (s.parts.ionFx) emitIonEffects(s.x, camRight, camUp, t);
+      }
+      if (fxCount > 0) {
+        gl.useProgram(pFx);
+        gl.uniformMatrix4fv(gl.getUniformLocation(pFx, 'uViewProj'), false, vp);
+        gl.uniform1i(gl.getUniformLocation(pFx, 'uMode'), 0);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.depthMask(false);
+        gl.bindVertexArray(fxVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, fxVbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxBuf.subarray(0, fxCount * 9));
+        gl.drawArrays(gl.TRIANGLES, 0, fxCount);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+
+      // ─── PASS 2: BLOOM + ACES FILMIC COMPOSITE ───
+      gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(emptyVao);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.viewport(0, 0, bw, bh);
+      gl.useProgram(pBright); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.useProgram(pBlur);
+      const uD = gl.getUniformLocation(pBlur, 'uD');
+      for (let i = 0; i < 2; i++) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB); gl.bindTexture(gl.TEXTURE_2D, bTexA);
+        gl.uniform2f(uD, 1 / bw, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA); gl.bindTexture(gl.TEXTURE_2D, bTexB);
+        gl.uniform2f(uD, 0, 1 / bh); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, fw, fh);
+      gl.useProgram(pComp);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sTex); gl.uniform1i(gl.getUniformLocation(pComp, 'uS'), 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bTexA); gl.uniform1i(gl.getUniformLocation(pComp, 'uB'), 1);
+      gl.uniform1i(gl.getUniformLocation(pComp, 'uLightMode'), st.lightMode);
+      gl.uniform1i(gl.getUniformLocation(pComp, 'uPixelate'), st.pixelate);
+      gl.uniform2f(gl.getUniformLocation(pComp, 'uRes'), fw, fh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
