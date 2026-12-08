@@ -478,7 +478,48 @@ export function createHQMechaRenderer(gl) {
       drawPart(mTorso, 'crimson', 'shield', 'shield', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 1.15, 0.06, 0.28);
     }
 
-    // Complete Crimson halberd's rear shaft tail cleanly if equipped
+    // 6. Stowed / Holstered Backup Weapons on Back X-Rack (Rifle Left + Cannon Right) & Left Hip Scabbard (Saber / 6.4m Odachi)!
+    // Holstered weapons stay un-ignited ('none') until drawn into the right hand so elemental aura ignites on draw!
+    if (opts.showHolsters !== false) {
+      const zBack = b.backpack === 'crimson' ? -1.14 : -0.84;
+
+      // 6a. Stowed Rifle on Back-Left Diagonal Rack (symmetric Gundam X-Rack with Cannon, zero ground/head clipping!)
+      if (b.rifleId && b.rifleId !== 'none' && b.rifleId !== effWpn) {
+        mat4Translate(_mPart, mTorso, 0.42 + 0.48 * e, 1.54 + 0.25 * e, zBack - 0.55 * e);
+        mat4RotateZ(_mPart, _mPart, -0.56);
+        mat4RotateX(_mPart, _mPart, -Math.PI * 0.5 - 0.08);
+        drawSDWeapon(engine, b.rifleId, _mPart, colors, hitFlash, 0, 'none', timeSec);
+      }
+
+      // 6b. Stowed Heavy Cannon on Back-Right Diagonal Rack (forms symmetric Gundam X-Rack with Rifle!)
+      if (b.cannonId && b.cannonId !== 'none' && b.cannonId !== effWpn) {
+        mat4Translate(_mPart, mTorso, -0.42 - 0.48 * e, 1.60 + 0.28 * e, (zBack - 0.12) - 0.65 * e);
+        mat4RotateZ(_mPart, _mPart, 0.56);
+        mat4RotateX(_mPart, _mPart, -Math.PI * 0.5 - 0.10);
+        drawSDWeapon(engine, b.cannonId, _mPart, colors, hitFlash, 0, 'none', timeSec);
+      }
+
+      // 6c. Stowed Melee Saber / 6.4m Super-Long Odachi / Halberd on Left Hip (Astray Red-Frame Samurai Cross-Draw!)
+      if (b.meleeId && b.meleeId !== 'none' && b.meleeId !== effWpn) {
+        if (b.meleeId === 'crimson') {
+          // Mount Crimson Halberd cleanly on left hip scabbard axis
+          mat4Translate(_mPart, mRoot, 0.92 + 0.50 * e, 1.32, 0.18 + 0.22 * e);
+          mat4RotateY(_mPart, _mPart, 2.94);
+          mat4RotateX(_mPart, _mPart, -0.55);
+          mat4RotateX(_mPart, _mPart, CRIMSON_HALBERD_ALIGN.rx);
+          mat4RotateY(_mPart, _mPart, CRIMSON_HALBERD_ALIGN.ry);
+          mat4Translate(_mPart, _mPart, -hx, -hy, -hz);
+          drawBucketGroup(engine, kits.crimson.groups, 'weapon', 'weapon', _mPart, colors, hitFlash, 0, 'none', timeSec);
+        } else if (SD_WEAPON_CATALOG[b.meleeId]) {
+          mat4Translate(_mPart, mRoot, 0.92 + 0.50 * e, 1.32, 0.18 + 0.22 * e);
+          mat4RotateY(_mPart, _mPart, 2.94);
+          mat4RotateX(_mPart, _mPart, -0.55);
+          drawSDWeapon(engine, b.meleeId, _mPart, colors, hitFlash, 0, 'none', timeSec);
+        }
+      }
+    }
+
+    // Complete Crimson halberd's rear shaft tail cleanly if equipped in hand
     if (effWpn === 'crimson' && assets && assets.halberdTail) {
       engine.beginMeshes();
       const wCol = colors && colors.weapon && colors.weapon.primary ? hexToLinearRgb(colors.weapon.primary).map((c) => 0.42 + c * 1.1) : [1, 1, 1];

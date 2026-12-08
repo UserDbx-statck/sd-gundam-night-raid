@@ -17,7 +17,7 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
-import { evalMeleeComboPose } from './melee-poses.js';
+import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
@@ -209,6 +209,7 @@ function makeMech(cfg) {
     walkPhase: 0, walkBlend: 0, isBraking: false, brakeT: 0, boostDir: 1,
     fireAimT: 0, recoilKick: 0, heldFirearm: 'rifle', muzzlePos: null,
     handMat: null, activeWpnId: cfg.loadout?.build?.rifleId || 'rifle_01',
+    swapT: 0, swapDur: 0.24, swapToKind: 'rifle', swapLatched: true,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
     stagger: 0, maxStagger: cfg.isBoss ? 220 : 160, staggeredT: 0, chillT: 0,
     boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
@@ -499,6 +500,11 @@ function fireAutocannon(shooter, target) {
   const elId = shooter.loadout?.build?.element || 'none';
   const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
   const rDmg = (shooter.isPlayer ? 28 : 13) * (shooter.stats?.rangedDmgMul || 1.0);
+  const prevKind = shooter.activeWpnId ? SD_WEAPON_CATALOG[shooter.activeWpnId]?.family : null;
+  if (prevKind && prevKind !== 'rifle') {
+    shooter.swapT = 0.20; shooter.swapDur = 0.20; shooter.swapToKind = 'rifle';
+    if (shooter.isPlayer) { audio.weaponSwap('rifle'); spawnSparks(mx, my, mz, 6, [0.55, 2.2, 3.0], 10); }
+  }
   shooter.heldFirearm = 'rifle';
   shooter.muzzleT = 0.065;
   shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.4) : (shooter.team === 'player' ? [2.4, 1.95, 0.95] : [2.4, 0.85, 0.32]);
@@ -543,6 +549,11 @@ function fireHeavyCannon(shooter, target) {
   const elId = shooter.loadout?.build?.element || 'none';
   const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
   const cDmg = (shooter.isPlayer ? 115 : 52) * (shooter.stats?.cannonDmgMul || 1.0);
+  const prevKind = shooter.activeWpnId ? SD_WEAPON_CATALOG[shooter.activeWpnId]?.family : null;
+  if (prevKind && prevKind !== 'cannon') {
+    shooter.swapT = 0.22; shooter.swapDur = 0.22; shooter.swapToKind = 'cannon';
+    if (shooter.isPlayer) { audio.weaponSwap('cannon'); spawnSparks(mx, my, mz, 7, [2.4, 1.8, 0.55], 11); }
+  }
   shooter.heldFirearm = 'bazooka';
   shooter.muzzleT = 0.11; shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.5) : [2.6, 1.15, 0.32]; shooter.recoilT = 0.26;
   shooter.recoilKick = 1.35; shooter.fireAimT = 0.85;
@@ -607,6 +618,11 @@ function triggerMelee(shooter, target) {
   if (target && target.alive) {
     yaw = Math.atan2(target.x - shooter.x, target.z - shooter.z);
     dist = Math.hypot(target.x - shooter.x, target.z - shooter.z);
+  }
+  const prevKind = shooter.activeWpnId ? SD_WEAPON_CATALOG[shooter.activeWpnId]?.family : null;
+  if (prevKind && prevKind !== 'saber' && prevKind !== 'halberd' && shooter.isPlayer) {
+    audio.weaponSwap('saber');
+    spawnSparks(shooter.x, shooter.y + 1.25, shooter.z, 8, [0.55, 2.35, 3.1], 12);
   }
   shooter.meleeStep = shooter.meleeWindowT > 0 ? (shooter.meleeStep + 1) % 3 : 0;
   const heavy = shooter.meleeStep === 2;
@@ -1028,6 +1044,7 @@ function stepSimulation(dt) {
     if (m.iframeT > 0) m.iframeT -= dt;
     if (m.meleeT > 0) m.meleeT -= dt;
     if (m.meleeWindowT > 0) m.meleeWindowT -= dt;
+    if (m.swapT > 0) m.swapT = Math.max(0, m.swapT - dt);
     if (m.muzzleT > 0) m.muzzleT = Math.max(0, m.muzzleT - dt);
     if (m.recoilT > 0) m.recoilT = Math.max(0, m.recoilT - dt);
     if (m.fireAimT > 0) m.fireAimT = Math.max(0, m.fireAimT - dt);
@@ -1457,7 +1474,17 @@ function drawMechGLB(m) {
     wristPitch = -0.24; wristYaw = 0.20;
   }
 
-  const walkTorsoTwist = (wBlend > 0.05 && m.meleeT <= 0 && !aiming) ? -wSin * 0.20 : 0;
+  const swapPose = (m.swapT > 0 && m.meleeT <= 0 && !aiming)
+    ? evalWeaponSwapPose(m.swapToKind, clamp(1 - m.swapT / Math.max(0.01, m.swapDur), 0, 1))
+    : null;
+  if (swapPose) {
+    meleeTorsoYaw = swapPose.torsoYaw;
+    armPitch = swapPose.armPitch; armYaw = swapPose.armYaw; armRoll = swapPose.armRoll;
+    wristYaw = swapPose.wristYaw; wristPitch = swapPose.wristPitch;
+    shPitch = swapPose.shPitch; shYaw = swapPose.shYaw; shRoll = swapPose.shRoll;
+  }
+
+  const walkTorsoTwist = (wBlend > 0.05 && m.meleeT <= 0 && !aiming && !swapPose) ? -wSin * 0.20 : 0;
   const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw + walkTorsoTwist;
   mat4Translate(mTorso, mRoot, 0, 1.42, -0.03);
   mat4RotateY(mTorso, mTorso, torsoTwist);
@@ -1766,6 +1793,19 @@ function setKey(code, down) {
   else if (down && code === 'KeyK') input.meleeQueued = true;
   else if (down && code === 'KeyU') input.missileQueued = true;
   else if (down && code === 'KeyI') input.droneQueued = true;
+  else if (down && code === 'KeyQ' && player && player.alive) {
+    const b = player.loadout?.build;
+    if (b) {
+      const curFam = SD_WEAPON_CATALOG[b.weapon]?.family;
+      const nextId = curFam === 'rifle' ? (b.cannonId || 'cannon_03') : curFam === 'cannon' ? (b.meleeId || 'long_saber') : (b.rifleId || 'rifle_03');
+      const nextFam = SD_WEAPON_CATALOG[nextId]?.family || 'rifle';
+      b.weapon = nextId;
+      player.swapT = 0.30; player.swapDur = 0.30; player.swapToKind = nextFam;
+      player.fireAimT = 0;
+      audio.weaponSwap(nextFam);
+      spawnSparks(player.x, player.y + 1.35, player.z, 8, [0.55, 2.35, 3.1], 11);
+    }
+  }
   else if (down && code === 'KeyH') input.empQueued = true;
   else if (down && (code === 'Tab' || code === 'KeyO')) cycleLockTarget();
   else if (down && code === 'KeyT') toggleDrawer();

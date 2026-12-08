@@ -411,6 +411,34 @@ export function createAudio() {
     osc.start(now); osc.stop(now + 0.065);
   }
 
+  // Crisp mechanical magnetic-latch holster click + katana unsheathe shimmer on weapon swap!
+  function weaponSwap(kind = 'rifle') {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    // 1. Magnetic clamp snap click
+    const click = ctx.createOscillator();
+    click.type = 'square';
+    click.frequency.setValueAtTime(kind === 'cannon' ? 420 : 680, now);
+    click.frequency.exponentialRampToValueAtTime(140, now + 0.045);
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.09, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    click.connect(cg); cg.connect(ctx.destination);
+    click.start(now); click.stop(now + 0.055);
+
+    // 2. High-pitched metallic slide / unsheathe ring (extra crisp for Saber!)
+    const isBlade = kind === 'saber' || kind === 'halberd';
+    const ring = ctx.createOscillator();
+    ring.type = isBlade ? 'triangle' : 'sawtooth';
+    ring.frequency.setValueAtTime(isBlade ? 1680 : 320, now + 0.04);
+    ring.frequency.exponentialRampToValueAtTime(isBlade ? 3400 : 760, now + (isBlade ? 0.20 : 0.12));
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(isBlade ? 0.075 : 0.055, now + 0.04);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + (isBlade ? 0.24 : 0.14));
+    ring.connect(rg); rg.connect(ctx.destination);
+    ring.start(now + 0.04); ring.stop(now + (isBlade ? 0.25 : 0.15));
+  }
+
   return {
     unlock: ensure,
     setThruster,
@@ -434,6 +462,7 @@ export function createAudio() {
     spaBurst,
     warnBeep,
     lockBeep,
+    weaponSwap,
     toggleMute() {
       muted = !muted;
       if (muted && thrusterGain && ctx) thrusterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);

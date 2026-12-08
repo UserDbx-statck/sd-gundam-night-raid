@@ -7,8 +7,9 @@ import {
   mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ, clamp,
 } from './math.js';
 import { createGLEngine } from './gl-engine.js';
+import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
-import { evalMeleeComboPose } from './melee-poses.js';
+import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
 } from './weapon-pack.js';
@@ -21,6 +22,7 @@ import {
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
+const audio = createAudio();
 const gl = engine.gl;
 const assets = createSDAssets(gl);
 const hqRenderer = createHQMechaRenderer(gl);
@@ -56,8 +58,12 @@ const state = {
   flashT: 0,
   explode: 0,
   targetExplode: 0,
+  showHolsters: true,
   pose: 'idle',
   turntable: false,
+  // 2-phase quick-draw weapon swap state
+  swapT: 0, swapDur: 0.36, swapToKind: 'saber',
+  swapFromWpn: null, swapToWpn: null, swapLatched: true,
 };
 
 function persist() {
@@ -140,6 +146,34 @@ let hasHandMat = false;
 let activeDrawnWeapon = state.build.weapon;
 const slashes = [];
 const shots = [];
+const latchSparks = [];
+
+function spawnLatchSparks(x, y, z) {
+  for (let i = 0; i < 12; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 2.5 + Math.random() * 4.5;
+    latchSparks.push({
+      x, y, z,
+      vx: Math.cos(a) * sp, vy: (Math.random() - 0.2) * 4.5, vz: Math.sin(a) * sp,
+      r: 0.65, g: 2.35, b: 3.1, size: 0.14 + Math.random() * 0.10,
+      life: 0.24 + Math.random() * 0.14, maxLife: 0.38,
+    });
+  }
+}
+
+function triggerQuickSwap(targetWpnId) {
+  const prev = state.build.weapon;
+  if (!targetWpnId || targetWpnId === prev) return;
+  const spec = SD_WEAPON_CATALOG[targetWpnId];
+  const kind = spec ? spec.family : 'rifle';
+  state.swapFromWpn = prev;
+  state.swapToWpn = targetWpnId;
+  state.swapToKind = kind;
+  state.swapDur = 0.38;
+  state.swapT = state.swapDur;
+  state.swapLatched = false;
+  hqRenderer.ensureWeaponLoaded(targetWpnId);
+}
 
 function spawnPreviewSlash(stepIdx) {
   const el = WEAPON_ELEMENTS[state.build.element || 'none'] || WEAPON_ELEMENTS.none;
@@ -207,13 +241,26 @@ function stepAndRender(dt) {
   let shPitch = -0.12, shYaw = 0, shRoll = 0;
   let wingFlare = 0.14, jetOn = false;
 
-  // Determine effective preview weapon for current pose
-  let effWpn = state.build.weapon;
+  // Determine effective preview weapon for current pose (honoring mid-swap handoff at u = 0.44!)
+  let swapPose = null;
+  if (state.swapT > 0) {
+    state.swapT = Math.max(0, state.swapT - dt);
+    const su = clamp(1 - state.swapT / Math.max(0.01, state.swapDur), 0, 1);
+    swapPose = evalWeaponSwapPose(state.swapToKind, su);
+    if (swapPose.swapDone && !state.swapLatched) {
+      state.swapLatched = true;
+      elemVfx.clear();
+      audio.weaponSwap(state.swapToKind);
+      if (hasHandMat) spawnLatchSparks(mHand[12], mHand[13], mHand[14]);
+    }
+  }
+
+  let effWpn = (swapPose && !swapPose.swapDone && state.swapFromWpn) ? state.swapFromWpn : state.build.weapon;
   const curSpec = SD_WEAPON_CATALOG[effWpn];
-  if (state.pose === 'rifle' && (!curSpec || (curSpec.family !== 'rifle' && curSpec.family !== 'cannon'))) {
+  if (!swapPose && state.pose === 'rifle' && (!curSpec || (curSpec.family !== 'rifle' && curSpec.family !== 'cannon'))) {
     effWpn = state.build.rifleId || 'rifle_03';
   }
-  if (state.pose === 'melee' && (!curSpec || (curSpec.family !== 'saber' && curSpec.family !== 'halberd'))) {
+  if (!swapPose && state.pose === 'melee' && (!curSpec || (curSpec.family !== 'saber' && curSpec.family !== 'halberd'))) {
     effWpn = state.build.meleeId || 'long_saber';
   }
   activeDrawnWeapon = effWpn;
@@ -288,6 +335,14 @@ function stepAndRender(dt) {
     jetOn = mp.jetOn;
   }
 
+  // Overlay crisp 2-phase quick-draw weapon swap pose when switching weapons!
+  if (swapPose) {
+    torsoYaw = swapPose.torsoYaw;
+    armYaw = swapPose.armYaw; armPitch = swapPose.armPitch; armRoll = swapPose.armRoll;
+    wristYaw = swapPose.wristYaw; wristPitch = swapPose.wristPitch;
+    shPitch = swapPose.shPitch; shYaw = swapPose.shYaw; shRoll = swapPose.shRoll;
+  }
+
   // Dynamic Studio Lighting + Live Elemental Weapon Point Light!
   const lights = [
     { x: 7,  y: 9,  z: 9,  r: 36, cr: 0.94, cg: 0.96, cb: 1.0,  intensity: 1.42 },
@@ -331,7 +386,7 @@ function stepAndRender(dt) {
         weaponOverride: effWpn,
         outHandMat: mHand,
       },
-      { explode: state.explode, flashSlot: state.flashSlot, flashVal, element: state.build.element, time }
+      { explode: state.explode, flashSlot: state.flashSlot, flashVal, element: state.build.element, time, showHolsters: state.showHolsters }
     );
     hasHandMat = true;
 
@@ -374,6 +429,11 @@ function stepAndRender(dt) {
     slashes[i].life -= dt;
     if (slashes[i].life <= 0) slashes.splice(i, 1);
   }
+  for (let i = latchSparks.length - 1; i >= 0; i--) {
+    const s = latchSparks[i]; s.life -= dt;
+    if (s.life <= 0) { latchSparks.splice(i, 1); continue; }
+    s.vy -= 9 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+  }
 
   // Ground shadow & turntable ring
   engine.fxReset();
@@ -385,6 +445,24 @@ function stepAndRender(dt) {
 
   // Elemental flames / frost mist / 3D lightning bolts / sparks!
   elemVfx.render(engine, vpMat, cam.right, cam.up, time);
+
+  if (latchSparks.length > 0) {
+    engine.fxReset();
+    for (const s of latchSparks) {
+      const hs = s.size * 0.5;
+      const rxx = cam.right[0] * hs, rxy = cam.right[1] * hs, rxz = cam.right[2] * hs;
+      const uxx = cam.up[0] * hs, uxy = cam.up[1] * hs, uxz = cam.up[2] * hs;
+      const a = Math.max(0, s.life / s.maxLife);
+      engine.fxQuad(
+        [s.x - rxx - uxx, s.y - rxy - uxy, s.z - rxz - uxz],
+        [s.x + rxx - uxx, s.y + rxy - uxy, s.z + rxz - uxz],
+        [s.x + rxx + uxx, s.y + rxy + uxy, s.z + rxz + uxz],
+        [s.x - rxx + uxx, s.y - rxy + uxy, s.z - rxz + uxz],
+        s.r, s.g, s.b, a
+      );
+    }
+    engine.fxFlush(vpMat, 1, true);
+  }
 
   // Elemental tracers & 3D tilted slashes
   if (shots.length > 0 || slashes.length > 0) {
@@ -422,18 +500,37 @@ function selectSlot(slotId, doFlash = true) {
 }
 
 function selectWeapon(wpnId) {
-  state.build.weapon = wpnId;
+  audio.unlock();
+  const prevWpn = state.build.weapon;
   const spec = SD_WEAPON_CATALOG[wpnId];
   if (spec) {
     if (spec.family === 'rifle') state.build.rifleId = wpnId;
     else if (spec.family === 'cannon') state.build.cannonId = wpnId;
     else if (spec.family === 'saber' || spec.family === 'halberd') state.build.meleeId = wpnId;
   }
+  const prevFam = SD_WEAPON_CATALOG[prevWpn]?.family;
+  const nextFam = spec?.family;
+  if (prevWpn !== wpnId && nextFam && prevFam !== nextFam) {
+    triggerQuickSwap(wpnId);
+  } else {
+    elemVfx.clear();
+  }
+  state.build.weapon = wpnId;
   hqRenderer.ensureWeaponLoaded(wpnId);
-  elemVfx.clear();
   document.querySelectorAll('#preset-pills .pill').forEach((p) => p.classList.remove('on'));
   persist();
   selectSlot('weapon', true);
+}
+
+function cycleThreeWeapons() {
+  audio.unlock();
+  const curFam = SD_WEAPON_CATALOG[state.build.weapon]?.family;
+  const nextId = curFam === 'rifle'
+    ? (state.build.cannonId || 'cannon_03')
+    : curFam === 'cannon'
+      ? (state.build.meleeId || 'long_saber')
+      : (state.build.rifleId || 'rifle_03');
+  selectWeapon(nextId);
 }
 
 function renderArmoryCard() {
@@ -629,6 +726,23 @@ document.querySelectorAll('#cam-group .dock-btn[data-cam]').forEach((b) => {
 });
 const btnTurn = document.getElementById('btn-turntable');
 btnTurn.onclick = () => { state.turntable = !state.turntable; btnTurn.classList.toggle('on', state.turntable); };
+
+const btnHolster = document.getElementById('btn-holster-toggle');
+if (btnHolster) {
+  btnHolster.onclick = () => {
+    state.showHolsters = !state.showHolsters;
+    btnHolster.textContent = state.showHolsters ? '已开启' : '已隐藏';
+    btnHolster.style.color = state.showHolsters ? '#7ef4ff' : '#8cb2ca';
+  };
+}
+const btnQuickSwap = document.getElementById('btn-quick-swap');
+if (btnQuickSwap) btnQuickSwap.onclick = () => cycleThreeWeapons();
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyQ') cycleThreeWeapons(); });
+
+// Ensure all 3 loadout weapons (rifle, cannon, melee) are preloaded so back X-rack & left hip holster render immediately!
+hqRenderer.ensureWeaponLoaded(state.build.rifleId);
+hqRenderer.ensureWeaponLoaded(state.build.cannonId);
+hqRenderer.ensureWeaponLoaded(state.build.meleeId);
 
 glCanvas.addEventListener('mousedown', (e) => { if (e.button !== 0) return; cam.dragging = true; cam.lastX = e.clientX; cam.lastY = e.clientY; });
 window.addEventListener('mouseup', () => { cam.dragging = false; });

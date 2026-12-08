@@ -250,3 +250,52 @@ export function evalMeleeComboPose(step, rawU) {
     legSplay: lerp(0.24, 0, r),
   };
 }
+
+// ─── 2-PHASE MECHANICAL QUICK-DRAW WEAPON SWAP POSE (0.24s ~ 0.30s) ──────────
+// Phase 1 (0.00 -> 0.44): Reach smoothly toward target holster (Left Hip for Saber, Back-Left for Rifle, Back-Right for Cannon)
+// Phase 2 (0.44 -> 1.00): Weapon latches into fist -> crisp heroic unsheathe / shoulder-draw flourish back to combat ready!
+export function evalWeaponSwapPose(toKind, rawU) {
+  const u = clamp(rawU, 0, 1);
+  const isSaber = toKind === 'saber' || toKind === 'halberd';
+  const isCannon = toKind === 'cannon';
+
+  // Target holster grab pose at u = 0.44
+  const grab = isSaber
+    ? { torsoYaw: -0.34, armYaw: 0.68, armPitch: -0.22, armRoll: -0.22, wristYaw: -0.28, wristPitch: 0.15, shPitch: -0.10, shYaw: 0.38, shRoll: -0.10 }
+    : isCannon
+      ? { torsoYaw: -0.42, armYaw: -0.38, armPitch: -1.62, armRoll: -0.38, wristYaw: 0.10, wristPitch: 0.25, shPitch: -0.35, shYaw: -0.38, shRoll: 0.15 }
+      : { torsoYaw: 0.32, armYaw: 0.28, armPitch: -1.48, armRoll: -0.28, wristYaw: -0.15, wristPitch: 0.22, shPitch: -0.32, shYaw: 0.22, shRoll: -0.08 };
+
+  if (u < 0.44) {
+    const t = easeOutQuad(u / 0.44);
+    return {
+      torsoYaw: lerp(0, grab.torsoYaw, t),
+      armYaw: lerp(-0.08, grab.armYaw, t),
+      armPitch: lerp(-0.14, grab.armPitch, t),
+      armRoll: lerp(0.02, grab.armRoll, t),
+      wristYaw: lerp(0.08, grab.wristYaw, t),
+      wristPitch: lerp(0.08, grab.wristPitch, t),
+      shPitch: lerp(-0.14, grab.shPitch, t),
+      shYaw: lerp(0, grab.shYaw, t),
+      shRoll: lerp(0, grab.shRoll, t),
+      swapDone: false,
+    };
+  }
+
+  // Phase 2: Heroic draw & flourish settle back to neutral combat stance!
+  const t = (u - 0.44) / 0.56;
+  const s = easeOutCubic(t);
+  const flourish = isSaber ? Math.sin(t * Math.PI) * -0.42 : Math.sin(t * Math.PI) * -0.14;
+  return {
+    torsoYaw: lerp(grab.torsoYaw, 0, s) + (isSaber ? Math.sin(t * Math.PI) * 0.22 : 0),
+    armYaw: lerp(grab.armYaw, -0.08, s) + flourish,
+    armPitch: lerp(grab.armPitch, isSaber ? -0.28 : -0.18, s),
+    armRoll: lerp(grab.armRoll, isSaber ? -0.14 : 0.02, s),
+    wristYaw: lerp(grab.wristYaw, isSaber ? 0.18 : 0.08, s),
+    wristPitch: lerp(grab.wristPitch, isSaber ? -0.16 : 0.08, s),
+    shPitch: lerp(grab.shPitch, -0.14, s),
+    shYaw: lerp(grab.shYaw, 0, s),
+    shRoll: lerp(grab.shRoll, 0, s),
+    swapDone: true,
+  };
+}
