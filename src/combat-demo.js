@@ -1155,7 +1155,7 @@ function stepCamera(dt) {
   const near = 1.0, far = 380.0;
   engine.setCameraClip(near, far);
   mat4Perspective(projMat, (isTac ? 38 : 40) * Math.PI / 180, aspect, near, far);
-  mat4LookAt(viewMat, cam.pos, [lookX, lookY, lookZ], [0, 1, 0]);
+  mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], lookX, lookY, lookZ, 0, 1, 0);
   mat4Multiply(vpMat, projMat, viewMat);
 }
 
