@@ -1452,6 +1452,9 @@ function drawMechGLB(m) {
   } else if (wBlend > 0.05) {
     armPitch = -wSin * 0.52 - 0.12 * wBlend;
     shPitch = wSin * 0.58 - 0.14 * wBlend;
+  } else if (m.activeWpnId === 'long_saber') {
+    armPitch = -0.34; armYaw = -0.22; armRoll = -0.14;
+    wristPitch = -0.24; wristYaw = 0.20;
   }
 
   const walkTorsoTwist = (wBlend > 0.05 && m.meleeT <= 0 && !aiming) ? -wSin * 0.20 : 0;

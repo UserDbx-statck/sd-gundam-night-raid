@@ -107,19 +107,19 @@ function applyPreset(key) {
 
 // ─── CAMERA & ANIMATION STATE ────────────────────────────────────────────────
 const cam = {
-  azimuth: 0.44, elevation: 0.28, dist: 10.4,
-  targetAz: 0.44, targetEl: 0.28, targetDist: 10.4,
+  azimuth: 0.44, elevation: 0.28, dist: 12.6,
+  targetAz: 0.44, targetEl: 0.28, targetDist: 12.6,
   lookX: 0, targetLookX: 0,
-  lookY: 1.72, targetLookY: 1.72,
-  pos: [5, 4, 9],
+  lookY: 1.85, targetLookY: 1.85,
+  pos: [5, 4, 11],
   right: [1, 0, 0], up: [0, 1, 0],
   dragging: false, lastX: 0, lastY: 0,
 };
 const CAM_PRESETS = {
-  front34: { az: 0.44,  el: 0.28, dist: 10.4, lookX: 0.0,  lookY: 1.72 },
-  weapon:  { az: -0.62, el: 0.18, dist: 5.6,  lookX: -1.1, lookY: 1.35 },
-  side:    { az: -1.48, el: 0.18, dist: 9.6,  lookX: 0.0,  lookY: 1.72 },
-  back34:  { az: -2.55, el: 0.30, dist: 10.6, lookX: 0.0,  lookY: 1.72 },
+  front34: { az: 0.44,  el: 0.28, dist: 12.6, lookX: 0.0,  lookY: 1.85 },
+  weapon:  { az: -0.78, el: 0.22, dist: 9.2,  lookX: -1.4, lookY: 1.75 },
+  side:    { az: -1.48, el: 0.18, dist: 12.8, lookX: 0.0,  lookY: 1.85 },
+  back34:  { az: -2.55, el: 0.30, dist: 12.6, lookX: 0.0,  lookY: 1.85 },
 };
 
 const projMat = mat4Create();
@@ -222,6 +222,13 @@ function stepAndRender(dt) {
     yOff = Math.sin(time * 2.2) * 0.03;
     legWpn = Math.sin(time * 2.2) * 0.025; legShd = -legWpn;
     wingFlare = 0.14 + Math.sin(time * 2.2) * 0.04;
+    // Heroic high-angled carry stance for 6.4m Super-Long Saber (zero ground clipping, epic full-blade silhouette!)
+    if (effWpn === 'long_saber') {
+      armPitch = -0.34; armYaw = -0.22; armRoll = -0.14;
+      wristPitch = -0.24; wristYaw = 0.20;
+    } else if (effWpn === 'saber_04' || effWpn === 'saber_03') {
+      armPitch = -0.22; armYaw = -0.14; wristPitch = -0.10; wristYaw = 0.14;
+    }
   } else if (state.pose === 'walk') {
     walkPhase += dt * 7.8;
     const s = Math.sin(walkPhase);
@@ -632,7 +639,7 @@ window.addEventListener('mousemove', (e) => {
   cam.targetAz -= dx * 0.008;
   cam.targetEl = clamp(cam.targetEl + dy * 0.006, 0.04, 1.35);
 });
-glCanvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.01, 4.2, 22.0); }, { passive: false });
+glCanvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.targetDist = clamp(cam.targetDist + e.deltaY * 0.012, 4.2, 30.0); }, { passive: false });
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);

@@ -3,96 +3,96 @@
 // Supports 4 elemental enchantments on ANY weapon: none | fire (烈焰) | ice (寒冰) | lightning (雷电)!
 
 export const SD_WEAPON_CATALOG = {
-  // ── 步枪进阶线 (Rifle T1 -> T4) ──
+  // ── 步枪进阶线 (Giant-Scale Rifle T1 1.50m -> T4 3.25m = 1.0× Mech Height!) ──
   rifle_01: {
     id: 'rifle_01', file: './assets/models/weapons/sd-pack/rifle_01.glb',
-    name: '步枪 I · 制式卡宾', short: '步枪 I', family: 'rifle', tier: 1, tierLabel: '普通', rarity: 'common',
-    tipZ: 0.488, muzzleLocal: [0, 0.18, 0.50],
-    glowBounds: [[-0.106, 0.121, 0.057], [0.106, 0.237, 0.488]],
+    name: '步枪 I · 战术卡宾 (1.50m)', short: '步枪 I', family: 'rifle', tier: 1, tierLabel: '普通', rarity: 'common',
+    tipZ: 1.15, muzzleLocal: [0, 0.18, 1.16],
+    glowBounds: [[-0.156, 0.101, 0.255], [0.156, 0.257, 1.15]],
     dmgMul: 1.00, rateMul: 1.00,
   },
   rifle_02: {
     id: 'rifle_02', file: './assets/models/weapons/sd-pack/rifle_02.glb',
-    name: '步枪 II · 加长突击', short: '步枪 II', family: 'rifle', tier: 2, tierLabel: '罕见', rarity: 'uncommon',
-    tipZ: 0.668, muzzleLocal: [0, 0.18, 0.68],
-    glowBounds: [[-0.106, 0.121, 0.057], [0.106, 0.237, 0.668]],
+    name: '步枪 II · 突击步枪 (2.05m)', short: '步枪 II', family: 'rifle', tier: 2, tierLabel: '罕见', rarity: 'uncommon',
+    tipZ: 1.60, muzzleLocal: [0, 0.18, 1.61],
+    glowBounds: [[-0.159, 0.100, 0.255], [0.159, 0.258, 1.60]],
     dmgMul: 1.15, rateMul: 1.06,
   },
   rifle_03: {
     id: 'rifle_03', file: './assets/models/weapons/sd-pack/rifle_03.glb',
-    name: '步枪 III · 磁轨长枪', short: '步枪 III', family: 'rifle', tier: 3, tierLabel: '稀有', rarity: 'rare',
-    tipZ: 0.858, muzzleLocal: [0, 0.18, 0.87],
-    glowBounds: [[-0.106, 0.121, 0.057], [0.106, 0.237, 0.858]],
+    name: '步枪 III · 磁轨长枪 (2.65m)', short: '步枪 III', family: 'rifle', tier: 3, tierLabel: '稀有', rarity: 'rare',
+    tipZ: 2.10, muzzleLocal: [0, 0.18, 2.11],
+    glowBounds: [[-0.162, 0.098, 0.255], [0.162, 0.260, 2.10]],
     dmgMul: 1.32, rateMul: 1.12,
   },
   rifle_04: {
     id: 'rifle_04', file: './assets/models/weapons/sd-pack/rifle_04.glb',
-    name: '步枪 IV · 传说光束狙', short: '步枪 IV', family: 'rifle', tier: 4, tierLabel: '传说', rarity: 'legendary',
-    tipZ: 1.068, muzzleLocal: [0, 0.18, 1.08],
-    glowBounds: [[-0.106, 0.121, 0.057], [0.106, 0.237, 1.068]],
+    name: '步枪 IV · 传说光束长狙 (3.25m)', short: '步枪 IV', family: 'rifle', tier: 4, tierLabel: '传说', rarity: 'legendary',
+    tipZ: 2.50, muzzleLocal: [0, 0.18, 2.52],
+    glowBounds: [[-0.165, 0.097, 0.255], [0.165, 0.261, 2.50]],
     dmgMul: 1.55, rateMul: 1.18,
   },
 
-  // ── 重炮进阶线 (Heavy Cannon T1 -> T4) ──
+  // ── 重炮进阶线 (Giant-Scale Heavy Cannon T1 1.65m -> T4 3.40m = 1.05× Mech Height!) ──
   cannon_01: {
     id: 'cannon_01', file: './assets/models/weapons/sd-pack/cannon_01.glb',
-    name: '重炮 I · 榴弹筒', short: '重炮 I', family: 'cannon', tier: 1, tierLabel: '普通', rarity: 'common',
-    tipZ: 0.538, muzzleLocal: [0, 0.24, 0.56], backblastLocal: [0, 0.24, -0.32],
-    glowBounds: [[-0.151, 0.136, 0.057], [0.151, 0.344, 0.538]],
+    name: '重炮 I · 重型榴弹炮 (1.65m)', short: '重炮 I', family: 'cannon', tier: 1, tierLabel: '普通', rarity: 'common',
+    tipZ: 1.20, muzzleLocal: [0, 0.24, 1.22], backblastLocal: [0, 0.12, -0.48],
+    glowBounds: [[-0.211, 0.103, 0.255], [0.211, 0.377, 1.20]],
     dmgMul: 1.00, splashMul: 1.00,
   },
   cannon_02: {
     id: 'cannon_02', file: './assets/models/weapons/sd-pack/cannon_02.glb',
-    name: '重炮 II · 穿甲重炮', short: '重炮 II', family: 'cannon', tier: 2, tierLabel: '罕见', rarity: 'uncommon',
-    tipZ: 0.708, muzzleLocal: [0, 0.24, 0.72], backblastLocal: [0, 0.24, -0.32],
-    glowBounds: [[-0.151, 0.136, 0.057], [0.151, 0.344, 0.708]],
+    name: '重炮 II · 穿甲长管炮 (2.25m)', short: '重炮 II', family: 'cannon', tier: 2, tierLabel: '罕见', rarity: 'uncommon',
+    tipZ: 1.60, muzzleLocal: [0, 0.24, 1.62], backblastLocal: [0, 0.12, -0.68],
+    glowBounds: [[-0.217, 0.102, 0.255], [0.217, 0.378, 1.60]],
     dmgMul: 1.18, splashMul: 1.10,
   },
   cannon_03: {
     id: 'cannon_03', file: './assets/models/weapons/sd-pack/cannon_03.glb',
-    name: '重炮 III · 双联裂口炮', short: '重炮 III', family: 'cannon', tier: 3, tierLabel: '稀有', rarity: 'rare',
-    tipZ: 0.897, muzzleLocal: [0, 0.24, 0.92], backblastLocal: [0, 0.24, -0.32],
-    glowBounds: [[-0.151, 0.081, 0.057], [0.151, 0.399, 0.897]],
+    name: '重炮 III · 双联裂口炮 (2.85m)', short: '重炮 III', family: 'cannon', tier: 3, tierLabel: '稀有', rarity: 'rare',
+    tipZ: 1.95, muzzleLocal: [0, 0.24, 1.97], backblastLocal: [0, 0.12, -0.92],
+    glowBounds: [[-0.223, 0.028, 0.255], [0.223, 0.452, 1.95]],
     dmgMul: 1.38, splashMul: 1.22,
   },
   cannon_04: {
     id: 'cannon_04', file: './assets/models/weapons/sd-pack/cannon_04.glb',
-    name: '重炮 IV · 传说聚能炮', short: '重炮 IV', family: 'cannon', tier: 4, tierLabel: '传说', rarity: 'legendary',
-    tipZ: 1.107, muzzleLocal: [0, 0.24, 1.13], backblastLocal: [0, 0.24, -0.32],
-    glowBounds: [[-0.151, 0.081, 0.057], [0.151, 0.399, 1.107]],
+    name: '重炮 IV · 传说双联巨炮 (3.40m)', short: '重炮 IV', family: 'cannon', tier: 4, tierLabel: '传说', rarity: 'legendary',
+    tipZ: 2.20, muzzleLocal: [0, 0.24, 2.22], backblastLocal: [0, 0.12, -1.22],
+    glowBounds: [[-0.229, 0.026, 0.255], [0.229, 0.454, 2.20]],
     dmgMul: 1.65, splashMul: 1.35,
   },
 
-  // ── 军刀进阶线 + 独立超长太刀 (Saber T1 -> T4 + Long Saber) ──
+  // ── 军刀进阶线 + 独立 6.40m 超长太刀 (Saber T1 1.50m -> T4 3.30m + Long Saber 6.40m = 2.0× Mech Height!) ──
   saber_01: {
     id: 'saber_01', file: './assets/models/weapons/sd-pack/saber_01.glb',
-    name: '军刀 I · 格斗短刃', short: '军刀 I', family: 'saber', tier: 1, tierLabel: '普通', rarity: 'common',
-    tipZ: 0.683, glowBounds: [[-0.023, -0.054, 0.153], [0.023, 0.006, 0.683]],
-    dmgMul: 1.00, reachMul: 0.92,
+    name: '军刀 I · 格斗短刃 (1.50m)', short: '军刀 I', family: 'saber', tier: 1, tierLabel: '普通', rarity: 'common',
+    tipZ: 1.25, glowBounds: [[-0.030, -0.079, 0.180], [0.030, 0.008, 1.25]],
+    dmgMul: 1.00, reachMul: 0.96,
   },
   saber_02: {
     id: 'saber_02', file: './assets/models/weapons/sd-pack/saber_02.glb',
-    name: '军刀 II · 战术长刀', short: '军刀 II', family: 'saber', tier: 2, tierLabel: '罕见', rarity: 'uncommon',
-    tipZ: 0.913, glowBounds: [[-0.023, -0.060, 0.153], [0.023, 0.021, 0.913]],
-    dmgMul: 1.16, reachMul: 1.02,
+    name: '军刀 II · 战术长刀 (2.10m)', short: '军刀 II', family: 'saber', tier: 2, tierLabel: '罕见', rarity: 'uncommon',
+    tipZ: 1.80, glowBounds: [[-0.030, -0.089, 0.180], [0.030, 0.031, 1.80]],
+    dmgMul: 1.16, reachMul: 1.08,
   },
   saber_03: {
     id: 'saber_03', file: './assets/models/weapons/sd-pack/saber_03.glb',
-    name: '军刀 III · 高频斩舰刃', short: '军刀 III', family: 'saber', tier: 3, tierLabel: '稀有', rarity: 'rare',
-    tipZ: 1.123, glowBounds: [[-0.023, -0.074, 0.153], [0.023, 0.052, 1.123]],
-    dmgMul: 1.34, reachMul: 1.12,
+    name: '军刀 III · 高频斩舰刃 (2.70m)', short: '军刀 III', family: 'saber', tier: 3, tierLabel: '稀有', rarity: 'rare',
+    tipZ: 2.35, glowBounds: [[-0.030, -0.101, 0.180], [0.030, 0.071, 2.35]],
+    dmgMul: 1.34, reachMul: 1.22,
   },
   saber_04: {
     id: 'saber_04', file: './assets/models/weapons/sd-pack/saber_04.glb',
-    name: '军刀 IV · 传说弧刃', short: '军刀 IV', family: 'saber', tier: 4, tierLabel: '传说', rarity: 'legendary',
-    tipZ: 1.373, glowBounds: [[-0.023, -0.083, 0.153], [0.023, 0.103, 1.373]],
-    dmgMul: 1.54, reachMul: 1.24,
+    name: '军刀 IV · 传说弧刃太刀 (3.30m)', short: '军刀 IV', family: 'saber', tier: 4, tierLabel: '传说', rarity: 'legendary',
+    tipZ: 2.90, glowBounds: [[-0.030, -0.116, 0.180], [0.030, 0.144, 2.90]],
+    dmgMul: 1.54, reachMul: 1.36,
   },
   long_saber: {
     id: 'long_saber', file: './assets/models/weapons/sd-pack/long_saber.glb',
-    name: '超长太刀 · 破空斩舰刀', short: '超长太刀', family: 'saber', tier: 5, tierLabel: '独立款', rarity: 'legendary',
-    tipZ: 1.923, glowBounds: [[-0.023, -0.078, 0.153], [0.023, 0.165, 1.923]],
-    dmgMul: 1.68, reachMul: 1.48,
+    name: '超长太刀 · 6.40m 破空斩舰刀', short: '超长太刀', family: 'saber', tier: 5, tierLabel: '2×巨刃', rarity: 'legendary',
+    tipZ: 5.55, glowBounds: [[-0.031, -0.159, 0.180], [0.031, 0.294, 5.55]],
+    dmgMul: 1.75, reachMul: 1.72,
   },
 
   // ── 赤曜专属重兵器 ──
@@ -178,10 +178,10 @@ export function createElementalWeaponVFX() {
     if (!spec || !spec.glowBounds) return;
     const [bMin, bMax] = spec.glowBounds;
     const zSpan = Math.max(0.25, bMax[2] - bMin[2]);
-    const densityMul = Math.min(2.4, 0.85 + zSpan * 0.9);
+    const densityMul = Math.min(4.2, 0.85 + zSpan * 0.72);
 
     emitAcc += dt * 36 * densityMul;
-    const count = Math.min(4, Math.floor(emitAcc));
+    const count = Math.min(8, Math.floor(emitAcc));
     emitAcc -= count;
 
     const randOnZone = () => {
@@ -195,57 +195,58 @@ export function createElementalWeaponVFX() {
     if (elementId === 'fire') {
       for (let i = 0; i < count; i++) {
         const p = randOnZone();
-        if (flames.length < 75 && Math.random() < 0.65) {
+        if (flames.length < 130 && Math.random() < 0.72) {
           flames.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 0.6, vy: 1.2 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.6,
-            size: 0.22 + Math.random() * 0.16, grow: 0.35,
+            vx: (Math.random() - 0.5) * 0.7, vy: 1.3 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 0.7,
+            size: 0.28 + Math.random() * 0.22, grow: 0.42,
             r: 0.85, g: 0.62, b: 0.35,
-            life: 0.22 + Math.random() * 0.16, maxLife: 0.36, seed: (Math.random() * 250) | 0,
+            life: 0.24 + Math.random() * 0.18, maxLife: 0.40, seed: (Math.random() * 250) | 0,
           });
         }
-        if (sparks.length < 140) {
+        if (sparks.length < 220) {
           sparks.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 2.2, vy: 1.8 + Math.random() * 2.4, vz: (Math.random() - 0.5) * 2.2,
+            vx: (Math.random() - 0.5) * 2.4, vy: 1.9 + Math.random() * 2.6, vz: (Math.random() - 0.5) * 2.4,
             g: -1.5, r: 3.1, gr: 1.25, b: 0.22,
-            size: 0.09 + Math.random() * 0.08, life: 0.32 + Math.random() * 0.22, maxLife: 0.52,
+            size: 0.10 + Math.random() * 0.09, life: 0.34 + Math.random() * 0.24, maxLife: 0.56,
           });
         }
       }
     } else if (elementId === 'ice') {
       for (let i = 0; i < count; i++) {
         const p = randOnZone();
-        if (mists.length < 85 && Math.random() < 0.72) {
+        if (mists.length < 140 && Math.random() < 0.76) {
           mists.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 0.55, vy: -0.45 - Math.random() * 0.55, vz: (Math.random() - 0.5) * 0.55,
-            size: 0.28 + Math.random() * 0.22, grow: 0.65,
-            r: 0.45, g: 0.88, b: 1.0, alpha: 0.42,
-            life: 0.42 + Math.random() * 0.25, maxLife: 0.65, seed: (Math.random() * 250) | 0,
+            vx: (Math.random() - 0.5) * 0.6, vy: -0.50 - Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.6,
+            size: 0.34 + Math.random() * 0.26, grow: 0.72,
+            r: 0.45, g: 0.88, b: 1.0, alpha: 0.44,
+            life: 0.44 + Math.random() * 0.26, maxLife: 0.68, seed: (Math.random() * 250) | 0,
           });
         }
-        if (sparks.length < 140 && Math.random() < 0.75) {
+        if (sparks.length < 220 && Math.random() < 0.78) {
           sparks.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 1.1, vy: -0.9 - Math.random() * 1.1, vz: (Math.random() - 0.5) * 1.1,
+            vx: (Math.random() - 0.5) * 1.2, vy: -0.95 - Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.2,
             g: -2.2, r: 0.72, gr: 2.45, b: 3.2,
-            size: 0.08 + Math.random() * 0.07, life: 0.45 + Math.random() * 0.28, maxLife: 0.72,
+            size: 0.09 + Math.random() * 0.08, life: 0.46 + Math.random() * 0.28, maxLife: 0.74,
           });
         }
       }
     } else if (elementId === 'lightning') {
-      // Spawn crackling 3D jagged lightning bolts leaping strictly along the weapon's glowBounds!
-      if (bolts.length < 6 && Math.random() < dt * 26 * densityMul) {
-        const segs = Math.max(5, Math.min(10, Math.round(4 + zSpan * 3.5)));
-        const z0 = bMin[2] + (bMax[2] - bMin[2]) * (Math.random() * 0.25);
-        const z1 = bMin[2] + (bMax[2] - bMin[2]) * (0.65 + Math.random() * 0.35);
+      // Spawn crackling 3D jagged lightning bolts leaping strictly along the weapon's glowBounds (scales to full 5.5m blade!)
+      const maxBolts = zSpan > 3.5 ? 10 : 6;
+      if (bolts.length < maxBolts && Math.random() < dt * 28 * densityMul) {
+        const segs = Math.max(6, Math.min(16, Math.round(5 + zSpan * 2.5)));
+        const z0 = bMin[2] + (bMax[2] - bMin[2]) * (Math.random() * 0.22);
+        const z1 = bMin[2] + (bMax[2] - bMin[2]) * (0.68 + Math.random() * 0.32);
         const midX = (bMin[0] + bMax[0]) * 0.5;
         const midY = (bMin[1] + bMax[1]) * 0.5;
         const pts = [];
         for (let s = 0; s <= segs; s++) {
           const t = s / segs;
-          const jitter = (s === 0 || s === segs) ? 0.02 : (0.12 + 0.08 * Math.sin(t * Math.PI));
+          const jitter = (s === 0 || s === segs) ? 0.03 : (0.14 + 0.12 * Math.sin(t * Math.PI));
           const lx = midX + (Math.random() - 0.5) * 2 * jitter;
           const ly = midY + (Math.random() - 0.5) * 2 * jitter;
           const lz = z0 + (z1 - z0) * t;
@@ -253,19 +254,19 @@ export function createElementalWeaponVFX() {
         }
         bolts.push({
           pts,
-          life: 0.065 + Math.random() * 0.055,
-          maxLife: 0.12,
+          life: 0.075 + Math.random() * 0.06,
+          maxLife: 0.135,
           col: Math.random() < 0.35 ? [1.6, 0.75, 3.4] : [0.55, 2.0, 3.5],
         });
       }
       for (let i = 0; i < count; i++) {
-        if (sparks.length < 140 && Math.random() < 0.7) {
+        if (sparks.length < 220 && Math.random() < 0.72) {
           const p = randOnZone();
           sparks.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 4.5, vy: (Math.random() - 0.5) * 4.5, vz: (Math.random() - 0.5) * 4.5,
+            vx: (Math.random() - 0.5) * 4.8, vy: (Math.random() - 0.5) * 4.8, vz: (Math.random() - 0.5) * 4.8,
             g: 0, r: 1.25, gr: 1.85, b: 3.4,
-            size: 0.08 + Math.random() * 0.06, life: 0.14 + Math.random() * 0.10, maxLife: 0.24,
+            size: 0.09 + Math.random() * 0.07, life: 0.16 + Math.random() * 0.12, maxLife: 0.28,
           });
         }
       }
