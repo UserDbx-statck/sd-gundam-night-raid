@@ -49,6 +49,8 @@ in float vEmissive;
 
 uniform vec3 uCamPos;
 uniform vec3 uTint;
+uniform vec4 uColorReplace; // rgb = target linear color, a = replace mix (0 = original)
+uniform vec3 uPbrOverride;  // x = metallic, y = roughness, z = override mix (0 = original)
 uniform float uFlash;
 uniform float uAlpha;
 uniform float uOutlineMode;
@@ -160,6 +162,8 @@ in vec3 vPbr;
 
 uniform vec3 uCamPos;
 uniform vec3 uTint;
+uniform vec4 uColorReplace; // rgb = target linear color, a = replace mix (0 = original)
+uniform vec3 uPbrOverride;  // x = metallic, y = roughness, z = override mix (0 = original)
 uniform float uFlash;
 uniform float uAlpha;
 uniform int uLightCount;
@@ -199,8 +203,14 @@ void main() {
   }
 
   vec3 albedo = vCol * uTint; // Linear RGB directly from glTF 2.0
-  float met = vPbr.x;
-  float rough = clamp(vPbr.y, 0.08, 0.95);
+  if (uColorReplace.a > 0.001) {
+    // Preserve subtle panel-to-panel shade variation (e.g. ruby vs red, ivory vs white) while replacing base color!
+    float origLum = dot(vCol, vec3(0.299, 0.587, 0.114));
+    float shadeMod = clamp(0.74 + origLum * 0.42, 0.72, 1.14);
+    albedo = mix(albedo, uColorReplace.rgb * shadeMod, uColorReplace.a);
+  }
+  float met = mix(vPbr.x, uPbrOverride.x, uPbrOverride.z);
+  float rough = clamp(mix(vPbr.y, uPbrOverride.y, uPbrOverride.z), 0.08, 0.95);
   float em = vPbr.z;
 
   // Dramatic night hemisphere + metallic clearcoat reflection band
@@ -1498,10 +1508,14 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     const tint = opts.tint || [1, 1, 1];
     const flash = opts.flash || 0;
     const alpha = opts.alpha ?? 1;
+    const colorReplace = opts.colorReplace || [0, 0, 0, 0];
+    const pbrOverride = opts.pbrOverride || [0, 0, 0];
 
     gl.bindVertexArray(bucket.vao);
     gl.uniformMatrix4fv(pbrProg.u.uModel, false, modelMat);
     gl.uniform3fv(pbrProg.u.uTint, tint);
+    if (pbrProg.u.uColorReplace !== undefined) gl.uniform4fv(pbrProg.u.uColorReplace, colorReplace);
+    if (pbrProg.u.uPbrOverride !== undefined) gl.uniform3fv(pbrProg.u.uPbrOverride, pbrOverride);
     gl.uniform1f(pbrProg.u.uFlash, flash);
     gl.uniform1f(pbrProg.u.uAlpha, alpha);
 

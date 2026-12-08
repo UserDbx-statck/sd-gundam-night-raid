@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 白甲素体 × 赤曜 换装与分件调色展示台</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #06090f;
+      font-family: 'Orbitron', 'Rajdhani', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      color: #e6f3fb;
+    }
+    canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; cursor: grab; }
+    canvas#gl:active { cursor: grabbing; }
+
+    .panel {
+      position: fixed; z-index: 20;
+      background: rgba(8, 13, 21, 0.88);
+      border: 1px solid rgba(100, 239, 255, 0.24);
+      box-shadow: 0 12px 38px rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    #left-panel {
+      left: 14px; top: 14px; bottom: 64px; width: 294px;
+      overflow-y: auto;
+    }
+    #right-panel {
+      right: 14px; top: 14px; bottom: 64px; width: 312px;
+      overflow-y: auto;
+    }
+    #left-panel::-webkit-scrollbar, #right-panel::-webkit-scrollbar { width: 4px; }
+    #left-panel::-webkit-scrollbar-thumb, #right-panel::-webkit-scrollbar-thumb { background: rgba(100, 239, 255, 0.28); }
+
+    .sec-title {
+      font-size: 11px; font-weight: 900; letter-spacing: 1.5px; color: #7ef4ff;
+      border-bottom: 1px solid rgba(100, 239, 255, 0.22);
+      padding-bottom: 6px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .sub-label { font-size: 10px; font-weight: 800; color: #90b8d0; letter-spacing: 0.6px; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Left Panel: 12 Modular Slots */
+    .slot-card {
+      background: rgba(13, 21, 32, 0.85);
+      border: 1px solid rgba(110, 160, 190, 0.20);
+      border-left: 3px solid rgba(100, 239, 255, 0.28);
+      padding: 6px 8px;
+      display: flex; flex-direction: column; gap: 5px;
+      cursor: pointer; transition: all 0.12s;
+    }
+    .slot-card:hover { border-color: rgba(100, 239, 255, 0.55); background: rgba(18, 32, 48, 0.9); }
+    .slot-card.selected {
+      border-color: #ffbe42; border-left-color: #ffbe42;
+      background: rgba(48, 34, 14, 0.78);
+      box-shadow: inset 0 0 14px rgba(255, 190, 66, 0.14);
+    }
+    .slot-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; font-weight: 800; color: #dcecf7;
+    }
+    .slot-dots { display: flex; gap: 3px; align-items: center; }
+    .slot-dot { width: 9px; height: 9px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.35); }
+    .slot-opts { display: flex; flex-wrap: wrap; gap: 3px; }
+    .opt-btn {
+      flex: 1; min-width: 48px; padding: 3px 5px;
+      background: rgba(10, 17, 26, 0.92);
+      border: 1px solid rgba(120, 165, 195, 0.26);
+      color: #a9cbe0; font-family: inherit; font-size: 10px; font-weight: 800;
+      cursor: pointer; text-align: center; transition: all 0.1s;
+    }
+    .opt-btn:hover { border-color: #64efff; color: #ffffff; }
+    .opt-btn.on { background: rgba(20, 66, 86, 0.95); border-color: #64efff; color: #7ef4ff; }
+    .opt-btn.crimson.on { background: rgba(106, 18, 28, 0.95); border-color: #ff586e; color: #ffd4dc; }
+
+    /* Right Panel: Presets + Per-Part Paint Studio */
+    .pill-group { display: flex; flex-wrap: wrap; gap: 4px; }
+    .pill {
+      flex: 1; min-width: 58px; padding: 5px 6px;
+      background: rgba(14, 24, 36, 0.92);
+      border: 1px solid rgba(110, 160, 190, 0.28);
+      color: #cde6f6; font-family: inherit; font-size: 10px; font-weight: 800;
+      cursor: pointer; text-align: center; transition: all 0.1s;
+    }
+    .pill:hover { border-color: #64efff; color: #fff; }
+    .pill.on { background: rgba(24, 68, 88, 0.95); border-color: #64efff; color: #7ef4ff; }
+    .pill.gold { border-color: rgba(255, 190, 66, 0.42); color: #ffe48a; }
+    .pill.gold:hover, .pill.gold.on { background: rgba(88, 56, 16, 0.95); border-color: #ffbe42; color: #fff3c4; }
+
+    .paint-block {
+      background: rgba(6, 11, 18, 0.78);
+      border: 1px solid rgba(100, 239, 255, 0.16);
+      padding: 8px 9px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .ch-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .ch-title { font-size: 10.5px; font-weight: 800; color: #dcecf7; }
+    .ch-controls { display: flex; align-items: center; gap: 5px; }
+    input[type="color"] {
+      width: 28px; height: 20px; border: 1px solid rgba(255,255,255,0.35);
+      background: none; cursor: pointer; padding: 0;
+    }
+    .reset-mini {
+      padding: 2px 6px; font-size: 9.5px; font-weight: 800;
+      background: rgba(30, 42, 56, 0.9); border: 1px solid rgba(130, 175, 200, 0.3);
+      color: #b4d4e6; cursor: pointer; font-family: inherit;
+    }
+    .reset-mini:hover { border-color: #ffbe42; color: #ffe48a; }
+    .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+    .swatch {
+      height: 17px; border-radius: 2px; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.28);
+      transition: transform 0.08s, border-color 0.08s;
+    }
+    .swatch:hover { transform: scale(1.12); border-color: #fff; }
+    .swatch.on { border: 2px solid #7ef4ff; box-shadow: 0 0 8px rgba(126, 244, 255, 0.65); }
+
+    .slider-row { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: #b8d4e6; }
+    input[type="range"] { flex: 1; accent-color: #64efff; cursor: pointer; }
+
+    /* Bottom Dock: Live Pose & Camera */
+    #bottom-bar {
+      position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+      z-index: 20; padding: 7px 12px;
+      background: rgba(8, 13, 21, 0.90);
+      border: 1px solid rgba(100, 239, 255, 0.28);
+      backdrop-filter: blur(8px);
+      display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+      max-width: calc(100vw - 28px);
+    }
+    .dock-sep { width: 1px; height: 22px; background: rgba(100, 239, 255, 0.22); }
+    .dock-group { display: flex; align-items: center; gap: 4px; }
+    .dock-btn {
+      padding: 4px 9px; font-size: 10.5px; font-weight: 800; font-family: inherit;
+      background: rgba(14, 24, 36, 0.92); border: 1px solid rgba(110, 160, 190, 0.28);
+      color: #cde6f6; cursor: pointer; white-space: nowrap;
+    }
+    .dock-btn:hover { border-color: #64efff; color: #fff; }
+    .dock-btn.on { background: rgba(24, 68, 88, 0.95); border-color: #64efff; color: #7ef4ff; }
+    .nav-links { display: flex; gap: 5px; margin-top: 2px; }
+    .nav-links a {
+      flex: 1; text-align: center; text-decoration: none;
+      padding: 5px 6px; font-size: 10px; font-weight: 900;
+      background: rgba(14, 24, 36, 0.9);
+      border: 1px solid rgba(100, 239, 255, 0.30);
+      color: #7ef4ff;
+    }
+    .nav-links a:hover { background: rgba(24, 52, 74, 0.95); }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <!-- LEFT PANEL: 12 INDEPENDENT MODULAR SLOTS (WHITE SD x CRIMSON) -->
+  <div class="panel" id="left-panel">
+    <div class="sec-title">
+      <span>MODULAR HANGAR // 部件换装</span>
+      <span id="fps-tag" style="color:#ffbe42;">60 FPS</span>
+    </div>
+    <div class="sub-label">
+      <span>点击部件选中调色 · 点右侧按钮即时换件</span>
+    </div>
+    <div id="slot-list" style="display:flex;flex-direction:column;gap:5px;"></div>
+  </div>
+
+  <!-- RIGHT PANEL: PER-PART 4-CHANNEL COLOR & FINISH STUDIO -->
+  <div class="panel" id="right-panel">
+    <div class="sec-title" style="color:#ffbe42;border-bottom-color:rgba(255,190,66,0.28);">
+      <span>PAINT STUDIO // 分件调色</span>
+      <span id="active-slot-badge" style="color:#7ef4ff;">头部战盔</span>
+    </div>
+
+    <!-- One-click Showcase Presets -->
+    <div>
+      <div class="sub-label" style="margin-bottom:4px;"><span>一键搭配 / 配色方案</span></div>
+      <div class="pill-group" id="preset-pills">
+        <button class="pill" data-preset="white_base">白甲素体</button>
+        <button class="pill on" data-preset="hero_mix">白甲×赤曜混搭</button>
+        <button class="pill" data-preset="white_crimson">纯白赤曜</button>
+        <button class="pill" data-preset="obsidian_gold">黑金夜战</button>
+        <button class="pill" data-preset="full_crimson">完整赤曜</button>
+      </div>
+    </div>
+
+    <!-- 4 Semantic Paint Channels for Active Slot -->
+    <div id="paint-channels" style="display:flex;flex-direction:column;gap:6px;"></div>
+
+    <!-- Surface Material Finish for Active Slot -->
+    <div class="paint-block">
+      <div class="sub-label"><span>当前部件表面材质质感</span><span id="finish-tag" style="color:#7ef4ff;">原厂</span></div>
+      <div class="pill-group" id="finish-pills">
+        <button class="pill on" data-finish="factory">原厂</button>
+        <button class="pill" data-finish="matte">哑光实战</button>
+        <button class="pill" data-finish="metallic">金属烤漆</button>
+        <button class="pill" data-finish="chrome">镜面电镀</button>
+      </div>
+    </div>
+
+    <!-- Bulk Color Actions -->
+    <div class="pill-group">
+      <button class="pill gold" id="btn-sync-all">将此部件配色同步到全身</button>
+    </div>
+    <div class="pill-group">
+      <button class="pill" id="btn-reset-slot">恢复该部件原厂色</button>
+      <button class="pill" id="btn-reset-all">恢复全身原厂色</button>
+    </div>
+
+    <!-- Exploded View Inspection Slider -->
+    <div class="paint-block">
+      <div class="sub-label">
+        <span>3D 部件拆解展开 (Exploded View)</span>
+        <span id="explode-val" style="color:#ffbe42;">0%</span>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="explode-slider" min="0" max="100" value="0" />
+        <button class="reset-mini" id="btn-explode-toggle">一键展开</button>
+      </div>
+    </div>
+
+    <div class="nav-links">
+      <a href="./action-studio.html">动作检视台</a>
+      <a href="./combat-demo.html">3v3 夜战</a>
+      <a href="./index.html">主大世界</a>
+    </div>
+  </div>
+
+  <!-- BOTTOM FLOATING DOCK: POSE TEST + CAMERA -->
+  <div id="bottom-bar">
+    <div class="dock-group" id="pose-group">
+      <button class="dock-btn on" data-pose="idle">待机</button>
+      <button class="dock-btn" data-pose="walk">步行</button>
+      <button class="dock-btn" data-pose="boost">前冲</button>
+      <button class="dock-btn" data-pose="rifle">举枪射击</button>
+      <button class="dock-btn" data-pose="melee">近战三连</button>
+    </div>
+    <div class="dock-sep"></div>
+    <div class="dock-group" id="cam-group">
+      <button class="dock-btn on" data-cam="front34">正面 3/4</button>
+      <button class="dock-btn" data-cam="closeup">头胸特写</button>
+      <button class="dock-btn" data-cam="side">正侧面</button>
+      <button class="dock-btn" data-cam="back34">背面背包</button>
+      <button class="dock-btn" id="btn-turntable">自动慢旋</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/customizer.js"></script>
+</body>
+</html>
