@@ -1461,17 +1461,36 @@ function drawMechGLB(m) {
     armPitch = -0.48 - kick * 0.20; armYaw = 0.10; armRoll = -0.06;
     shPitch = -0.38; shYaw = -0.42; shRoll = 0.18;
   } else if (m.isBraking) {
-    armPitch = -0.24; armYaw = -0.16;
+    armPitch = -0.28; armYaw = -0.16; armRoll = -0.06;
+    wristPitch = -(effPitch + armPitch) - 0.10; wristYaw = 0.14;
     shPitch = -0.55; shYaw = -0.82; shRoll = 0.30;
   } else if (m.dashT > 0 && m.boostDir >= 0) {
-    armPitch = 0.28; armYaw = -0.22;
+    // High-speed boost carry: pitch-stabilize wrist so 6.4m saber & 3.4m cannon NEVER clip the ground!
+    const isBlade = SD_WEAPON_CATALOG[m.activeWpnId]?.family === 'saber' || m.activeWpnId === 'crimson';
+    if (isBlade) {
+      armPitch = -0.42; armYaw = -0.28; armRoll = -0.22;
+      wristPitch = -0.32; wristYaw = 0.22;
+    } else {
+      armPitch = -0.24; armYaw = -0.16; armRoll = -0.08;
+      wristPitch = -(effPitch + armPitch) - 0.14; wristYaw = 0.14;
+    }
     shPitch = 0.22; shYaw = 0.25;
   } else if (wBlend > 0.05) {
-    armPitch = -wSin * 0.52 - 0.12 * wBlend;
+    // Tactical walk carry: pitch-stabilized wrist keeps long blades & heavy guns safely elevated above ground!
+    const isLongBlade = m.activeWpnId === 'long_saber' || m.activeWpnId === 'saber_04' || m.activeWpnId === 'saber_03' || m.activeWpnId === 'crimson';
+    if (isLongBlade) {
+      armPitch = -0.34 - wSin * 0.12; armYaw = -0.22; armRoll = -0.14;
+      wristPitch = -0.28; wristYaw = 0.18;
+    } else {
+      armPitch = -0.26 - wSin * 0.14; armYaw = -0.10; armRoll = -0.06;
+      wristPitch = -(effPitch + armPitch) - 0.08; wristYaw = 0.10;
+    }
     shPitch = wSin * 0.58 - 0.14 * wBlend;
   } else if (m.activeWpnId === 'long_saber') {
     armPitch = -0.34; armYaw = -0.22; armRoll = -0.14;
     wristPitch = -0.24; wristYaw = 0.20;
+  } else {
+    wristPitch = -(effPitch + armPitch) - 0.06; wristYaw = 0.10;
   }
 
   const swapPose = (m.swapT > 0 && m.meleeT <= 0 && !aiming)

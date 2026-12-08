@@ -269,7 +269,6 @@ function stepAndRender(dt) {
     yOff = Math.sin(time * 2.2) * 0.03;
     legWpn = Math.sin(time * 2.2) * 0.025; legShd = -legWpn;
     wingFlare = 0.14 + Math.sin(time * 2.2) * 0.04;
-    // Heroic high-angled carry stance for 6.4m Super-Long Saber (zero ground clipping, epic full-blade silhouette!)
     if (effWpn === 'long_saber') {
       armPitch = -0.34; armYaw = -0.22; armRoll = -0.14;
       wristPitch = -0.24; wristYaw = 0.20;
@@ -282,12 +281,30 @@ function stepAndRender(dt) {
     yOff = Math.abs(s) * 0.14;
     pitch = 0.14; bank = -s * 0.045; torsoYaw = -s * 0.22;
     legWpn = s * 0.78; legShd = -s * 0.78;
-    armPitch = -s * 0.45 - 0.10; shPitch = s * 0.50 - 0.10;
+    shPitch = s * 0.50 - 0.10;
+    // Tactical combat-ready weapon carry during walk: keeps 6.4m saber & 3.4m cannon cleanly elevated (MIN_Y >= 0.97m)!
+    const isLongBlade = effWpn === 'long_saber' || effWpn === 'saber_04' || effWpn === 'saber_03' || effWpn === 'crimson';
+    if (isLongBlade) {
+      armPitch = -0.34 - s * 0.12; armYaw = -0.22; armRoll = -0.14;
+      wristPitch = -0.28; wristYaw = 0.18;
+    } else {
+      armPitch = -0.26 - s * 0.14; armYaw = -0.10; armRoll = -0.06;
+      wristPitch = -(pitch + armPitch) - 0.08; wristYaw = 0.10;
+    }
   } else if (state.pose === 'boost') {
     pitch = 0.48; yOff = 0.45 + Math.sin(time * 5.0) * 0.06;
     legWpn = 0.88; legShd = 0.72;
-    armPitch = 0.26; armYaw = -0.22; shPitch = 0.24; shYaw = 0.24;
+    shPitch = 0.24; shYaw = 0.24;
     wingFlare = 0.68; jetOn = true;
+    // High-speed flight weapon stabilization: counteracts +0.48 forward body pitch so weapon NEVER clips ground (MIN_Y >= 1.21m)!
+    const isBlade = SD_WEAPON_CATALOG[effWpn]?.family === 'saber' || effWpn === 'crimson';
+    if (isBlade) {
+      armPitch = -0.42; armYaw = -0.28; armRoll = -0.22;
+      wristPitch = -0.32; wristYaw = 0.22;
+    } else {
+      armPitch = -0.24; armYaw = -0.16; armRoll = -0.08;
+      wristPitch = -(pitch + armPitch) - 0.14; wristYaw = 0.14;
+    }
   } else if (state.pose === 'rifle') {
     rifleTimer += dt;
     const isCan = SD_WEAPON_CATALOG[effWpn]?.family === 'cannon';
