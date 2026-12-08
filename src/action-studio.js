@@ -627,10 +627,11 @@ function render() {
       wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
       shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
     } else if (aiming || kick > 0.01) {
-      // Crisp forward rifle/bazooka firing stance (arm raised slightly, barrel kept level via wristPitchComp!)
-      armPitch = -0.52 - kick * 0.24; armYaw = 0.14; armRoll = 0.04;
-      shPitch = -0.42; shYaw = -0.52; shRoll = 0.22;
-      meleeTorsoYaw = 0.12 + kick * 0.10;
+      // Crisp bladed right-handed shooter stance: torso & arm yaw cancel to EXACT 0° dead-straight along +Z!
+      meleeTorsoYaw = -0.18 - kick * 0.06;
+      armPitch = -0.48 - kick * 0.20; armYaw = 0.10; armRoll = -0.06;
+      wristYaw = -(meleeTorsoYaw + armYaw);
+      shPitch = -0.38; shYaw = -0.42; shRoll = 0.18;
     } else if (gp > 0.05) {
       shYaw = -gp * 1.08; shPitch = -gp * 0.62; shRoll = gp * 0.42;
       armPitch = -0.28; armYaw = -0.18;
@@ -678,8 +679,8 @@ function render() {
         armPitch, armYaw, armRoll,
         preferMeleeMesh: !useFirearm,
         hideGlbWeapon: useFirearm,
-        wristYaw: useFirearm ? 0 : wristYaw,
-        wristPitchComp: useFirearm ? (-armPitch * 0.78) : wristPitch,
+        wristYaw: useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw,
+        wristPitchComp: useFirearm ? (-armPitch * 0.85) : wristPitch,
         outHandMat: _handMat,
         outWpnMeta: _wpnMeta,
         shYaw, shPitch, shRoll,

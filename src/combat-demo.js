@@ -1371,9 +1371,9 @@ function drawMechGLB(m) {
     wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
     shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
   } else if (aiming || kick > 0.01) {
-    armPitch = -0.52 - kick * 0.24; armYaw = 0.14; armRoll = 0.04;
-    shPitch = -0.42; shYaw = -0.52; shRoll = 0.22;
-    meleeTorsoYaw = 0.12 + kick * 0.10;
+    meleeTorsoYaw = -0.18 - kick * 0.06;
+    armPitch = -0.48 - kick * 0.20; armYaw = 0.10; armRoll = -0.06;
+    shPitch = -0.38; shYaw = -0.42; shRoll = 0.18;
   } else if (m.isBraking) {
     armPitch = -0.24; armYaw = -0.16;
     shPitch = -0.55; shYaw = -0.82; shRoll = 0.30;
@@ -1412,8 +1412,8 @@ function drawMechGLB(m) {
     armPitch, armYaw, armRoll,
     preferMeleeMesh: !useFirearm,
     hideGlbWeapon: useFirearm,
-    wristYaw: useFirearm ? 0 : wristYaw,
-    wristPitchComp: useFirearm ? (-armPitch * 0.78) : wristPitch,
+    wristYaw: useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw,
+    wristPitchComp: useFirearm ? (-armPitch * 0.85) : wristPitch,
     outHandMat: _cdHandMat,
     outWpnMeta: _cdWpnMeta,
     shYaw, shPitch, shRoll,

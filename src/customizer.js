@@ -335,7 +335,7 @@ function stepAndRender(dt) {
   // Pose Evaluation
   let pitch = 0, bank = 0, yOff = 0, torsoYaw = 0;
   let legWpn = 0, legShd = 0, legSplay = 0;
-  let armPitch = -0.10, armYaw = -0.10, armRoll = 0.04, wristYaw = 0, wristPitch = 0;
+  let armPitch = -0.10, armYaw = -0.08, armRoll = 0.02, wristYaw = 0.08, wristPitch = 0.08;
   let shPitch = -0.12, shYaw = 0, shRoll = 0;
   let wingFlare = 0.14, jetOn = false;
 
@@ -366,11 +366,13 @@ function stepAndRender(dt) {
   } else if (state.pose === 'rifle') {
     rifleTimer += dt;
     if (rifleTimer >= 0.20) { rifleTimer = 0; recoilKick = 1.0; muzzleT = 0.08; }
-    armPitch = -0.52 - recoilKick * 0.20;
-    armYaw = 0.14; armRoll = 0.04;
-    wristPitch = -armPitch * 0.78;
-    shPitch = -0.40; shYaw = -0.48; shRoll = 0.20;
-    torsoYaw = 0.14 + recoilKick * 0.08;
+    // Bladed right-handed shooter stance: torso twists slightly right (-0.18), arm + wrist cancel to EXACT 0° dead-straight forward (+Z)!
+    torsoYaw = -0.18 - recoilKick * 0.06;
+    armPitch = -0.48 - recoilKick * 0.18;
+    armYaw = 0.10; armRoll = -0.06;
+    wristYaw = -(torsoYaw + armYaw);
+    wristPitch = -armPitch * 0.85;
+    shPitch = -0.38; shYaw = -0.42; shRoll = 0.18;
   } else if (state.pose === 'melee') {
     meleeT -= dt;
     if (meleeT <= 0) {
