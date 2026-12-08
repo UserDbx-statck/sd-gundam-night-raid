@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 机甲动作 & 特效预览工坊 (Action Studio)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #06090f;
+      font-family: "DIN Alternate", "SF Mono", "PingFang SC", ui-monospace, monospace;
+      color: #e6f4fc;
+    }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+
+    .panel {
+      position: fixed; z-index: 20;
+      background: rgba(6, 11, 18, 0.86);
+      border: 1px solid rgba(110, 175, 210, 0.24);
+      backdrop-filter: blur(8px);
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    }
+
+    /* Left Action Deck */
+    #left-panel {
+      top: 14px; left: 14px; width: 248px;
+      border-left: 3px solid #64efff;
+      padding: 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .sec-title {
+      font-size: 10.5px; font-weight: 900; letter-spacing: 1.6px; color: #64efff;
+      display: flex; justify-content: space-between; align-items: center;
+      padding-bottom: 5px; border-bottom: 1px solid rgba(100, 239, 255, 0.22);
+    }
+    .act-btn {
+      display: flex; justify-content: space-between; align-items: center;
+      width: 100%; padding: 7px 10px;
+      background: rgba(14, 24, 36, 0.88);
+      border: 1px solid rgba(105, 155, 185, 0.26);
+      border-left: 3px solid transparent;
+      color: #d8eefc; font-family: inherit; font-size: 11.5px; font-weight: 800;
+      cursor: pointer; text-align: left;
+      transition: all 0.12s;
+    }
+    .act-btn:hover { background: rgba(24, 46, 66, 0.94); border-color: #64efff; }
+    .act-btn.active {
+      background: rgba(20, 56, 76, 0.94);
+      border-color: #64efff; border-left-color: #ffbe42; color: #ffffff;
+    }
+    .act-key {
+      font-size: 9.5px; font-weight: 900; color: #ffbe42;
+      background: rgba(0, 0, 0, 0.45); padding: 1px 5px;
+      border: 1px solid rgba(255, 190, 66, 0.4);
+    }
+
+    /* Right Studio Controls */
+    #right-panel {
+      top: 14px; right: 14px; width: 256px;
+      border-left: 3px solid #ff9c42;
+      padding: 12px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 10.5px; color: #b8d4e6; }
+    .pill-group { display: flex; flex-wrap: wrap; gap: 4px; }
+    .pill {
+      flex: 1; min-width: 52px; padding: 4px 6px;
+      background: rgba(16, 26, 38, 0.9);
+      border: 1px solid rgba(110, 160, 190, 0.28);
+      color: #cde6f6; font-family: inherit; font-size: 10px; font-weight: 800;
+      cursor: pointer; text-align: center;
+    }
+    .pill:hover { border-color: #64efff; }
+    .pill.on { background: rgba(24, 68, 88, 0.94); border-color: #64efff; color: #7ef4ff; }
+    .pill.gold.on { background: rgba(88, 56, 16, 0.92); border-color: #ffbe42; color: #ffe48a; }
+
+    /* Joint Telemetry Readout */
+    #joint-box {
+      background: rgba(4, 8, 14, 0.78);
+      border: 1px solid rgba(100, 239, 255, 0.16);
+      padding: 7px 9px; font-size: 10px; line-height: 1.65; color: #96bcd2;
+    }
+    #joint-box b { color: #7ef4ff; font-weight: 900; }
+
+    /* Bottom Tip Bar */
+    #bottom-bar {
+      position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+      z-index: 20; padding: 6px 16px;
+      background: rgba(6, 11, 18, 0.82);
+      border: 1px solid rgba(100, 239, 255, 0.24);
+      font-size: 10.5px; color: #b4d4e6; letter-spacing: 0.6px;
+      white-space: nowrap;
+    }
+    #bottom-bar b { color: #ffe48a; }
+    .nav-links { display: flex; gap: 6px; margin-top: 2px; }
+    .nav-links a {
+      flex: 1; text-align: center; text-decoration: none;
+      padding: 5px 6px; font-size: 10px; font-weight: 900;
+      background: rgba(14, 24, 36, 0.9);
+      border: 1px solid rgba(100, 239, 255, 0.30);
+      color: #7ef4ff;
+    }
+    .nav-links a:hover { background: rgba(24, 52, 74, 0.95); }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div class="panel" id="left-panel">
+    <div class="sec-title">
+      <span>ACTION STUDIO // 动作列表</span>
+      <span id="cur-act-tag" style="color:#ffbe42;">IDLE</span>
+    </div>
+    <button class="act-btn active" data-action="idle"><span>待机呼吸 · Idle</span><span class="act-key">1</span></button>
+    <button class="act-btn" data-action="walk"><span>移动步行 · Walk Stride</span><span class="act-key">2</span></button>
+    <button class="act-btn" data-action="boost_fwd"><span>加速前冲 · Mach Boost</span><span class="act-key">3</span></button>
+    <button class="act-btn" data-action="reverse_brake"><span>后退急刹 · Retro Brake</span><span class="act-key">4</span></button>
+    <button class="act-btn" data-action="hover"><span>腾空悬停 · Jump-Jet</span><span class="act-key">5</span></button>
+    <button class="act-btn" data-action="ranged_burst"><span>远程连射 · Rifle Recoil</span><span class="act-key">6</span></button>
+    <button class="act-btn" data-action="heavy_cannon"><span>重炮轰击 · Heavy Blast</span><span class="act-key">7</span></button>
+    <button class="act-btn" data-action="melee_combo"><span>近战三段斩 · 360° Slash</span><span class="act-key">8</span></button>
+    <button class="act-btn" data-action="missile_salvo"><span>肩部白烟导弹 · Salvo</span><span class="act-key">9</span></button>
+    <button class="act-btn" data-action="emp_guard"><span>举盾 / EMP 冲击波</span><span class="act-key">0</span></button>
+    <button class="act-btn" data-action="freeplay" style="margin-top:4px;border-left-color:#34d399;">
+      <span style="color:#7ef2a6;">自由操控模式 (WASD+全键)</span><span class="act-key">F</span>
+    </button>
+  </div>
+
+  <div class="panel" id="right-panel">
+    <div class="sec-title" style="color:#ff9c42;border-bottom-color:rgba(255,156,66,0.25);">
+      <span>MECHA &amp; CAMERA // 检视台</span>
+      <span id="fps-tag" style="color:#7ef4ff;">60 FPS</span>
+    </div>
+
+    <div>
+      <div class="row" style="margin-bottom:4px;"><span>切换 3D 实模机甲</span></div>
+      <div class="pill-group" id="kit-pills">
+        <button class="pill on" data-kit="hybrid">混搭神机</button>
+        <button class="pill" data-kit="baihu">白虎赵云</button>
+        <button class="pill" data-kit="qinglong">青龙关羽</button>
+        <button class="pill" data-kit="goldwing">金翼圣将</button>
+        <button class="pill" data-kit="crimson">赤曜</button>
+        <button class="pill" data-kit="abyss">赤狱魔将</button>
+        <button class="pill" data-kit="iron">玄甲铁卫</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="row" style="margin-bottom:4px;"><span>观察机位（可鼠标左键360°拖拽 + 滚轮缩放）</span></div>
+      <div class="pill-group" id="cam-pills">
+        <button class="pill on" data-cam="front34">正面 3/4</button>
+        <button class="pill" data-cam="side">正侧面</button>
+        <button class="pill" data-cam="back34">背面喷口</button>
+        <button class="pill" data-cam="combat38">38° 实战</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="row" style="margin-bottom:4px;"><span>播放倍速（慢动作细看关节与特效）</span></div>
+      <div class="pill-group" id="speed-pills">
+        <button class="pill gold on" data-speed="1">1.0×</button>
+        <button class="pill gold" data-speed="0.5">0.5×</button>
+        <button class="pill gold" data-speed="0.25">0.25×</button>
+        <button class="pill" id="btn-pause">暂停 [P]</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <span>位移模式</span>
+      <button class="pill on" id="btn-treadmill" style="flex:0 0 auto;padding:3px 10px;">原地展示 (相机锁定)</button>
+    </div>
+
+    <div id="joint-box">
+      13 关节实时角度：<br/>
+      机身倾角 Pitch <b id="j-pitch">0°</b> · 侧倾 Bank <b id="j-bank">0°</b><br/>
+      左腿 <b id="j-legl">0°</b> · 右腿 <b id="j-legr">0°</b> · 躯干扭转 <b id="j-torso">0°</b><br/>
+      右武器臂 <b id="j-arm">0°</b> · 左盾臂 <b id="j-shd">0°</b> · 双翼 <b id="j-wing">0°</b>
+    </div>
+
+    <div class="nav-links">
+      <a href="./combat-demo.html">3v3 夜战演示</a>
+      <a href="./index.html">主大世界</a>
+    </div>
+  </div>
+
+  <div id="bottom-bar">
+    <b>鼠标拖拽</b> 360° 环绕机甲 · <b>滚轮</b> 缩放特写 · <b>1~0</b> 切换动作 · <b>P</b> 暂停 · <b>F</b> 自由键位操控 (WASD / Shift / Space / J / K / L / U / H)
+  </div>
+
+  <script type="module" src="./src/action-studio.js"></script>
+</body>
+</html>
