@@ -21,6 +21,7 @@ const assets = createSDAssets(gl);
 const modularLib = createModularMechaLibrary(gl);
 
 const KITS = {
+  white_sd: { head: 'white_sd', body: 'white_sd', arms: 'white_sd', backpack: 'white_sd', ranged: 'base', melee: 'base', shield: 'base', paint: 'original', ionFx: false },
   hybrid:   { head: 'baihu', body: 'baihu', arms: 'qinglong', backpack: 'goldwing', ranged: 'baihu', melee: 'qinglong', shield: 'goldwing', paint: 'original', ionFx: false },
   baihu:    { head: 'baihu', body: 'baihu', arms: 'baihu', backpack: 'baihu', ranged: 'baihu', melee: 'baihu', shield: 'baihu', paint: 'original', ionFx: false },
   qinglong: { head: 'qinglong', body: 'qinglong', arms: 'qinglong', backpack: 'qinglong', ranged: 'qinglong', melee: 'qinglong', shield: 'qinglong', paint: 'original', ionFx: false },
@@ -30,7 +31,7 @@ const KITS = {
   iron:     { head: 'iron', body: 'iron', arms: 'iron', backpack: 'iron', ranged: 'iron', melee: 'iron', shield: 'iron', paint: 'original', ionFx: false },
 };
 
-let currentKitKey = 'hybrid';
+let currentKitKey = 'white_sd';
 let modularReady = false;
 Promise.all(Object.values(KITS).map((b) => modularLib.ensureBuildLoaded(b)))
   .then(() => { modularReady = true; })
@@ -687,6 +688,9 @@ function render() {
       // Complete crimson-mecha.glb's missing lower halberd tail shaft cleanly behind the fist!
       mat4RotateX(mPart, _handMat, -0.18);
       engine.drawMesh(assets.halberdTail, mPart, { outline: 0.01 });
+    } else if (!_wpnMeta.kitKey && (mech.meleeT > 0 || studio.action === 'melee_combo') && assets.gundam?.saberBlade) {
+      // Bare-hand prototype mechs (like white_sd) ignite a crisp Beam Saber in the empty right fist during melee!
+      engine.drawMesh(assets.gundam.saberBlade, _handMat, { outline: 0.012 });
     }
 
     // Rear Mach Thruster Plumes (Boost / Hover)

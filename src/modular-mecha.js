@@ -38,6 +38,7 @@ export const MODULAR_SLOTS = [
 
 export const PART_CATALOG = {
   head: [
+    { id: 'white_sd', kit: 'white_sd', name: '白甲厚装素体盔',   rarity: 'common' },
     { id: 'base',     kit: 'base',     name: '废土素体战盔',     rarity: 'common' },
     { id: 'iron',     kit: 'iron',     name: '玄甲铁卫独眼盔',   rarity: 'uncommon' },
     { id: 'crimson',  kit: 'crimson',  name: '赤曜吕布双翎冠',   rarity: 'rare' },
@@ -47,6 +48,7 @@ export const PART_CATALOG = {
     { id: 'abyss',    kit: 'abyss',    name: '渊狱魔将鬼角冠',   rarity: 'legendary' },
   ],
   body: [
+    { id: 'white_sd', kit: 'white_sd', name: '白甲厚装素体躯干', rarity: 'common' },
     { id: 'base',     kit: 'base',     name: '废土素体骨架',     rarity: 'common' },
     { id: 'iron',     kit: 'iron',     name: '玄甲铁卫重装躯干', rarity: 'uncommon' },
     { id: 'crimson',  kit: 'crimson',  name: '赤曜电镀龙鳞身躯', rarity: 'rare' },
@@ -56,6 +58,7 @@ export const PART_CATALOG = {
     { id: 'abyss',    kit: 'abyss',    name: '渊狱魔将黑曜炉心', rarity: 'legendary' },
   ],
   arms: [
+    { id: 'white_sd', kit: 'white_sd', name: '白甲厚装素体战臂', rarity: 'common' },
     { id: 'base',     kit: 'base',     name: '废土工业素臂',     rarity: 'common' },
     { id: 'iron',     kit: 'iron',     name: '玄甲铁卫重炮臂',   rarity: 'uncommon' },
     { id: 'crimson',  kit: 'crimson',  name: '赤曜龙鳞晶臂',     rarity: 'rare' },
@@ -65,6 +68,7 @@ export const PART_CATALOG = {
     { id: 'abyss',    kit: 'abyss',    name: '渊狱焚天魔爪臂',   rarity: 'legendary' },
   ],
   backpack: [
+    { id: 'white_sd', kit: 'white_sd', name: '白甲裸背接口',     rarity: 'common' },
     { id: 'base',     kit: 'base',     name: '老旧民用推进包',   rarity: 'common' },
     { id: 'iron',     kit: 'iron',     name: '铁卫双喷口推进包', rarity: 'uncommon' },
     { id: 'crimson',  kit: 'crimson',  name: '赤曜 4 喷口短晶翼', rarity: 'rare' },
@@ -237,6 +241,7 @@ function makePaintMapper(paintId, isBaseKit) {
 
 // Canonical GLB model paths for the 6 canonical-pivot kits (plus gold-wing-mecha.glb at 0.78x)
 const CANONICAL_KIT_URLS = {
+  white_sd: './assets/models/white-sd-heavy.glb',
   base:     './assets/models/crimson-mecha.glb',
   iron:     './assets/models/iron-vanguard.glb',
   crimson:  './assets/models/crimson-mecha.glb',
@@ -276,7 +281,7 @@ export function createModularMechaLibrary(gl) {
           if (nodeName === 'Wing R') return isBase ? null : 'plumeR';
           if (nodeName === 'Helmet') return 'head';
           if (nodeName === 'Torso') return 'torso';
-          if (nodeName === 'Pelvis') return 'pelvis';
+          if (nodeName === 'Pelvis' || nodeName === 'Rear Skirt') return 'pelvis';
           if (nodeName === 'Leg L' || nodeName === 'Boot L') return 'legWpn';
           if (nodeName === 'Leg R' || nodeName === 'Boot R') return 'legShd';
           if (nodeName === 'Backpack') return 'backpack';
