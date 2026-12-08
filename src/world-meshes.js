@@ -202,13 +202,13 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
-  // 7. Hardcore Night-Raid Climbable Flat-Top Desert Mesa Plateaus (Players & AI jump-jet onto top!)
+  // 7. Hardcore Night-Raid Climbable Flat-Top Desert Mesa Plateaus (Dark gritty basalt-sandstone, zero glare!)
   function buildMesaPlateau(baseR, topR, height, seed = 0) {
     const mb = new MeshBuilder();
-    const rockDark = [0.10, 0.085, 0.075];
-    const rockMid = [0.16, 0.135, 0.115];
-    const topSand = [0.22, 0.185, 0.155];
-    const strata = [0.13, 0.11, 0.095];
+    const rockDark = [0.048, 0.042, 0.038];
+    const rockMid = [0.078, 0.068, 0.058];
+    const topSand = [0.105, 0.092, 0.078];
+    const strata = [0.062, 0.054, 0.048];
 
     // Rugged octagonal terraced lower cliff base + upper sandstone plateau with crisp flat landable top!
     mb.addCylinder(0, height * 0.30, 0, baseR * 1.06, baseR * 0.86, height * 0.60, 8, rockDark);
@@ -243,19 +243,18 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
-  // 9. Autonomous Hovering Intercept Drone (glowing tactical saucer/bit drone from video 00:06-00:18!)
+  // 9. Autonomous Hovering Intercept Drone (Sleek dark metallic saucer with crisp pinprick emitters — zero neon blur!)
   function buildInterceptDrone() {
     const mb = new MeshBuilder();
-    const hull = [0.16, 0.20, 0.26];
+    const hull = [0.14, 0.17, 0.22];
     const core = [1.0, 1.0, 1.0];
-    mb.addCylinder(0, 0, 0, 0.72, 0.46, 0.34, 8, hull);
-    mb.addCylinder(0, -0.14, 0, 0.48, 0.66, 0.22, 8, [0.10, 0.12, 0.16]);
-    // 4 glowing radial thruster pods (tinted team cyan/blue or crimson/orange at draw time!)
+    mb.addCylinder(0, 0, 0, 0.68, 0.44, 0.30, 8, hull);
+    mb.addCylinder(0, -0.12, 0, 0.44, 0.62, 0.20, 8, [0.08, 0.10, 0.14]);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      mb.addBox(Math.cos(a) * 0.62, 0.04, Math.sin(a) * 0.62, 0.26, 0.16, 0.26, core, 2.4, 0, a, 0);
+      mb.addBox(Math.cos(a) * 0.56, 0.03, Math.sin(a) * 0.56, 0.16, 0.10, 0.16, core, 0.95, 0, a, 0);
     }
-    mb.addBox(0, 0.18, 0, 0.32, 0.14, 0.32, core, 2.8);
+    mb.addBox(0, 0.16, 0, 0.22, 0.10, 0.22, core, 1.15);
     return mb.upload(gl);
   }
 

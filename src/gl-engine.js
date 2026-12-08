@@ -637,6 +637,7 @@ uniform float uChroma;
 uniform float uFlash;
 uniform float uSlowMo;
 uniform float uTime;
+uniform float uBloomScale;
 uniform int uShockCount;
 uniform vec4 uShockwaves[4]; // xy = screen UV center, z = ring radius, w = refraction strength
 
@@ -684,7 +685,7 @@ void main() {
   vec3 scene = vec3(r, g, b);
 
   vec3 bloom = texture(uBloom, uv).rgb;
-  vec3 col = scene + bloom * 0.92 + vec3(0.85, 0.92, 1.0) * shockRingGlow;
+  vec3 col = scene + bloom * uBloomScale + vec3(0.75, 0.85, 0.95) * shockRingGlow;
 
   // Newtype Just-Evade / BREAK cool cyan-silver cinematic tint
   if (uSlowMo > 0.01) {
@@ -1566,6 +1567,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.uniform1f(compositeProg.u.uFlash, postOpts.flash || 0);
     gl.uniform1f(compositeProg.u.uSlowMo, postOpts.slowMo || 0);
     gl.uniform1f(compositeProg.u.uTime, postOpts.time || 0);
+    if (compositeProg.u.uBloomScale !== undefined) gl.uniform1f(compositeProg.u.uBloomScale, postOpts.bloomScale ?? 0.92);
     const swList = postOpts.shockwaves || [];
     const swCnt = Math.min(4, swList.length);
     const swArr = new Float32Array(16);

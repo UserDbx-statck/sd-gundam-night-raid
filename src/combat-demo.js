@@ -34,7 +34,7 @@ const modularLib = createModularMechaLibrary(gl);
 
 // ─── LIVE FEATURE TOGGLE SETTINGS (Controlled by [T] Drawer!) ────────────────
 const settings = {
-  cameraMode: 'tactical60',    // 'tactical60' (~60° video angle) | 'hero41' (~41° action angle)
+  cameraMode: 'side38',        // 'side38' (3/4 elevated side-top, max 3D mech modeling!) | 'close28' (hero close 3/4) | 'tactical56' (wide oblique)
   aaaVolumetricVfx: true,      // true = FBM lit volumetric smoke + blackbody fireballs + depth-soft; false = legacy circles
   shockwaveDistortion: true,   // true = optical screen-space refraction ring in COMPOSITE_FS
   battleMode: '3v3',           // '3v3' | '1v1'
@@ -212,7 +212,7 @@ function makeMech(cfg) {
     aiTargetMesa: cfg.startMesa || null,
     aiWantHighGround: Math.random() < 0.55,
     aiBurstLeft: 0, aiBurstGap: 0.6 + Math.random() * 0.9,
-    scale: cfg.scale ?? 0.92, radius: 1.35, alive: true,
+    scale: cfg.scale ?? 1.06, radius: 1.35, alive: true,
   };
 }
 
@@ -309,53 +309,53 @@ function spawnShockwave(x, y, z, maxRad, str = 0.032, ringCol = [2.4, 2.5, 2.6],
   }
 }
 
-// 5-Beat AAA Hardcore Explosion (Flash -> Shockwave -> Blackbody Fireballs -> Billowing Lit Sand/Soot Dust -> Ricochet Sparks!)
+// 5-Beat AAA Hardcore Explosion (Restrained Zero-Glare Military Realism: crisp core -> dark rolling soot/dust -> bouncing sparks!)
 function spawnHardcoreExplosion(x, y, z, big = false) {
   audio.explosion(big);
-  addShake(big ? 1.85 : 0.85);
+  addShake(big ? 1.5 : 0.65);
   if (big) {
-    screenFlash = Math.max(screenFlash, 0.28);
-    chroma = Math.max(chroma, 0.55);
+    screenFlash = Math.max(screenFlash, 0.12);
+    chroma = Math.max(chroma, 0.32);
   }
-  if (y < 2.2) engine.stampScorchBlast(x, z, big ? 5.2 : 3.2, big ? 0.88 : 0.65);
+  if (y < 2.2) engine.stampScorchBlast(x, z, big ? 4.8 : 2.8, big ? 0.85 : 0.62);
 
-  // Beat 1 & 2: Crisp Shockwave + Optical Distortion
-  spawnShockwave(x, Math.max(0.4, y), z, big ? 16.5 : 8.5, big ? 0.038 : 0.020, big ? [2.8, 1.45, 0.45] : [2.4, 1.15, 0.32], big ? 0.42 : 0.28, false);
+  // Beat 1 & 2: Subtle Shockwave + Optical Distortion
+  spawnShockwave(x, Math.max(0.4, y), z, big ? 13.5 : 6.8, big ? 0.026 : 0.014, big ? [1.65, 0.92, 0.34] : [1.45, 0.78, 0.28], big ? 0.36 : 0.24, false);
 
-  // Beat 3: Layered Volumetric Blackbody Fireballs
-  const fbCount = big ? 7 : 4;
+  // Beat 3: Tight Layered Volumetric Blackbody Fireballs (zero whiteout glare!)
+  const fbCount = big ? 5 : 3;
   for (let i = 0; i < fbCount; i++) {
     const a = (i / fbCount) * Math.PI * 2 + Math.random() * 0.6;
-    const rad = big ? Math.random() * 2.4 : Math.random() * 1.1;
+    const rad = big ? Math.random() * 1.6 : Math.random() * 0.75;
     pushFireball(
-      x + Math.cos(a) * rad, y + 0.5 + Math.random() * 1.2, z + Math.sin(a) * rad,
-      Math.cos(a) * (big ? 4.5 : 2.5), 2.8 + Math.random() * 4.5, Math.sin(a) * (big ? 4.5 : 2.5),
-      big ? 3.2 + Math.random() * 2.2 : 2.0 + Math.random() * 1.2,
-      big ? 5.5 : 3.6,
-      1.05, 0.92, 0.85,
-      big ? 0.62 + Math.random() * 0.28 : 0.42 + Math.random() * 0.18
+      x + Math.cos(a) * rad, y + 0.5 + Math.random() * 0.9, z + Math.sin(a) * rad,
+      Math.cos(a) * (big ? 3.2 : 1.8), 2.4 + Math.random() * 3.4, Math.sin(a) * (big ? 3.2 : 1.8),
+      big ? 2.4 + Math.random() * 1.4 : 1.45 + Math.random() * 0.85,
+      big ? 3.8 : 2.4,
+      0.72, 0.62, 0.54,
+      big ? 0.52 + Math.random() * 0.22 : 0.34 + Math.random() * 0.14
     );
   }
 
-  // Beat 4: Thick Billowing Desert Sand Dust & Dark Soot Clouds (Lit by dynamic lights!)
-  const smCount = big ? 12 : 6;
+  // Beat 4: Grounded Desert Sand Dust & Dark Soot Billows (dark realistic earth tones!)
+  const smCount = big ? 8 : 4;
   for (let i = 0; i < smCount; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = (big ? 7.5 : 4.5) * (0.3 + Math.random() * 0.85);
+    const sp = (big ? 6.2 : 3.6) * (0.3 + Math.random() * 0.85);
     const isSoot = i % 2 === 0;
     pushSmoke(
-      x + Math.cos(a) * (big ? 2.0 : 1.0), y + 0.6 + Math.random() * 1.5, z + Math.sin(a) * (big ? 2.0 : 1.0),
-      Math.cos(a) * sp, 2.2 + Math.random() * (big ? 5.5 : 3.2), Math.sin(a) * sp,
-      big ? 3.8 + Math.random() * 2.8 : 2.4 + Math.random() * 1.6,
-      big ? 4.2 : 2.8,
-      isSoot ? 0.34 : 0.66, isSoot ? 0.30 : 0.54, isSoot ? 0.28 : 0.42,
-      big ? 0.72 : 0.58,
-      big ? 1.85 + Math.random() * 0.95 : 1.15 + Math.random() * 0.55
+      x + Math.cos(a) * (big ? 1.5 : 0.8), y + 0.5 + Math.random() * 1.1, z + Math.sin(a) * (big ? 1.5 : 0.8),
+      Math.cos(a) * sp, 1.8 + Math.random() * (big ? 4.2 : 2.6), Math.sin(a) * sp,
+      big ? 2.8 + Math.random() * 1.8 : 1.7 + Math.random() * 1.0,
+      big ? 3.0 : 2.0,
+      isSoot ? 0.16 : 0.38, isSoot ? 0.14 : 0.32, isSoot ? 0.14 : 0.26,
+      big ? 0.62 : 0.46,
+      big ? 1.55 + Math.random() * 0.75 : 0.95 + Math.random() * 0.45
     );
   }
 
-  // Beat 5: High-velocity Metallic Sparks & Debris Embers
-  spawnSparks(x, y + 0.8, z, big ? 32 : 14, [2.8, 1.55, 0.45], big ? 34 : 22);
+  // Beat 5: Crisp Metallic Sparks
+  spawnSparks(x, y + 0.8, z, big ? 20 : 9, [2.1, 1.25, 0.42], big ? 28 : 18);
 }
 
 // ─── COMBAT ACTIONS (ZERO-LOCK SIMULTANEOUS AC6 WARFARE!) ─────────────────────
@@ -455,11 +455,11 @@ function fireAutocannon(shooter, target) {
   projectiles.push({
     kind: 'tracer', team: shooter.team, owner: shooter,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 4.8, width: 0.22, dmg: shooter.isPlayer ? 22 : 12, stagger: 5,
-    col: shooter.team === 'player' ? [2.8, 2.15, 0.92] : [2.8, 0.72, 0.24],
+    len: 2.9, width: 0.095, dmg: shooter.isPlayer ? 24 : 11, stagger: 5,
+    col: shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22],
     life: 1.05,
   });
-  spawnSparks(mx, my, mz, 2, shooter.muzzleCol, 14);
+  spawnSparks(mx, my, mz, 1, shooter.muzzleCol, 11);
   if (shooter.isPlayer) { audio.autocannon(0.95 + Math.random() * 0.14, 0.075); addShake(0.08); }
 }
 
@@ -480,10 +480,10 @@ function fireHeavyCannon(shooter, target) {
   projectiles.push({
     kind: 'he', team: shooter.team, owner: shooter,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 5.8, width: 0.48, dmg: shooter.isPlayer ? 115 : 58, stagger: 48, splashR: 7.5,
-    col: [3.1, 1.15, 0.25], life: 1.4, smokeT: 0,
+    len: 3.8, width: 0.24, dmg: shooter.isPlayer ? 115 : 52, stagger: 48, splashR: 7.0,
+    col: [2.1, 0.88, 0.24], life: 1.4, smokeT: 0,
   });
-  pushSmoke(mx, my, mz, -fx * 5, 1.5, -fz * 5, 2.2, 3.2, 0.82, 0.78, 0.72, 0.55, 0.65);
+  pushSmoke(mx, my, mz, -fx * 4, 1.2, -fz * 4, 1.4, 2.0, 0.48, 0.45, 0.42, 0.42, 0.55);
   if (shooter.isPlayer) { audio.heavyCannon(); addShake(0.42); }
 }
 
@@ -505,9 +505,9 @@ function fireMissileSalvo(shooter, count = 4) {
       vy: 8.5 + Math.random() * 6.5,
       vz: Math.cos(spreadAng) * 26 + shooter.vz * 0.35,
       maxSpd: 58, turnRate: 7.2,
-      dmg: shooter.isPlayer ? 48 : 26, stagger: 20, splashR: 5.5,
-      age: 0, life: 2.8, puffT: 0,
-      col: shooter.team === 'player' ? [0.95, 0.98, 1.0] : [0.96, 0.88, 0.82],
+      dmg: shooter.isPlayer ? 52 : 24, stagger: 20, splashR: 5.2,
+      age: 0, life: 2.6, puffT: 0,
+      col: shooter.team === 'player' ? [0.58, 0.62, 0.66] : [0.56, 0.52, 0.48],
     });
   }
   return true;
@@ -587,7 +587,7 @@ function triggerEmpShockwave(shooter) {
     chroma = Math.max(chroma, 0.65);
     hitstop = Math.max(hitstop, 0.045);
   }
-  spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 17.5, 0.046, [2.6, 2.7, 2.8], 0.42, true);
+  spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 15.5, 0.026, [1.55, 1.65, 1.78], 0.38, true);
   // Vaporize incoming enemy projectiles & missiles inside 15m radius + push back close foes!
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
@@ -672,10 +672,10 @@ function stepMechPhysicsAndTracks(m, dt, hovering) {
       m.dustT = m.dashT > 0 ? 0.032 : 0.068;
       const bx = m.x - Math.sin(m.moveYaw) * 1.15, bz = m.z - Math.cos(m.moveYaw) * 1.15;
       pushSmoke(
-        bx + (Math.random() - 0.5) * 0.8, floorY + 0.55, bz + (Math.random() - 0.5) * 0.8,
-        -m.vx * 0.16 + (Math.random() - 0.5) * 2.5, 1.2 + Math.random() * 1.8, -m.vz * 0.16 + (Math.random() - 0.5) * 2.5,
-        m.dashT > 0 ? 2.1 : 1.55, 2.2,
-        0.64, 0.56, 0.46, m.dashT > 0 ? 0.48 : 0.34, 0.85 + Math.random() * 0.35
+        bx + (Math.random() - 0.5) * 0.6, floorY + 0.45, bz + (Math.random() - 0.5) * 0.6,
+        -m.vx * 0.14 + (Math.random() - 0.5) * 2.0, 0.9 + Math.random() * 1.2, -m.vz * 0.14 + (Math.random() - 0.5) * 2.0,
+        m.dashT > 0 ? 1.45 : 1.05, 1.45,
+        0.38, 0.33, 0.27, m.dashT > 0 ? 0.36 : 0.24, 0.72 + Math.random() * 0.28
       );
     }
   }
@@ -819,29 +819,29 @@ function stepAIMech(m, dt) {
       m.vz += (Math.cos(aim) * radPush - Math.sin(aim) * m.aiStrafe * 0.92) * 92 * dt;
     }
 
-    // Tactical Weapon Bursts (Autocannon + White-Smoke Missiles + Intercept Drones + Heavy Cannon!)
+    // Tactical Weapon Bursts (Clean, readable pacing — zero chaotic screen spam!)
     m.aiBurstGap -= dt;
     if (m.aiBurstGap <= 0 && m.aiBurstLeft <= 0) {
-      m.aiBurstLeft = 4 + ((Math.random() * 5) | 0);
-      m.aiBurstGap = 1.15 + Math.random() * 1.1;
+      m.aiBurstLeft = 3 + ((Math.random() * 4) | 0);
+      m.aiBurstGap = 1.65 + Math.random() * 1.4;
     }
     if (m.aiBurstLeft > 0 && m.fireCd <= 0 && dist < 68) {
-      m.fireCd = 0.11; m.aiBurstLeft--;
+      m.fireCd = 0.13; m.aiBurstLeft--;
       fireAutocannon(m, target);
     }
-    if (m.missileCd <= 0 && dist > 16 && dist < 68) {
-      m.missileCd = 3.8 + Math.random() * 2.8;
-      fireMissileSalvo(m, 3);
+    if (m.missileCd <= 0 && dist > 18 && dist < 68) {
+      m.missileCd = 6.8 + Math.random() * 4.2;
+      fireMissileSalvo(m, 2);
     }
-    if (m.heCd <= 0 && dist < 58 && Math.random() < 0.025) {
-      m.heCd = 3.6 + Math.random() * 2.2;
+    if (m.heCd <= 0 && dist < 58 && Math.random() < 0.015) {
+      m.heCd = 5.5 + Math.random() * 3.0;
       fireHeavyCannon(m, target);
     }
-    if (m.droneCd <= 0 && Math.random() < 0.012) {
-      m.droneCd = 10.5 + Math.random() * 4.5;
-      deployInterceptDrones(m, 2);
+    if (m.droneCd <= 0 && drones.length < 4 && Math.random() < 0.008) {
+      m.droneCd = 16.0 + Math.random() * 6.0;
+      deployInterceptDrones(m, 1);
     }
-    if (m.empCd <= 0 && dist < 9.5 && Math.random() < 0.05) {
+    if (m.empCd <= 0 && dist < 9.5 && Math.random() < 0.03) {
       triggerEmpShockwave(m);
     }
   }
@@ -984,14 +984,14 @@ function stepSimulation(dt) {
     }
     ms.x += ms.vx * dt; ms.y += ms.vy * dt; ms.z += ms.vz * dt;
 
-    // Emit crisp BEAD-TRAIL DENSE WHITE VOLUMETRIC SMOKE PUFFS along the flight arc!
+    // Emit DELICATE, CRISP BEAD-TRAIL WHITE SMOKE PUFFS (fine video arcs, never obscuring mechs!)
     ms.puffT -= dt;
     if (ms.puffT <= 0) {
-      ms.puffT = 0.022;
+      ms.puffT = 0.042;
       pushSmoke(
-        ms.x + (Math.random() - 0.5) * 0.25, ms.y + (Math.random() - 0.5) * 0.25, ms.z + (Math.random() - 0.5) * 0.25,
-        (Math.random() - 0.5) * 1.1, 0.55 + Math.random() * 0.7, (Math.random() - 0.5) * 1.1,
-        1.15, 1.55, ms.col[0], ms.col[1], ms.col[2], 0.82, 1.15 + Math.random() * 0.35
+        ms.x + (Math.random() - 0.5) * 0.15, ms.y + (Math.random() - 0.5) * 0.15, ms.z + (Math.random() - 0.5) * 0.15,
+        (Math.random() - 0.5) * 0.6, 0.35 + Math.random() * 0.45, (Math.random() - 0.5) * 0.6,
+        0.52, 0.72, ms.col[0], ms.col[1], ms.col[2], 0.58, 0.85 + Math.random() * 0.25
       );
     }
 
@@ -1047,8 +1047,8 @@ function stepSimulation(dt) {
         projectiles.push({
           kind: 'tracer', team: dr.team, owner: dr.owner,
           x: dr.x, y: dr.y, z: dr.z, vx: (dx / d) * 92, vy: (dy / d) * 92, vz: (dz / d) * 92,
-          len: 3.4, width: 0.18, dmg: 14, stagger: 4,
-          col: dr.team === 'player' ? [0.45, 2.2, 2.9] : [2.8, 0.35, 0.32], life: 0.75,
+          len: 2.2, width: 0.08, dmg: 14, stagger: 4,
+          col: dr.team === 'player' ? [0.42, 1.45, 1.85] : [1.85, 0.38, 0.30], life: 0.75,
         });
         dr.fireCd = 0.55;
       }
@@ -1126,17 +1126,20 @@ function stepCamera(dt) {
     cam.shakeMag *= Math.exp(-13 * dt);
   } else { cam.shakeX = 0; cam.shakeZ = 0; cam.shakeMag = 0; }
 
-  // Switch seamlessly between Video-Style ~60° Tactical Overhead AND ~41° Hero Action Perspective!
-  const isTac = settings.cameraMode === 'tactical60';
-  const hTarget = isTac ? 62 : 35;
-  const bTarget = isTac ? 34 : 40;
-  cam.pos[0] += (cam.x + cam.shakeX - cam.pos[0]) * Math.min(1, dt * 9);
-  cam.pos[1] += (hTarget - cam.pos[1]) * Math.min(1, dt * 7);
-  cam.pos[2] += (cam.z + bTarget + cam.shakeZ - cam.pos[2]) * Math.min(1, dt * 9);
+  // 3-Way Oblique Elevated 3/4 Side-Angle Camera (shows full 3D mecha silhouette, front/side armor & cliff height!)
+  const camPreset = settings.cameraMode === 'close28'
+    ? { h: 15.5, b: 24.5, sx: 11.5, fov: 40 }
+    : settings.cameraMode === 'tactical56'
+      ? { h: 48.0, b: 32.0, sx: 14.0, fov: 38 }
+      : { h: 23.5, b: 27.5, sx: 13.5, fov: 39 }; // Default 'side38': Heroic ~38° Elevated 3/4 Side View!
 
-  const lookX = cam.x + cam.shakeX * 0.4;
-  const lookY = 1.6;
-  const lookZ = cam.z + cam.shakeZ * 0.4;
+  cam.pos[0] += (cam.x + camPreset.sx + cam.shakeX - cam.pos[0]) * Math.min(1, dt * 8.5);
+  cam.pos[1] += (camPreset.h + (player ? player.y * 0.45 : 0) - cam.pos[1]) * Math.min(1, dt * 7);
+  cam.pos[2] += (cam.z + camPreset.b + cam.shakeZ - cam.pos[2]) * Math.min(1, dt * 8.5);
+
+  const lookX = cam.x + cam.shakeX * 0.35;
+  const lookY = 1.9 + (player ? player.y * 0.35 : 0);
+  const lookZ = cam.z + cam.shakeZ * 0.35;
 
   // Compute exact orthonormal camera Right & Up vectors for true distortion-free volumetric billboards!
   let fx = lookX - cam.pos[0], fy = lookY - cam.pos[1], fz = lookZ - cam.pos[2];
@@ -1154,7 +1157,7 @@ function stepCamera(dt) {
   const aspect = viewW / Math.max(1, viewH);
   const near = 1.0, far = 380.0;
   engine.setCameraClip(near, far);
-  mat4Perspective(projMat, (isTac ? 38 : 40) * Math.PI / 180, aspect, near, far);
+  mat4Perspective(projMat, camPreset.fov * Math.PI / 180, aspect, near, far);
   mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], lookX, lookY, lookZ, 0, 1, 0);
   mat4Multiply(vpMat, projMat, viewMat);
 }
@@ -1164,31 +1167,30 @@ function collectLights() {
   const addL = (x, y, z, r, cr, cg, cb, intensity) => {
     if (lights.length < 24) lights.push({ x, y, z, r, cr, cg, cb, intensity });
   };
-  // Intense fireball explosion lights first (these dynamically light up all nearby FBM smoke clouds!)
-  for (let i = 0; i < fireballs.length && lights.length < 7; i++) {
-    const fb = fireballs[i], k = fb.life / fb.maxLife;
-    addL(fb.x, fb.y + 1.0, fb.z, 26, 1.0, 0.48, 0.14, k * 3.4);
+  // Clean 3/4 Key Fill Light angled toward camera side so EVERY mech's 3D armor plates & silhouette read crisply!
+  if (player && player.alive) {
+    addL(player.x + 12, player.y + 14, player.z + 16, 48, 0.72, 0.84, 0.98, 0.82);
   }
-  // Mech thrusters & muzzle flashes (high-contrast cyan/amber night lighting!)
+  // Tight, high-contrast local explosion lights (never wash out terrain!)
+  for (let i = 0; i < fireballs.length && lights.length < 6; i++) {
+    const fb = fireballs[i], k = fb.life / fb.maxLife;
+    addL(fb.x, fb.y + 0.8, fb.z, 15, 1.0, 0.45, 0.14, k * 1.45);
+  }
+  // Tight crisp thruster pools directly under each mech!
   for (const m of mechs) {
     if (!m.alive) continue;
     const isP = m.team === 'player';
-    const bx = m.x - Math.sin(m.aimYaw) * 1.4, bz = m.z - Math.cos(m.aimYaw) * 1.4;
-    addL(bx, m.y + 1.0, bz, m.dashT > 0 ? 22 : 16, isP ? 0.28 : 1.0, isP ? 0.88 : 0.42, isP ? 1.0 : 0.14, m.dashT > 0 ? 2.4 : 1.5);
+    const bx = m.x - Math.sin(m.aimYaw) * 1.2, bz = m.z - Math.cos(m.aimYaw) * 1.2;
+    addL(bx, m.y + 0.9, bz, m.dashT > 0 ? 13 : 9.5, isP ? 0.24 : 0.95, isP ? 0.78 : 0.36, isP ? 0.98 : 0.12, m.dashT > 0 ? 1.15 : 0.72);
     if (m.muzzleT > 0) {
-      addL(m.x + Math.sin(m.aimYaw) * 2.2, m.y + 1.2, m.z + Math.cos(m.aimYaw) * 2.2, 16, 1.0, 0.78, 0.35, 2.2);
+      addL(m.x + Math.sin(m.aimYaw) * 2.0, m.y + 1.2, m.z + Math.cos(m.aimYaw) * 2.0, 9.5, 1.0, 0.76, 0.34, 0.95);
     }
   }
-  // Smoldering wreckages emit warm flickering night firelight!
+  // Smoldering wreckages emit localized warm ember glow
   for (let i = 0; i < wreckages.length && lights.length < 20; i++) {
     const wk = wreckages[i];
-    const fl = 0.75 + 0.25 * Math.sin(time * 13 + i * 2.3);
-    addL(wk.x, wk.y + 1.2, wk.z, 12, 1.0, 0.38, 0.10, 1.15 * fl);
-  }
-  // Missiles & drones light up smoke trails
-  for (let i = 0; i < missiles.length && lights.length < 24; i++) {
-    const ms = missiles[i];
-    addL(ms.x, ms.y, ms.z, 10, 1.0, 0.65, 0.25, 1.35);
+    const fl = 0.78 + 0.22 * Math.sin(time * 12 + i * 2.3);
+    addL(wk.x, wk.y + 1.0, wk.z, 9.0, 1.0, 0.34, 0.08, 0.78 * fl);
   }
   engine.setLights(lights);
 }
@@ -1272,22 +1274,22 @@ function drawMechGLB(m) {
   );
   engine.beginMeshes();
 
-  // Thruster Jet Plumes (High-contrast cold cyan for Player/Allies, blazing amber-red for Enemies!)
-  const jetLen = (m.dashT > 0 ? 3.2 : 0.95 + Math.min(1.4, spd / 26)) * (0.86 + Math.random() * 0.28);
-  const jetW = m.dashT > 0 ? 1.38 : 0.88;
-  const coneMesh = m.team === 'enemy' ? assets.thrusterAmber : (m.dashT > 0 ? assets.thrusterCyan : assets.thrusterCyan);
+  // Crisp, compact thruster jet cones (never overshadowing the 3D mecha silhouette!)
+  const jetLen = (m.dashT > 0 ? 2.1 : 0.68 + Math.min(0.85, spd / 32)) * (0.88 + Math.random() * 0.24);
+  const jetW = m.dashT > 0 ? 0.92 : 0.62;
+  const coneMesh = m.team === 'enemy' ? assets.thrusterAmber : assets.thrusterCyan;
   for (const sx of [-0.28, 0.28]) {
     mat4Translate(mPart, mTorso, sx, 1.66, -0.98);
     mat4RotateX(mPart, mPart, -0.26);
     mat4Scale(mPart, mPart, jetW, jetW, jetLen);
-    engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.94, outline: 0 });
+    engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.78, outline: 0 });
   }
   if (m.muzzleT > 0) {
-    const ms = (m.muzzleT / 0.065) * 1.55;
+    const ms = (m.muzzleT / 0.065) * 0.92;
     mat4Translate(mPart, mTorso, -1.35, 1.82, 2.05);
     mat4RotateZ(mPart, mPart, time * 32);
     mat4Scale(mPart, mPart, ms, ms, ms);
-    engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.4, 1.15, 0.55], alpha: 0.95, outline: 0, doubleSided: true });
+    engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.0, 0.82, 0.38], alpha: 0.85, outline: 0, doubleSided: true });
   }
 }
 
@@ -1312,7 +1314,7 @@ function render() {
   }
   for (const dr of drones) {
     mat4Identity(mPart); mat4Translate(mPart, mPart, dr.x, dr.y, dr.z); mat4RotateY(mPart, mPart, time * 4.5);
-    const col = dr.team === 'player' ? [0.35, 1.25, 1.65] : [1.55, 0.35, 0.25];
+    const col = dr.team === 'player' ? [0.45, 0.92, 1.15] : [1.15, 0.42, 0.32];
     engine.drawMesh(worldMeshes.interceptDrone, mPart, { tint: col, outline: 0 });
   }
   if (modularReady) {
@@ -1363,13 +1365,13 @@ function render() {
     engine.fxFlush(vpMat, 1, true);
   }
 
-  // 6. Additive Tracers, HE Shells, Slashes & Missile Cores
+  // 6. Crisp Fine Ballistic Tracers, HE Shells & Slashes (Zero bloated bloom bars!)
   engine.fxReset();
   for (const p of projectiles) {
     const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
     const bx = p.x - (p.vx / sp) * p.len, by = p.y - (p.vy / sp) * p.len, bz = p.z - (p.vz / sp) * p.len;
-    pushBeamQuad(bx, by, bz, p.x, p.y, p.z, p.width * 2.2, p.col[0], p.col[1], p.col[2], 0.92);
-    pushBeamQuad(bx, by + 0.04, bz, p.x, p.y + 0.04, p.z, p.width * 0.72, 3.0, 2.9, 2.8, 1.0);
+    pushBeamQuad(bx, by, bz, p.x, p.y, p.z, p.width * 1.45, p.col[0], p.col[1], p.col[2], 0.88);
+    pushBeamQuad(bx, by + 0.03, bz, p.x, p.y + 0.03, p.z, p.width * 0.52, 1.85, 1.78, 1.65, 0.92);
   }
   for (const s of slashes) {
     const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.95, segs = s.span > 5 ? 30 : 18;
@@ -1385,10 +1387,10 @@ function render() {
   }
   engine.fxFlush(vpMat, 0, true);
 
-  // 7. High-Intensity Missile Glow Heads & Metallic Ricochet Sparks
+  // 7. Crisp Missile Ignition Dots & Metallic Ricochet Sparks
   engine.fxReset();
   for (const ms of missiles) {
-    pushCamBillboard(ms.x, ms.y, ms.z, 1.45, 3.2, 1.75, 0.48, 0.96, -1);
+    pushCamBillboard(ms.x, ms.y, ms.z, 0.62, 2.0, 1.15, 0.36, 0.92, -1);
   }
   for (const sp of sparks) {
     const k = sp.life / sp.maxLife;
@@ -1432,6 +1434,7 @@ function render() {
 
   engine.endSceneAndPost({
     pixelate: false, chroma, flash: screenFlash, slowMo: slowMo > 0 ? 0.5 : 0, time,
+    bloomScale: 0.34,
     shockwaves: projShocks,
   });
 }
@@ -1481,7 +1484,7 @@ function renderHud() {
     showTelemetry: !settings.minimalHud,
     telemetry: {
       fps: Math.round(fpsSmooth),
-      camLabel: settings.cameraMode === 'tactical60' ? '60°TAC' : '41°HERO',
+      camLabel: settings.cameraMode === 'side38' ? '38°斜侧' : settings.cameraMode === 'close28' ? '28°近景' : '56°斜俯',
       aaaVfx: settings.aaaVolumetricVfx,
       particles: smokes.length + fireballs.length + sparks.length,
       wreckages: wreckages.length,
@@ -1530,8 +1533,10 @@ function toggleDrawer() {
 btnToggleDrawer.onclick = toggleDrawer;
 
 btnCamMode.onclick = () => {
-  settings.cameraMode = settings.cameraMode === 'tactical60' ? 'hero41' : 'tactical60';
-  btnCamMode.textContent = settings.cameraMode === 'tactical60' ? '60° 视频硬核俯视' : '41° 英雄动作视角';
+  const order = ['side38', 'close28', 'tactical56'];
+  const labels = { side38: '38° 斜侧立体视角', close28: '28° 近景模型视角', tactical56: '56° 斜俯战术视角' };
+  settings.cameraMode = order[(order.indexOf(settings.cameraMode) + 1) % order.length];
+  btnCamMode.textContent = labels[settings.cameraMode];
 };
 btnAaaVfx.onclick = () => {
   settings.aaaVolumetricVfx = !settings.aaaVolumetricVfx;
@@ -1590,11 +1595,11 @@ window.addEventListener('resize', resize);
 resize();
 initBattle(true);
 
-// Trigger an immediate dramatic opening missile & drone exchange so the battlefield pops from frame 1!
+// Subtle opening engagement (1 clean missile pair, zero visual clutter!)
 setTimeout(() => {
-  for (const m of mechs) if (m.alive && !m.isPlayer) fireMissileSalvo(m, 3);
-  if (player && player.alive) deployInterceptDrones(player, 3);
-}, 350);
+  const firstE = mechs.find((m) => m.alive && m.team === 'enemy');
+  if (firstE) fireMissileSalvo(firstE, 2);
+}, 500);
 
 let lastT = performance.now();
 function frame(now) {
