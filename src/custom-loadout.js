@@ -1,0 +1,499 @@
+// Unified 12-Slot White-SD × Crimson Loadout Store, Real Stat Calculator, Boss Part Drop Progression,
+// & Shared 4-Channel PBR Mecha + 13-Weapon SD Evolution Pack Renderer (with Elemental Enchantment Ignition!).
+
+import { loadGLB } from './glb-loader.js';
+import { mat4Create, mat4Translate, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js';
+
+export const LOADOUT_STORAGE_KEY = 'sdg_hq_loadout_v2';
+
+export const MODULAR_SLOTS = [
+  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }] },
+  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }] },
+  { id: 'torso',     label: '核心胸甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜胸甲', cls: 'crimson' }] },
+  { id: 'pelvis',    label: '腰胯裙甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜裙甲', cls: 'crimson' }] },
+  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }] },
+  { id: 'arms',      label: '双臂手甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战臂', cls: 'crimson' }] },
+  { id: 'legs',      label: '大腿护甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜腿甲', cls: 'crimson' }] },
+  { id: 'boots',     label: '战靴脚甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战靴', cls: 'crimson' }] },
+  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }] },
+  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }] },
+  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }] },
+  { id: 'weapon',    label: '右手武装', options: [] }, // Rendered via dedicated Armory Weapon Evolution Selector!
+];
+
+export const CHANNEL_KEYS = ['primary', 'secondary', 'frame', 'glow'];
+
+export const FINISH_PRESETS = {
+  factory:  { label: '原厂',     vec: [0, 0, 0] },
+  matte:    { label: '哑光实战', vec: [0.14, 0.72, 1.0] },
+  metallic: { label: '金属烤漆', vec: [0.76, 0.26, 1.0] },
+  chrome:   { label: '镜面电镀', vec: [0.95, 0.12, 1.0] },
+};
+
+export function makeEmptyColors() {
+  const c = {};
+  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'factory' };
+  return c;
+}
+
+export function makeUniformColors(paintObj) {
+  const c = {};
+  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'factory', ...paintObj };
+  return c;
+}
+
+export const DEFAULT_BUILD = {
+  head: 'white_sd',
+  plumes: 'none',
+  torso: 'white_sd',
+  pelvis: 'white_sd',
+  pauldrons: 'crimson',
+  arms: 'white_sd',
+  legs: 'white_sd',
+  boots: 'white_sd',
+  backpack: 'crimson',
+  wings: 'crimson',
+  shield: 'crimson',
+  weapon: 'long_saber',     // Showcase preview weapon
+  rifleId: 'rifle_03',      // Active [J] Rifle in Combat
+  cannonId: 'cannon_03',    // Active [L] Heavy Cannon in Combat
+  meleeId: 'long_saber',    // Active [K] Melee Weapon in Combat (saber_01..04 | long_saber | crimson)
+  element: 'fire',          // Active Elemental Enchantment: none | fire | ice | lightning
+};
+
+export const PURE_WHITE_BUILD = {
+  head: 'white_sd', plumes: 'none', torso: 'white_sd', pelvis: 'white_sd',
+  pauldrons: 'white_sd', arms: 'white_sd', legs: 'white_sd', boots: 'white_sd',
+  backpack: 'none', wings: 'none', shield: 'none',
+  weapon: 'rifle_01', rifleId: 'rifle_01', cannonId: 'cannon_01', meleeId: 'saber_01', element: 'none',
+};
+
+export const FULL_CRIMSON_BUILD = {
+  head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
+  pauldrons: 'crimson', arms: 'crimson', legs: 'crimson', boots: 'crimson',
+  backpack: 'crimson', wings: 'crimson', shield: 'crimson',
+  weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire',
+};
+
+// Unified Squad & Enemy Faction Loadouts (100% consistent White-SD × Crimson art direction!)
+export const ALLY_LOADOUT_A = {
+  build: { ...PURE_WHITE_BUILD, weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'ice' },
+  colors: makeUniformColors({ primary: '#e4ecf5', secondary: '#2563eb', frame: '#1e293b', glow: '#22e4ff', finish: 'matte' }),
+};
+export const ALLY_LOADOUT_B = {
+  build: { ...PURE_WHITE_BUILD, weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'lightning' },
+  colors: makeUniformColors({ primary: '#dce3dc', secondary: '#059669', frame: '#1f2933', glow: '#10f59d', finish: 'matte' }),
+};
+export const ENEMY_GRUNT_LOADOUT_A = {
+  build: { ...PURE_WHITE_BUILD, weapon: 'rifle_01', rifleId: 'rifle_01', cannonId: 'cannon_01', meleeId: 'saber_01', element: 'none' },
+  colors: makeUniformColors({ primary: '#252b35', secondary: '#c2410c', frame: '#0d1016', glow: '#ff2a44', finish: 'matte' }),
+};
+export const ENEMY_GRUNT_LOADOUT_B = {
+  build: { ...PURE_WHITE_BUILD, pauldrons: 'crimson', weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'none' },
+  colors: makeUniformColors({ primary: '#31382e', secondary: '#b45309', frame: '#111418', glow: '#ff4824', finish: 'matte' }),
+};
+export const ENEMY_CRIMSON_BOSS_LOADOUT = {
+  build: { ...FULL_CRIMSON_BUILD, element: 'fire' },
+  colors: makeEmptyColors(),
+};
+
+export function loadSavedLoadout() {
+  try {
+    const raw = localStorage.getItem(LOADOUT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const colors = makeEmptyColors();
+      if (parsed.colors) {
+        for (const s of MODULAR_SLOTS) {
+          if (parsed.colors[s.id]) colors[s.id] = { ...colors[s.id], ...parsed.colors[s.id] };
+        }
+      }
+      return {
+        build: { ...DEFAULT_BUILD, ...(parsed.build || {}) },
+        colors,
+        unlockedCrimson: Array.isArray(parsed.unlockedCrimson) ? parsed.unlockedCrimson : ['pauldrons', 'backpack'],
+        freeShowcaseMode: parsed.freeShowcaseMode !== false,
+      };
+    }
+  } catch (_) {}
+  return {
+    build: { ...DEFAULT_BUILD },
+    colors: makeEmptyColors(),
+    unlockedCrimson: ['pauldrons', 'backpack'],
+    freeShowcaseMode: true,
+  };
+}
+
+export function saveLoadout(data) {
+  try {
+    localStorage.setItem(LOADOUT_STORAGE_KEY, JSON.stringify({
+      build: data.build,
+      colors: data.colors,
+      unlockedCrimson: data.unlockedCrimson || [],
+      freeShowcaseMode: data.freeShowcaseMode !== false,
+    }));
+  } catch (_) {}
+}
+
+export function unlockRandomCrimsonPart() {
+  const data = loadSavedLoadout();
+  const allIds = MODULAR_SLOTS.map((s) => s.id);
+  const locked = allIds.filter((id) => !data.unlockedCrimson.includes(id));
+  if (locked.length === 0) return { slotId: null, label: '全套赤曜核心部件已全部解锁！', unlockedCount: allIds.length, totalCount: allIds.length, alreadyComplete: true };
+  const pick = locked[(Math.random() * locked.length) | 0];
+  data.unlockedCrimson.push(pick);
+  saveLoadout(data);
+  const slot = MODULAR_SLOTS.find((s) => s.id === pick);
+  const optName = pick === 'weapon' ? '赤曜·方天画戟' : (slot?.options.find((o) => o.id === 'crimson')?.name || '赤曜部件');
+  return {
+    slotId: pick,
+    label: `${slot ? slot.label : pick} · ${optName}`,
+    unlockedCount: data.unlockedCrimson.length,
+    totalCount: allIds.length,
+    alreadyComplete: false,
+  };
+}
+
+export function computeLoadoutStats(build = DEFAULT_BUILD) {
+  let maxHp = 1000, maxBoost = 100, speedMul = 1.0, boostRegenMul = 1.0;
+  let rangedDmgMul = 1.0, cannonDmgMul = 1.0, meleeDmgMul = 1.0, meleeReachMul = 1.0;
+  let staggerMul = 1.0, armorMit = 0.0, empCdMul = 1.0, crimsonCount = 0;
+
+  if (build.head === 'crimson')      { crimsonCount++; rangedDmgMul += 0.10; maxHp += 60; }
+  if (build.plumes === 'crimson')    { crimsonCount++; speedMul += 0.04; boostRegenMul += 0.08; }
+  if (build.torso === 'crimson')     { crimsonCount++; maxHp += 180; armorMit += 0.08; }
+  if (build.pelvis === 'crimson')    { crimsonCount++; armorMit += 0.05; speedMul += 0.03; }
+  if (build.pauldrons === 'crimson') { crimsonCount++; maxHp += 120; armorMit += 0.07; }
+  if (build.arms === 'crimson')      { crimsonCount++; meleeDmgMul += 0.12; staggerMul += 0.10; }
+  if (build.legs === 'crimson')      { crimsonCount++; speedMul += 0.06; maxBoost += 15; }
+  if (build.boots === 'crimson')     { crimsonCount++; speedMul += 0.05; armorMit += 0.04; }
+  if (build.backpack === 'crimson')  { crimsonCount++; maxBoost += 30; speedMul += 0.08; }
+  if (build.wings === 'crimson')     { crimsonCount++; maxBoost += 25; boostRegenMul += 0.18; }
+  if (build.shield === 'crimson')    { crimsonCount++; armorMit += 0.10; empCdMul -= 0.22; }
+  if (build.meleeId === 'crimson' || build.weapon === 'crimson') { crimsonCount++; }
+
+  const rSpec = SD_WEAPON_CATALOG[build.rifleId] || SD_WEAPON_CATALOG.rifle_01;
+  const cSpec = SD_WEAPON_CATALOG[build.cannonId] || SD_WEAPON_CATALOG.cannon_01;
+  const mSpec = SD_WEAPON_CATALOG[build.meleeId] || SD_WEAPON_CATALOG.saber_01;
+  rangedDmgMul *= (rSpec.dmgMul || 1.0);
+  cannonDmgMul *= (cSpec.dmgMul || 1.0);
+  meleeDmgMul *= (mSpec.dmgMul || 1.0);
+  meleeReachMul *= (mSpec.reachMul || 1.0);
+
+  if (build.element === 'fire') { rangedDmgMul *= 1.12; meleeDmgMul *= 1.15; }
+  if (build.element === 'lightning') { staggerMul *= 1.35; }
+
+  return {
+    maxHp: Math.round(maxHp),
+    maxBoost: Math.round(maxBoost),
+    speedMul, boostRegenMul, rangedDmgMul, cannonDmgMul, meleeDmgMul, meleeReachMul,
+    staggerMul, armorMit: Math.min(0.42, armorMit), empCdMul: Math.max(0.65, empCdMul),
+    crimsonCount,
+  };
+}
+
+// ─── COLOR HELPERS & SHARED 4-CHANNEL HQ PBR RENDERER ────────────────────────
+export const HAND_GRIP_PIVOT = [-1.35, 0.98, 0.46];
+const CRIMSON_HALBERD_ALIGN = { rx: 0.355, ry: 1.539 };
+
+const _hexCache = new Map();
+export function hexToLinearRgb(hex) {
+  if (!hex) return null;
+  let v = _hexCache.get(hex);
+  if (v) return v;
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  v = [Math.pow(r, 2.2), Math.pow(g, 2.2), Math.pow(b, 2.2)];
+  _hexCache.set(hex, v);
+  return v;
+}
+
+function classifyMechaChannel(kitKey, nodeName, matName) {
+  const n = (matName || '').toLowerCase();
+  if (kitKey === 'white_sd') {
+    if (n === 'cyan') return 'glow';
+    if (n === 'white' || n === 'ivory') return 'primary';
+    if (n === 'orange' || n === 'edge') return 'secondary';
+    return 'frame';
+  }
+  if (n === 'cyan' || n === 'ice' || n === 'teal' || n === 'optic' || n === 'blue' || n === 'exhaust') return 'glow';
+  if (nodeName === 'Wing L' || nodeName === 'Wing R') {
+    if (n === 'pearl' || n === 'white') return 'primary';
+    if (n === 'red' || n === 'ruby' || n === 'redlight') return 'secondary';
+    return 'frame';
+  }
+  if (n === 'red' || n === 'redlight' || n === 'ruby') return 'primary';
+  if (n === 'gold' || n === 'brass' || n === 'pearl' || n === 'white' || n === 'silver') return 'secondary';
+  return 'frame';
+}
+
+// Exact material channel mapping for the 13 SD Weapon Pack GLBs:
+// mats: [graphite, dark, ivory, orange, edge, blade, glow]
+function classifySDWeaponChannel(matName) {
+  const n = (matName || '').toLowerCase();
+  if (n === 'glow') return 'glow';
+  if (n === 'blade') return 'blade';
+  if (n === 'ivory' || n === 'white') return 'primary';
+  if (n === 'orange' || n === 'edge') return 'secondary';
+  return 'frame'; // graphite, dark
+}
+
+function classifyNodeToPart(nodeName) {
+  switch (nodeName) {
+    case 'Helmet': return 'head';
+    case 'Wing L': return 'plumeL';
+    case 'Wing R': return 'plumeR';
+    case 'Torso': return 'torso';
+    case 'Pelvis':
+    case 'Rear Skirt': return 'pelvis';
+    case 'Pauldron L': return 'pauldronWpn';
+    case 'Pauldron R': return 'pauldronShd';
+    case 'Arm L': return 'armWpn';
+    case 'Arm R': return 'armShd';
+    case 'Leg L': return 'legWpn';
+    case 'Leg R': return 'legShd';
+    case 'Boot L': return 'bootWpn';
+    case 'Boot R': return 'bootShd';
+    case 'Backpack': return 'backpack';
+    case 'Wing_L': return 'wingWpn';
+    case 'Wing_R': return 'wingShd';
+    case 'Weapon': return 'weapon';
+    case 'Shield': return 'shield';
+    default: return 'torso';
+  }
+}
+
+export function createHQMechaRenderer(gl) {
+  const kits = { white_sd: null, crimson: null };
+  const weaponCache = new Map();
+  const weaponPromises = new Map();
+  let ready = false;
+
+  const _mArm = mat4Create();
+  const _mHand = mat4Create();
+  const _mPart = mat4Create();
+
+  function ensureWeaponLoaded(weaponId) {
+    if (!weaponId || weaponId === 'none' || weaponId === 'crimson') return Promise.resolve(null);
+    if (weaponCache.has(weaponId)) return Promise.resolve(weaponCache.get(weaponId));
+    if (weaponPromises.has(weaponId)) return weaponPromises.get(weaponId);
+    const spec = SD_WEAPON_CATALOG[weaponId];
+    if (!spec || !spec.file) return Promise.resolve(null);
+    const p = loadGLB(gl, spec.file, {
+      classify(_g, _nodeName, matName) { return `wpn__${classifySDWeaponChannel(matName)}`; },
+    }).then((m) => {
+      weaponCache.set(weaponId, m);
+      return m;
+    }).catch(() => null);
+    weaponPromises.set(weaponId, p);
+    return p;
+  }
+
+  // Preload core mechs + commonly used default weapons immediately; rest lazy-load instantaneously on click!
+  const loadPromise = Promise.all([
+    loadGLB(gl, './assets/models/white-sd-heavy.glb', {
+      classify(_g, nodeName, matName) {
+        return `${classifyNodeToPart(nodeName)}__${classifyMechaChannel('white_sd', nodeName, matName)}`;
+      },
+    }),
+    loadGLB(gl, './assets/models/crimson-mecha.glb', {
+      classify(_g, nodeName, matName) {
+        return `${classifyNodeToPart(nodeName)}__${classifyMechaChannel('crimson', nodeName, matName)}`;
+      },
+      mapMaterial(matName, m) {
+        const n = (matName || '').toLowerCase();
+        if (n === 'optic' || n === 'cyan' || n === 'ice' || n === 'exhaust' || n === 'blue') {
+          return { ...m, em: Math.max(m.em, 0.85) };
+        }
+        return m;
+      },
+    }),
+    ensureWeaponLoaded('rifle_01'),
+    ensureWeaponLoaded('rifle_02'),
+    ensureWeaponLoaded('rifle_03'),
+    ensureWeaponLoaded('cannon_01'),
+    ensureWeaponLoaded('cannon_03'),
+    ensureWeaponLoaded('saber_01'),
+    ensureWeaponLoaded('saber_02'),
+    ensureWeaponLoaded('long_saber'),
+  ]).then(([wsd, crm]) => {
+    kits.white_sd = wsd;
+    kits.crimson = crm;
+    ready = true;
+    return true;
+  });
+
+  function drawBucketGroup(engine, groupMap, prefix, slotId, mat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
+    if (!groupMap) return;
+    const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'factory' };
+    const fin = (FINISH_PRESETS[colCfg.finish || 'factory'] || FINISH_PRESETS.factory).vec;
+    const flash = Math.max(hitFlash, slotFlash);
+    const el = (slotId === 'weapon' && elementId && elementId !== 'none') ? WEAPON_ELEMENTS[elementId] : null;
+    const pulse = el ? (0.82 + 0.24 * Math.sin(timeSec * (elementId === 'lightning' ? 28 : elementId === 'fire' ? 11 : 4.5))) : 0;
+
+    for (const ch of ['primary', 'secondary', 'frame', 'blade', 'glow']) {
+      const bucket = groupMap[`${prefix}__${ch}`];
+      if (!bucket) continue;
+
+      let colorReplace = [0, 0, 0, 0];
+      let pbrOverride = ch === 'glow' ? [0, 0, 0] : fin;
+      let emissiveBoost = 0;
+
+      if (ch === 'glow' && el && el.glowLinear) {
+        // Dynamically ignite the weapon's dedicated `glow` conduit/edge in the active elemental color!
+        colorReplace = [el.glowLinear[0], el.glowLinear[1], el.glowLinear[2], 1.0];
+        emissiveBoost = el.emissiveBase * pulse;
+        pbrOverride = [0.15, 0.18, 1.0];
+      } else if (ch === 'blade') {
+        if (el && el.bladeTint) {
+          colorReplace = [el.bladeTint[0], el.bladeTint[1], el.bladeTint[2], 0.42];
+          emissiveBoost = el.emissiveBase * 0.22 * pulse;
+        } else if (colCfg.secondary) {
+          const rgb = hexToLinearRgb(colCfg.secondary);
+          colorReplace = [rgb[0], rgb[1], rgb[2], 0.85];
+        }
+      } else {
+        const hex = colCfg[ch];
+        if (hex) {
+          const rgb = hexToLinearRgb(hex);
+          colorReplace = [rgb[0], rgb[1], rgb[2], 1.0];
+          if (ch === 'glow' && slotId === 'weapon') emissiveBoost = 1.25;
+        }
+      }
+
+      engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash, colorReplace, pbrOverride, emissiveBoost });
+    }
+  }
+
+  function drawSDWeapon(engine, weaponId, handMat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
+    if (!weaponId || weaponId === 'none') return false;
+    const w = weaponCache.get(weaponId);
+    if (!w) {
+      ensureWeaponLoaded(weaponId);
+      return false;
+    }
+    drawBucketGroup(engine, w.groups, 'wpn', 'weapon', handMat, colors, hitFlash, slotFlash, elementId, timeSec);
+    return true;
+  }
+
+  function drawHQMecha(engine, assets, mRoot, mTorso, build, colors, anim = {}, opts = {}) {
+    if (!ready) return false;
+    const b = build || DEFAULT_BUILD;
+    const e = opts.explode || 0;
+    const hitFlash = opts.hitFlash || 0;
+    const flashSlot = opts.flashSlot || null;
+    const flashVal = opts.flashVal || 0;
+    const timeSec = opts.time || 0;
+    const elementId = opts.element ?? b.element ?? 'none';
+    const sf = (slotId) => (flashSlot === slotId ? flashVal : 0);
+
+    const {
+      legAngWpn = 0, legAngShd = 0, legSplay = 0,
+      headPitch = 0, headYaw = 0,
+      plumeSway = 0, plumePitch = 0,
+      wingFlare = 0.14, wingDrift = 0,
+      armPitch = -0.10, armYaw = -0.08, armRoll = 0.02,
+      wristYaw = 0.08, wristPitch = 0.08,
+      shPitch = -0.12, shYaw = 0, shRoll = 0,
+      weaponOverride = null,
+      outHandMat = null,
+    } = anim;
+
+    const drawPart = (parentMat, kitKey, partKey, slotId, px, py, pz, rx, ry, rz, expX = 0, expY = 0, expZ = 0) => {
+      if (!kitKey || kitKey === 'none') return;
+      const kit = kits[kitKey];
+      if (!kit) return;
+      mat4Translate(_mPart, parentMat, px + expX * e, py + expY * e, pz + expZ * e);
+      if (ry) mat4RotateY(_mPart, _mPart, ry);
+      if (rx) mat4RotateX(_mPart, _mPart, rx);
+      if (rz) mat4RotateZ(_mPart, _mPart, rz);
+      mat4Translate(_mPart, _mPart, -px, -py, -pz);
+      drawBucketGroup(engine, kit.groups, partKey, slotId, _mPart, colors, hitFlash, sf(slotId), 'none', timeSec);
+    };
+
+    engine.beginPBRMeshes();
+
+    // 1. Pelvis, Thighs & Independent Boots
+    drawPart(mRoot, b.pelvis, 'pelvis', 'pelvis', 0, 1.19, -0.02, 0, 0, 0, 0, -0.12, 0);
+    drawPart(mRoot, b.legs, 'legWpn', 'legs', -0.54, 0.93, -0.04, legAngWpn, 0, -legSplay, -0.45, -0.30, 0);
+    drawPart(mRoot, b.legs, 'legShd', 'legs',  0.54, 0.93, -0.04, legAngShd, 0,  legSplay,  0.45, -0.30, 0);
+    drawPart(mRoot, b.boots, 'bootWpn', 'boots', -0.54, 0.93, -0.04, legAngWpn, 0, -legSplay, -0.62, -0.68, 0.10);
+    drawPart(mRoot, b.boots, 'bootShd', 'boots',  0.54, 0.93, -0.04, legAngShd, 0,  legSplay,  0.62, -0.68, 0.10);
+
+    // 2. Torso, Head & Plumes
+    drawPart(mTorso, b.torso, 'torso', 'torso', 0, 1.42, -0.03, 0, 0, 0, 0, 0.08, 0);
+    drawPart(mTorso, b.head, 'head', 'head', 0, 2.03, -0.02, headPitch, headYaw, 0, 0, 0.72, 0);
+    if (b.plumes === 'crimson') {
+      drawPart(mTorso, 'crimson', 'plumeL', 'plumes', -0.42, 3.12, -0.06, plumePitch, headYaw * 0.5, -plumeSway, -0.52, 1.25, -0.20);
+      drawPart(mTorso, 'crimson', 'plumeR', 'plumes',  0.42, 3.12, -0.06, plumePitch, headYaw * 0.5,  plumeSway,  0.52, 1.25, -0.20);
+    }
+
+    // 3. Backpack & Wings
+    if (b.backpack === 'crimson') {
+      drawPart(mTorso, 'crimson', 'backpack', 'backpack', 0, 1.74, -0.62, 0, 0, 0, 0, 0.16, -0.82);
+    }
+    if (b.wings === 'crimson') {
+      drawPart(mTorso, 'crimson', 'wingWpn', 'wings', -0.48, 1.82, -0.64, 0.06 * wingFlare, -wingFlare,  wingFlare * 0.28 + wingDrift, -0.85, 0.38, -1.25);
+      drawPart(mTorso, 'crimson', 'wingShd', 'wings',  0.48, 1.82, -0.64, 0.06 * wingFlare,  wingFlare, -wingFlare * 0.28 + wingDrift,  0.85, 0.38, -1.25);
+    }
+
+    // 4. Right Arm + Independent Pauldron + Exact Hand-Grip Weapon
+    const sx = -0.84, sy = 1.74, sz = -0.04;
+    mat4Translate(_mArm, mTorso, sx - 0.55 * e, sy + 0.08 * e, sz);
+    if (armYaw) mat4RotateY(_mArm, _mArm, armYaw);
+    if (armPitch) mat4RotateX(_mArm, _mArm, armPitch);
+    if (armRoll) mat4RotateZ(_mArm, _mArm, armRoll);
+    mat4Translate(_mArm, _mArm, -sx, -sy, -sz);
+
+    if (kits[b.arms]) drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', _mArm, colors, hitFlash, sf('arms'), 'none', timeSec);
+    if (kits[b.pauldrons]) {
+      mat4Translate(_mPart, _mArm, -0.42 * e, 0.36 * e, 0);
+      drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', _mPart, colors, hitFlash, sf('pauldrons'), 'none', timeSec);
+    }
+
+    const [hx, hy, hz] = HAND_GRIP_PIVOT;
+    mat4Translate(_mHand, _mArm, hx - 0.38 * e, hy, hz + 0.32 * e);
+    if (wristYaw) mat4RotateY(_mHand, _mHand, wristYaw);
+    if (wristPitch) mat4RotateX(_mHand, _mHand, wristPitch);
+    if (outHandMat) outHandMat.set(_mHand);
+
+    const effWpn = weaponOverride !== null ? weaponOverride : b.weapon;
+    if (effWpn === 'crimson') {
+      _mPart.set(_mHand);
+      mat4RotateX(_mPart, _mPart, CRIMSON_HALBERD_ALIGN.rx);
+      mat4RotateY(_mPart, _mPart, CRIMSON_HALBERD_ALIGN.ry);
+      mat4Translate(_mPart, _mPart, -hx, -hy, -hz);
+      drawBucketGroup(engine, kits.crimson.groups, 'weapon', 'weapon', _mPart, colors, hitFlash, sf('weapon'), elementId, timeSec);
+    } else if (effWpn && effWpn !== 'none' && SD_WEAPON_CATALOG[effWpn]) {
+      drawSDWeapon(engine, effWpn, _mHand, colors, hitFlash, sf('weapon'), elementId, timeSec);
+    }
+
+    // 5. Left Shield Arm + Independent Pauldron + Shield
+    drawPart(mTorso, b.arms, 'armShd', 'arms', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 0.55, 0.08, 0);
+    drawPart(mTorso, b.pauldrons, 'pauldronShd', 'pauldrons', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 0.96, 0.44, 0);
+    if (b.shield === 'crimson') {
+      drawPart(mTorso, 'crimson', 'shield', 'shield', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 1.15, 0.06, 0.28);
+    }
+
+    // Complete Crimson halberd's rear shaft tail cleanly if equipped
+    if (effWpn === 'crimson' && assets && assets.halberdTail) {
+      engine.beginMeshes();
+      const wCol = colors && colors.weapon && colors.weapon.primary ? hexToLinearRgb(colors.weapon.primary).map((c) => 0.42 + c * 1.1) : [1, 1, 1];
+      mat4RotateX(_mPart, _mHand, -0.18);
+      engine.drawMesh(assets.halberdTail, _mPart, { tint: wCol, flash: hitFlash, outline: 0.01 });
+    }
+
+    return true;
+  }
+
+  return {
+    get ready() { return ready; },
+    whenReady: () => loadPromise,
+    ensureWeaponLoaded,
+    drawHQMecha,
+    drawSDWeapon,
+  };
+}

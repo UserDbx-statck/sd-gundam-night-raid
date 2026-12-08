@@ -16,9 +16,13 @@ import { createGLEngine } from './gl-engine.js';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js';
-import { createModularMechaLibrary } from './modular-mecha.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
 import { evalMeleeComboPose } from './melee-poses.js';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js';
+import {
+  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
+  ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
+} from './custom-loadout.js';
 
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
@@ -31,35 +35,40 @@ const audio = createAudio();
 const gl = engine.gl;
 const assets = createSDAssets(gl);
 const worldMeshes = createWorldMeshes(gl);
-const modularLib = createModularMechaLibrary(gl);
+const hqRenderer = createHQMechaRenderer(gl);
+const elemVfx = createElementalWeaponVFX();
 
 // ─── LIVE FEATURE TOGGLE SETTINGS (Controlled by [T] Drawer!) ────────────────
 const settings = {
-  cameraMode: 'side38',        // 'side38' (3/4 elevated side-top, max 3D mech modeling!) | 'close28' (hero close 3/4) | 'tactical56' (wide oblique)
-  aaaVolumetricVfx: true,      // true = FBM lit volumetric smoke + blackbody fireballs + depth-soft; false = legacy circles
-  shockwaveDistortion: true,   // true = optical screen-space refraction ring in COMPOSITE_FS
-  battleMode: '3v3',           // '3v3' | '1v1'
-  minimalHud: true,            // true = 95% pure screen; false = adds live telemetry bar
+  cameraMode: 'side38',
+  aaaVolumetricVfx: true,
+  shockwaveDistortion: true,
+  battleMode: '3v3',
+  minimalHud: true,
 };
 
-// Preload all showcase real .glb mecha kits
-const PLAYER_BUILD = { head: 'baihu', body: 'baihu', arms: 'qinglong', backpack: 'goldwing', ranged: 'baihu', melee: 'qinglong', shield: 'goldwing', paint: 'original', ionFx: false };
-const ALLY_BUILDS = [
-  { head: 'qinglong', body: 'qinglong', arms: 'qinglong', backpack: 'qinglong', ranged: 'qinglong', melee: 'qinglong', shield: 'goldwing', paint: 'original', ionFx: false },
-  { head: 'goldwing', body: 'baihu', arms: 'goldwing', backpack: 'goldwing', ranged: 'goldwing', melee: 'baihu', shield: 'goldwing', paint: 'original', ionFx: false },
-];
-const ENEMY_BUILDS = [
-  { head: 'crimson', body: 'crimson', arms: 'crimson', backpack: 'crimson', ranged: 'crimson', melee: 'crimson', shield: 'crimson', paint: 'original', ionFx: false },
-  { head: 'abyss', body: 'abyss', arms: 'abyss', backpack: 'abyss', ranged: 'abyss', melee: 'abyss', shield: 'abyss', paint: 'original', ionFx: false },
-  { head: 'iron', body: 'iron', arms: 'iron', backpack: 'crimson', ranged: 'iron', melee: 'iron', shield: 'iron', paint: 'original', ionFx: false },
-];
-
+// Load Player's saved 12-slot build + 4-channel custom paint + 13-weapon selection + elemental enchantment!
+const playerSaved = loadSavedLoadout();
+const playerStats = computeLoadoutStats(playerSaved.build);
+hqRenderer.ensureWeaponLoaded(playerSaved.build.rifleId);
+hqRenderer.ensureWeaponLoaded(playerSaved.build.cannonId);
+hqRenderer.ensureWeaponLoaded(playerSaved.build.meleeId);
+hqRenderer.ensureWeaponLoaded(playerSaved.build.weapon);
 let modularReady = false;
-Promise.all([
-  modularLib.ensureBuildLoaded(PLAYER_BUILD),
-  ...ALLY_BUILDS.map((b) => modularLib.ensureBuildLoaded(b)),
-  ...ENEMY_BUILDS.map((b) => modularLib.ensureBuildLoaded(b)),
-]).then(() => { modularReady = true; }).catch(() => { modularReady = true; });
+hqRenderer.whenReady().then(() => { modularReady = true; }).catch(() => { modularReady = true; });
+
+let lootToastTimer = null;
+function showLootToast(drop) {
+  const el = document.getElementById('loot-toast');
+  const txt = document.getElementById('loot-toast-text');
+  if (!el || !txt) return;
+  txt.textContent = drop.alreadyComplete
+    ? `🏆 击破赤曜领主！${drop.label}`
+    : `🏆 击破赤曜领主！解锁新赤曜部件：【${drop.label}】(${drop.unlockedCount}/${drop.totalCount})`;
+  el.classList.add('show');
+  if (lootToastTimer) clearTimeout(lootToastTimer);
+  lootToastTimer = setTimeout(() => el.classList.remove('show'), 9000);
+}
 
 // ─── CLIMBABLE 3D MESA PLATEAUS & DESERT COVER PROPS ─────────────────────────
 const MESAS = [
@@ -189,7 +198,9 @@ function makeMech(cfg) {
     team: cfg.team, // 'player' | 'enemy'
     isPlayer: !!cfg.isPlayer,
     name: cfg.name || 'UNIT',
-    glbBuild: cfg.glbBuild,
+    isBoss: !!cfg.isBoss,
+    loadout: cfg.loadout,
+    stats: cfg.stats || computeLoadoutStats(cfg.loadout?.build),
     x: cfg.x, y: cfg.y ?? 0.9, z: cfg.z,
     prevX: cfg.x, prevZ: cfg.z,
     vx: 0, vy: 0, vz: 0,
@@ -197,14 +208,15 @@ function makeMech(cfg) {
     bank: 0, pitch: 0, legSweep: 0, wingOpen: 0.4,
     walkPhase: 0, walkBlend: 0, isBraking: false, brakeT: 0, boostDir: 1,
     fireAimT: 0, recoilKick: 0, heldFirearm: 'rifle', muzzlePos: null,
+    handMat: null, activeWpnId: cfg.loadout?.build?.rifleId || 'rifle_01',
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
-    stagger: 0, maxStagger: 160, staggeredT: 0,
-    boost: 100, maxBoost: 100,
+    stagger: 0, maxStagger: cfg.isBoss ? 220 : 160, staggeredT: 0, chillT: 0,
+    boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
     ammo: 90, maxAmmo: 90, reserveAmmo: 1080, reloadT: 0,
     heAmmo: 14, maxHeAmmo: 14, heReserve: 45, heCd: 0,
     missiles: 16, maxMissiles: 16, missileCd: 0, missileRegenT: 0,
     droneEnergy: 40, maxDroneEnergy: 40, droneCd: 0,
-    empCd: 0, empMaxCd: 4.5,
+    empCd: 0, empMaxCd: cfg.empMaxCd ?? 4.5,
     fireCd: 0, dashT: 0, dashCd: 0, iframeT: 0,
     meleeT: 0, meleeDur: 0.24, meleeStep: 0, meleeWindowT: 0,
     muzzleT: 0, muzzleCol: [2.6, 1.9, 0.75], recoilT: 0, flashT: 0,
@@ -228,32 +240,42 @@ function initBattle(clearField = true) {
   smokes = []; fireballs = []; sparks = []; rings = []; shockwaves = []; popups = [];
   mechs = []; waveRespawnT = 0;
 
+  elemVfx.clear();
+  const latestSaved = loadSavedLoadout();
+  const pStats = computeLoadoutStats(latestSaved.build);
+  hqRenderer.ensureWeaponLoaded(latestSaved.build.rifleId);
+  hqRenderer.ensureWeaponLoaded(latestSaved.build.cannonId);
+  hqRenderer.ensureWeaponLoaded(latestSaved.build.meleeId);
+
   player = makeMech({
     team: 'player', isPlayer: true, name: 'VANGUARD-01',
-    glbBuild: PLAYER_BUILD, x: -18, y: 0.9, z: 22, yaw: Math.PI * 0.85, hp: 1000,
+    loadout: { build: latestSaved.build, colors: latestSaved.colors },
+    stats: pStats,
+    x: -18, y: 0.9, z: 22, yaw: Math.PI * 0.85,
+    hp: pStats.maxHp, maxBoost: pStats.maxBoost, empMaxCd: 4.5 * pStats.empCdMul,
   });
   mechs.push(player);
 
   if (settings.battleMode === '3v3') {
     mechs.push(makeMech({
-      team: 'player', name: 'WING-02', glbBuild: ALLY_BUILDS[0],
+      team: 'player', name: 'WING-COBALT', loadout: ALLY_LOADOUT_A,
       x: -30, y: 0.9, z: 10, yaw: Math.PI * 0.75, hp: 820,
     }));
     mechs.push(makeMech({
-      team: 'player', name: 'WING-03', glbBuild: ALLY_BUILDS[1],
+      team: 'player', name: 'WING-SAGE', loadout: ALLY_LOADOUT_B,
       x: 16, y: 0.9, z: 24, yaw: Math.PI * 1.15, hp: 820,
     }));
   }
 
-  // Spawn Enemy Aces — with 1 immediately seizing the Central Mesa High Ground just like video 00:03-00:08!
+  // Unified Enemy Squad: Crimson Boss seizes Central Mesa High Ground + Obsidian White-SD Troopers!
   const enemyConfigs = settings.battleMode === '3v3'
     ? [
-        { name: 'RED-ACE', glbBuild: ENEMY_BUILDS[0], x: 0,   y: 7.1, z: -4,  yaw: 0.2,  hp: 760, startMesa: MESAS[0] },
-        { name: 'ABYSS-02', glbBuild: ENEMY_BUILDS[1], x: 24,  y: 0.9, z: -12, yaw: -0.5, hp: 820, startMesa: null },
-        { name: 'IRON-03', glbBuild: ENEMY_BUILDS[2], x: -22, y: 0.9, z: -20, yaw: 0.6,  hp: 740, startMesa: null },
+        { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 7.1, z: -4, yaw: 0.2, hp: 1120, scale: 1.15, startMesa: MESAS[0] },
+        { name: 'OBSIDIAN-02', loadout: ENEMY_GRUNT_LOADOUT_A, x: 24, y: 0.9, z: -12, yaw: -0.5, hp: 720, startMesa: null },
+        { name: 'VANGUARD-03', loadout: ENEMY_GRUNT_LOADOUT_B, x: -22, y: 0.9, z: -20, yaw: 0.6, hp: 760, startMesa: null },
       ]
     : [
-        { name: 'RED-ACE', glbBuild: ENEMY_BUILDS[0], x: 0,   y: 7.1, z: -4,  yaw: 0.2,  hp: 960, startMesa: MESAS[0] },
+        { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 7.1, z: -4, yaw: 0.2, hp: 1180, scale: 1.15, startMesa: MESAS[0] },
       ];
 
   for (const ec of enemyConfigs) {
@@ -387,24 +409,40 @@ function cycleLockTarget() {
 
 function damageMech(target, dmg, attacker, opts = {}) {
   if (!target || !target.alive || target.iframeT > 0) return;
-  const { kx = 0, kz = 0, staggerDmg = 0, isMelee = false, hitX = target.x, hitY = target.y + 1.1, hitZ = target.z } = opts;
-  target.hp -= dmg;
+  const { kx = 0, kz = 0, staggerDmg = 0, isMelee = false, element = 'none', hitX = target.x, hitY = target.y + 1.1, hitZ = target.z } = opts;
+  const mit = target.stats ? (target.stats.armorMit || 0) : 0;
+  const effDmg = dmg * (1 - mit);
+  target.hp -= effDmg;
   target.flashT = 0.08;
   target.vx += kx; target.vz += kz;
 
+  // Elemental Impact Feedback (Fire burn / Ice slow / Lightning high stagger!)
+  let sparkCol = isMelee ? [0.55, 2.2, 2.8] : [2.8, 2.0, 0.85];
+  let effStagger = staggerDmg;
+  if (element === 'fire') {
+    sparkCol = [3.1, 1.05, 0.20];
+    if (Math.random() < 0.35) pushFireball(hitX, hitY, hitZ, 0, 1.4, 0, 0.95, 1.4, 0.72, 0.55, 0.35, 0.24);
+  } else if (element === 'ice') {
+    sparkCol = [0.45, 2.45, 3.2];
+    target.chillT = Math.max(target.chillT || 0, 2.4);
+  } else if (element === 'lightning') {
+    sparkCol = [1.1, 1.6, 3.4];
+    effStagger *= 1.35;
+  }
+
   // Metallic armor ricochet sparks!
-  spawnSparks(hitX, hitY, hitZ, isMelee ? 16 : 5, isMelee ? [0.55, 2.2, 2.8] : [2.8, 2.0, 0.85], isMelee ? 26 : 18);
+  spawnSparks(hitX, hitY, hitZ, isMelee ? 16 : 5, sparkCol, isMelee ? 26 : 18);
   if (attacker === player) {
     if (isMelee) audio.hitImpact(true);
     else audio.metalRicochet();
   }
 
-  if (staggerDmg > 0 && target.staggeredT <= 0) {
-    target.stagger += staggerDmg;
+  if (effStagger > 0 && target.staggeredT <= 0) {
+    target.stagger += effStagger;
     if (target.stagger >= target.maxStagger) {
       target.stagger = 0;
       target.staggeredT = 2.2;
-      addPopup(target.x, target.y + 2.2, target.z, 'STAGGER!', '#ffe45e', true);
+      addPopup(target.x, target.y + 2.2, target.z, element === 'lightning' ? '⚡ EMP STAGGER!' : 'STAGGER!', '#ffe45e', true);
       if (attacker === player) { audio.staggerBreak(); hitstop = Math.max(hitstop, 0.055); }
     }
   }
@@ -413,7 +451,6 @@ function damageMech(target, dmg, attacker, opts = {}) {
     target.hp = 0;
     target.alive = false;
     spawnHardcoreExplosion(target.x, target.y + 0.8, target.z, true);
-    // Spawn persistent SMOLDERING DESTROYED WRECKAGE right where it fell (video 00:12-00:18!)
     const gY = sampleGroundHeight(target.x, target.z, target.y);
     wreckages.push({
       x: target.x, y: gY, z: target.z, yaw: target.moveYaw + (Math.random() - 0.5) * 0.8,
@@ -423,7 +460,13 @@ function damageMech(target, dmg, attacker, opts = {}) {
 
     if (target.team === 'enemy') {
       killCount++;
-      addPopup(target.x, target.y + 2.4, target.z, 'DESTROYED', '#ff8c42', true);
+      if (target.isBoss) {
+        const drop = unlockRandomCrimsonPart();
+        addPopup(target.x, target.y + 2.8, target.z, drop.alreadyComplete ? 'CRIMSON BOSS CLEARED' : `DROP: ${drop.label}`, '#ffe45e', true);
+        showLootToast(drop);
+      } else {
+        addPopup(target.x, target.y + 2.4, target.z, 'DESTROYED', '#ff8c42', true);
+      }
       if (attacker === player) { hitstop = Math.max(hitstop, 0.075); slowMo = Math.max(slowMo, 0.25); }
     } else if (target.isPlayer) {
       addPopup(target.x, target.y + 2.4, target.z, 'UNIT DOWN // REDEPLOYING', '#ff4a38', true);
@@ -453,18 +496,21 @@ function fireAutocannon(shooter, target) {
     shooter.y + 1.25,
     shooter.z + Math.cos(yaw) * 1.9 + Math.sin(yaw) * 0.95,
   ];
+  const elId = shooter.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const rDmg = (shooter.isPlayer ? 28 : 13) * (shooter.stats?.rangedDmgMul || 1.0);
   shooter.heldFirearm = 'rifle';
   shooter.muzzleT = 0.065;
-  shooter.muzzleCol = shooter.team === 'player' ? [2.4, 1.95, 0.95] : [2.4, 0.85, 0.32];
+  shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.4) : (shooter.team === 'player' ? [2.4, 1.95, 0.95] : [2.4, 0.85, 0.32]);
   shooter.recoilT = 0.14;
   shooter.recoilKick = Math.min(1.0, (shooter.recoilKick || 0) + 0.75);
   shooter.fireAimT = 0.65;
 
   projectiles.push({
-    kind: 'tracer', team: shooter.team, owner: shooter,
+    kind: 'tracer', team: shooter.team, owner: shooter, element: elId,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 2.9, width: 0.095, dmg: shooter.isPlayer ? 28 : 13, stagger: 6,
-    col: shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22],
+    len: 2.9, width: 0.105, dmg: rDmg, stagger: 6 * (shooter.stats?.staggerMul || 1.0),
+    col: elId !== 'none' ? elCfg.projCol : (shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22]),
     life: 1.05,
   });
   // Hot brass shell casing ejecting sideways + delicate muzzle gunsmoke wisp!
@@ -494,17 +540,19 @@ function fireHeavyCannon(shooter, target) {
     shooter.y + 1.32,
     shooter.z + Math.cos(yaw) * 2.1 + Math.sin(yaw) * 0.95,
   ];
+  const elId = shooter.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const cDmg = (shooter.isPlayer ? 115 : 52) * (shooter.stats?.cannonDmgMul || 1.0);
   shooter.heldFirearm = 'bazooka';
-  shooter.muzzleT = 0.11; shooter.muzzleCol = [2.6, 1.15, 0.32]; shooter.recoilT = 0.26;
+  shooter.muzzleT = 0.11; shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.5) : [2.6, 1.15, 0.32]; shooter.recoilT = 0.26;
   shooter.recoilKick = 1.35; shooter.fireAimT = 0.85;
-  // Physical recoil pushback on heavy cannon shot!
   shooter.vx -= fx * 5.5; shooter.vz -= fz * 5.5;
 
   projectiles.push({
-    kind: 'he', team: shooter.team, owner: shooter,
+    kind: 'he', team: shooter.team, owner: shooter, element: elId,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 3.8, width: 0.24, dmg: shooter.isPlayer ? 115 : 52, stagger: 48, splashR: 7.0,
-    col: [2.1, 0.88, 0.24], life: 1.4, smokeT: 0,
+    len: 3.8, width: 0.24, dmg: cDmg, stagger: 48 * (shooter.stats?.staggerMul || 1.0), splashR: 7.0,
+    col: elId !== 'none' ? elCfg.heavyCol : [2.1, 0.88, 0.24], life: 1.4, smokeT: 0,
   });
   pushSmoke(mx, my, mz, -fx * 4, 1.2, -fz * 4, 1.4, 2.0, 0.48, 0.45, 0.42, 0.42, 0.55);
   if (shooter.isPlayer) { audio.heavyCannon(); addShake(0.42); }
@@ -571,12 +619,18 @@ function triggerMelee(shooter, target) {
   const rush = Math.min(52, 22 + dist * 1.4);
   shooter.vx = fx * rush; shooter.vz = fz * rush;
 
+  const elId = shooter.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const reachMul = shooter.stats?.meleeReachMul || 1.0;
+  const mDmgMul = shooter.stats?.meleeDmgMul || 1.0;
+  const sMul = shooter.stats?.staggerMul || 1.0;
+
   slashes.push({
     x: shooter.x + (heavy ? 0 : fx * 1.5), y: shooter.y + (shooter.meleeStep === 1 ? 1.65 : heavy ? 1.85 : 1.45), z: shooter.z + (heavy ? 0 : fz * 1.5),
     yaw, sweepDir: shooter.meleeStep === 1 ? -1 : 1,
     tilt: shooter.meleeStep === 0 ? -0.34 : shooter.meleeStep === 1 ? -0.38 : 0,
-    radius: heavy ? 6.8 : 4.8, span: heavy ? Math.PI * 2 : 2.8,
-    col: [0.32, 2.35, 2.75], width: heavy ? 1.8 : 1.25, coreW: heavy ? 0.68 : 0.45,
+    radius: (heavy ? 6.8 : 4.8) * reachMul, span: heavy ? Math.PI * 2 : 2.8,
+    col: elCfg.slashCol, width: heavy ? 1.8 : 1.25, coreW: heavy ? 0.68 : 0.45,
     life: heavy ? 0.34 : 0.24, maxLife: heavy ? 0.34 : 0.24,
   });
   if (shooter.isPlayer) { audio.saberSlash(shooter.meleeStep); addShake(heavy ? 0.85 : 0.35); }
@@ -584,11 +638,11 @@ function triggerMelee(shooter, target) {
   let hitAny = false;
   for (const e of getEnemiesOf(shooter.team)) {
     const d = Math.hypot(e.x - shooter.x, e.z - shooter.z);
-    if (d <= (heavy ? 8.2 : 6.0) + e.radius && Math.abs(e.y - shooter.y) < 5.5) {
+    if (d <= (heavy ? 8.2 : 6.0) * reachMul + e.radius && Math.abs(e.y - shooter.y) < 5.5) {
       hitAny = true;
-      damageMech(e, heavy ? 165 : 95, shooter, {
+      damageMech(e, (heavy ? 165 : 95) * mDmgMul, shooter, {
         kx: fx * (heavy ? 30 : 12), kz: fz * (heavy ? 30 : 12),
-        staggerDmg: heavy ? 85 : 42, isMelee: true,
+        staggerDmg: (heavy ? 85 : 42) * sMul, isMelee: true, element: elId,
       });
     }
   }
@@ -851,12 +905,14 @@ function stepPlayer(dt) {
     if (player.empCd <= 0) triggerEmpShockwave(player);
   }
 
-  // Weighty Tactical Movement (~16.5 m/s cruise, 33 m/s Boost Dash!)
+  // Weighty Tactical Movement (scaled smoothly by equipped Crimson mobility & boost parts!)
   const hovering = input.hover && player.boost > 2;
+  const regenMul = player.stats?.boostRegenMul || 1.0;
+  const spdMul = player.stats?.speedMul || 1.0;
   if (hovering) player.boost = Math.max(0, player.boost - 18 * dt);
-  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * dt);
+  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * regenMul * dt);
 
-  const accel = player.dashT > 0 ? 44 : 76;
+  const accel = (player.dashT > 0 ? 44 : 76) * spdMul;
   const drag = player.dashT > 0 ? 2.5 : 4.6;
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
@@ -979,6 +1035,10 @@ function stepSimulation(dt) {
     if (m.flashT > 0) m.flashT = Math.max(0, m.flashT - dt);
     if (m.staggeredT > 0) m.staggeredT = Math.max(0, m.staggeredT - dt);
     else if (m.stagger > 0) m.stagger = Math.max(0, m.stagger - 16 * dt);
+    if (m.chillT > 0) {
+      m.chillT = Math.max(0, m.chillT - dt);
+      m.vx *= Math.exp(-2.8 * dt); m.vz *= Math.exp(-2.8 * dt);
+    }
 
     // Passive shoulder pod & drone battery recharge
     if (m.isPlayer) {
@@ -999,7 +1059,12 @@ function stepSimulation(dt) {
 
     if (m.isPlayer) stepPlayer(dt);
     else stepAIMech(m, dt);
+
+    if (m.handMat && m.loadout?.build?.element && m.loadout.build.element !== 'none') {
+      elemVfx.emitWeaponAura(m.handMat, m.activeWpnId, m.loadout.build.element, dt);
+    }
   }
+  elemVfx.step(dt);
 
   // Auto-respawn reinforcement enemy squad 2.8s after clearing wave (keeps wreckages & tracks!)
   if (getEnemiesOf('player').length === 0) {
@@ -1008,13 +1073,13 @@ function stepSimulation(dt) {
       waveRespawnT = 0;
       const spawns = settings.battleMode === '3v3'
         ? [
-            { x: 0, y: 12, z: -4, build: ENEMY_BUILDS[0], mesa: MESAS[0] },
-            { x: 38, y: 12, z: -18, build: ENEMY_BUILDS[1], mesa: MESAS[2] },
-            { x: -34, y: 12, z: -32, build: ENEMY_BUILDS[2], mesa: MESAS[3] },
+            { x: 0, y: 12, z: -4, name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, hp: 1120, scale: 1.15, mesa: MESAS[0] },
+            { x: 38, y: 12, z: -18, name: 'OBSIDIAN-02', loadout: ENEMY_GRUNT_LOADOUT_A, hp: 740, mesa: MESAS[2] },
+            { x: -34, y: 12, z: -32, name: 'VANGUARD-03', loadout: ENEMY_GRUNT_LOADOUT_B, hp: 780, mesa: MESAS[3] },
           ]
-        : [{ x: 0, y: 12, z: -4, build: ENEMY_BUILDS[0], mesa: MESAS[0] }];
+        : [{ x: 0, y: 12, z: -4, name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, hp: 1180, scale: 1.15, mesa: MESAS[0] }];
       for (const sp of spawns) {
-        const nm = makeMech({ team: 'enemy', name: 'DROP-ACE', glbBuild: sp.build, x: sp.x, y: sp.y, z: sp.z, hp: 780, startMesa: sp.mesa });
+        const nm = makeMech({ team: 'enemy', name: sp.name, isBoss: sp.isBoss, loadout: sp.loadout, x: sp.x, y: sp.y, z: sp.z, hp: sp.hp, scale: sp.scale ?? 1.06, startMesa: sp.mesa });
         mechs.push(nm);
         spawnShockwave(sp.x, 1.0, sp.z, 10, 0.022, [2.6, 0.65, 0.25], 0.35, false);
       }
@@ -1043,7 +1108,7 @@ function stepSimulation(dt) {
         spawnHardcoreExplosion(p.x, hitT.y + 0.3, p.z, false);
         for (const e of getEnemiesOf(p.team)) {
           if (Math.hypot(e.x - p.x, e.z - p.z) < p.splashR) {
-            damageMech(e, Math.round(p.dmg * 0.7), p.owner, { staggerDmg: 28, hitX: e.x, hitY: e.y + 1.0, hitZ: e.z });
+            damageMech(e, Math.round(p.dmg * 0.7), p.owner, { staggerDmg: 28, element: p.element, hitX: e.x, hitY: e.y + 1.0, hitZ: e.z });
           }
         }
       } else {
@@ -1060,12 +1125,12 @@ function stepSimulation(dt) {
             spawnHardcoreExplosion(p.x, p.y, p.z, false);
             for (const e2 of getEnemiesOf(p.team)) {
               if (Math.hypot(e2.x - p.x, e2.z - p.z) < p.splashR) {
-                damageMech(e2, e2 === t ? p.dmg : Math.round(p.dmg * 0.6), p.owner, { staggerDmg: p.stagger, hitX: p.x, hitY: p.y, hitZ: p.z });
+                damageMech(e2, e2 === t ? p.dmg : Math.round(p.dmg * 0.6), p.owner, { staggerDmg: p.stagger, element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z });
               }
             }
           } else {
             const sp = Math.hypot(p.vx, p.vz) || 1;
-            damageMech(t, p.dmg, p.owner, { kx: (p.vx / sp) * 4, kz: (p.vz / sp) * 4, staggerDmg: p.stagger, hitX: p.x, hitY: p.y, hitZ: p.z });
+            damageMech(t, p.dmg, p.owner, { kx: (p.vx / sp) * 4, kz: (p.vz / sp) * 4, staggerDmg: p.stagger, element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z });
           }
           hit = true; break;
         }
@@ -1292,6 +1357,10 @@ function collectLights() {
     if (m.muzzleT > 0) {
       addL(m.x + Math.sin(m.aimYaw) * 2.0, m.y + 1.2, m.z + Math.cos(m.aimYaw) * 2.0, 9.5, 1.0, 0.76, 0.34, 0.95);
     }
+    if (m.handMat && m.loadout?.build?.element && m.loadout.build.element !== 'none') {
+      const elL = elemVfx.getDynamicLight(m.handMat, m.activeWpnId, m.loadout.build.element, time);
+      if (elL) addL(elL.x, elL.y, elL.z, elL.r, elL.cr, elL.cg, elL.cb, elL.intensity * 0.85);
+    }
   }
   // Smoldering wreckages emit localized warm ember glow
   for (let i = 0; i < wreckages.length && lights.length < 20; i++) {
@@ -1399,7 +1468,13 @@ function drawMechGLB(m) {
   else if (wBlend > 0.08) { legAngWpn = wSin * 0.86; legAngShd = -wSin * 0.86; }
   else { legAngWpn = m.legSweep * 0.52 + Math.sin(time * 5.0) * 0.04; legAngShd = m.legSweep * 0.36 - Math.sin(time * 5.0) * 0.04; }
 
+  const b = m.loadout?.build;
   const useFirearm = m.meleeT <= 0 && m.meleeWindowT <= 0 && aiming;
+  const activeWpnId = useFirearm
+    ? (m.heldFirearm === 'bazooka' ? (b?.cannonId || 'cannon_01') : (b?.rifleId || 'rifle_01'))
+    : (m.meleeT > 0 || m.meleeWindowT > 0 ? (b?.meleeId || 'saber_01') : (b?.weapon || b?.rifleId || 'rifle_01'));
+  m.activeWpnId = activeWpnId;
+
   const anim = {
     legAngWpn, legAngShd,
     legSplay: Math.abs(effBank) * 0.22 + (m.isBraking ? 0.16 : 0) + (meleePose ? meleePose.legSplay : 0),
@@ -1410,42 +1485,35 @@ function drawMechGLB(m) {
     wingFlare: 0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48,
     wingDrift: 0,
     armPitch, armYaw, armRoll,
-    preferMeleeMesh: !useFirearm,
-    hideGlbWeapon: useFirearm,
     wristYaw: useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw,
-    wristPitchComp: useFirearm ? (-armPitch * 0.85) : wristPitch,
+    wristPitch: useFirearm ? (-armPitch * 0.85) : wristPitch,
+    weaponOverride: activeWpnId,
     outHandMat: _cdHandMat,
-    outWpnMeta: _cdWpnMeta,
     shYaw, shPitch, shRoll,
   };
 
-  modularLib.drawArticulatedModularMecha(
-    (bucket, mat) => engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash: m.flashT > 0 ? 1.0 : 0.0 }),
-    mPart, mRoot, mTorso, m.glbBuild, anim
+  hqRenderer.drawHQMecha(
+    engine, assets, mRoot, mTorso, b, m.loadout?.colors, anim,
+    { hitFlash: m.flashT > 0 ? 1.0 : 0.0, element: b?.element || 'none', time }
   );
-  engine.beginMeshes();
+  if (!m.handMat) m.handMat = new Float32Array(16);
+  m.handMat.set(_cdHandMat);
 
-  // Draw Handheld 3D Rifle / Bazooka & record EXACT 3D world muzzle coordinate for projectiles!
-  if (useFirearm) {
+  // Record exact 3D world muzzle coordinate from active SD weapon manifest!
+  const wSpec = SD_WEAPON_CATALOG[activeWpnId];
+  if (wSpec && wSpec.muzzleLocal) {
+    const ml = wSpec.muzzleLocal;
+    m.muzzlePos = xformLocalPt(_cdHandMat, ml[0], ml[1], ml[2]);
+  }
+  engine.beginMeshes();
+  if (useFirearm && m.muzzleT > 0 && wSpec && wSpec.muzzleLocal && assets.muzzleFlash) {
     const isBaz = m.heldFirearm === 'bazooka';
-    const gunMesh = isBaz ? assets.mechBazooka : assets.mechRifle;
-    if (gunMesh) engine.drawMesh(gunMesh, _cdHandMat, { outline: 0.012 });
-    const mzL = isBaz ? [0, 0.28, 2.48] : [0, 0.22, 2.08];
-    m.muzzlePos = [
-      _cdHandMat[0] * mzL[0] + _cdHandMat[4] * mzL[1] + _cdHandMat[8] * mzL[2] + _cdHandMat[12],
-      _cdHandMat[1] * mzL[0] + _cdHandMat[5] * mzL[1] + _cdHandMat[9] * mzL[2] + _cdHandMat[13],
-      _cdHandMat[2] * mzL[0] + _cdHandMat[6] * mzL[1] + _cdHandMat[10] * mzL[2] + _cdHandMat[14],
-    ];
-    if (m.muzzleT > 0 && assets.muzzleFlash) {
-      const ms = (m.muzzleT / 0.065) * (isBaz ? 1.35 : 0.85);
-      mat4Translate(mPart, _cdHandMat, mzL[0], mzL[1], mzL[2] + 0.08);
-      mat4RotateZ(mPart, mPart, time * 32);
-      mat4Scale(mPart, mPart, ms, ms, ms);
-      engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.05, 0.85, 0.40], alpha: 0.90, outline: 0, doubleSided: true });
-    }
-  } else if (_cdWpnMeta.needsTail && assets.halberdTail) {
-    mat4RotateX(mPart, _cdHandMat, -0.18);
-    engine.drawMesh(assets.halberdTail, mPart, { outline: 0.01 });
+    const ml = wSpec.muzzleLocal;
+    const ms = (m.muzzleT / 0.065) * (isBaz ? 1.25 : 0.78);
+    mat4Translate(mPart, _cdHandMat, ml[0], ml[1], ml[2] + 0.05);
+    mat4RotateZ(mPart, mPart, time * 32);
+    mat4Scale(mPart, mPart, ms, ms, ms);
+    engine.drawMesh(assets.muzzleFlash, mPart, { tint: m.muzzleCol.map((c) => c * 0.45), alpha: 0.90, outline: 0, doubleSided: true });
   }
 
   // Rear Main Thruster Jet Plumes (Big crisp Mach flames during Forward Boost / Hover; muted idle during walk!)
@@ -1582,6 +1650,9 @@ function render() {
     pushCamBillboard(sp.x, sp.y, sp.z, sp.size, sp.r, sp.g, sp.b, k, -1);
   }
   engine.fxFlush(vpMat, 1, true);
+
+  // 7.5 Live 3D Elemental Weapon Auras (Fire Flames / Ice Frost Mist & Shards / 3D Lightning Arcs!)
+  elemVfx.render(engine, vpMat, cam.right, cam.up, time);
 
   // 8. Razor-Sharp EMP & Blast Shockwave Rings (Video 00:09 signature pure white crisp ring!)
   engine.fxReset();

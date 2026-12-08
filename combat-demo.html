@@ -77,11 +77,31 @@
       color: #7ef4ff; font-size: 10px; font-weight: 900; letter-spacing: 1px;
     }
     .back-link:hover { background: rgba(24, 52, 74, 0.95); }
+    #loot-toast {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      z-index: 40; display: none; align-items: center; gap: 12px;
+      padding: 10px 16px;
+      background: rgba(16, 10, 14, 0.92);
+      border: 1px solid #ffbe42; border-left: 4px solid #ff4a5e;
+      box-shadow: 0 8px 32px rgba(255, 70, 50, 0.35);
+      backdrop-filter: blur(8px);
+      font-size: 12px; font-weight: 900; color: #ffe8a6;
+    }
+    #loot-toast.show { display: flex; }
+    #loot-toast a {
+      padding: 5px 10px; text-decoration: none; font-size: 11px; font-weight: 900;
+      background: linear-gradient(90deg, #d82b42, #f58520); color: #fff; border: 1px solid #ffd88a;
+    }
   </style>
 </head>
 <body>
   <canvas id="gl"></canvas>
   <canvas id="hud"></canvas>
+
+  <div id="loot-toast">
+    <span id="loot-toast-text">击破赤曜领主！解锁新部件！</span>
+    <a href="./customizer.html">返回机库装配调色 →</a>
+  </div>
 
   <div id="demo-drawer">
     <div class="drawer-head">
@@ -121,7 +141,9 @@
         <b>U</b> 零硬直白烟导弹 · <b>I</b> 自律无人机 · <b>H</b> EMP震荡波<br/>
         <b>Tab/O</b> 切锁 · <b>T</b> 隐藏此面板 (95%纯战场)
       </div>
-      <a class="back-link" href="./index.html">← 返回无限大世界主游戏</a>
+      <a class="back-link" href="./customizer.html" style="border-color:rgba(255,190,66,0.55);color:#ffe48a;background:rgba(68,38,14,0.88);">← 返回机库换装与元素调色</a>
+      <a class="back-link" href="./action-studio.html">动作检视台</a>
+      <a class="back-link" href="./index.html">返回无限大世界主游戏</a>
     </div>
   </div>
 

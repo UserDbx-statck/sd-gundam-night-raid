@@ -51,6 +51,7 @@ uniform vec3 uCamPos;
 uniform vec3 uTint;
 uniform vec4 uColorReplace; // rgb = target linear color, a = replace mix (0 = original)
 uniform vec3 uPbrOverride;  // x = metallic, y = roughness, z = override mix (0 = original)
+uniform float uEmissiveBoost; // extra HDR emissive intensity (0 = original, >0 = elemental glow!)
 uniform float uFlash;
 uniform float uAlpha;
 uniform float uOutlineMode;
@@ -164,6 +165,7 @@ uniform vec3 uCamPos;
 uniform vec3 uTint;
 uniform vec4 uColorReplace; // rgb = target linear color, a = replace mix (0 = original)
 uniform vec3 uPbrOverride;  // x = metallic, y = roughness, z = override mix (0 = original)
+uniform float uEmissiveBoost; // extra HDR emissive intensity (0 = original, >0 = elemental glow!)
 uniform float uFlash;
 uniform float uAlpha;
 uniform int uLightCount;
@@ -242,9 +244,10 @@ void main() {
     }
   }
 
-  // HDR Emissive gems/eyes (emerald crown, piercing green eyes, belly core!)
-  if (em > 0.01) {
-    col += albedo * em * 2.4;
+  // HDR Emissive gems/eyes & dynamically ignited elemental weapon conduits!
+  float effEm = em + uEmissiveBoost;
+  if (effEm > 0.01) {
+    col += albedo * effEm * 2.4;
   }
 
   col = mix(col, vec3(2.8, 2.7, 2.5), uFlash);
@@ -1510,12 +1513,14 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     const alpha = opts.alpha ?? 1;
     const colorReplace = opts.colorReplace || [0, 0, 0, 0];
     const pbrOverride = opts.pbrOverride || [0, 0, 0];
+    const emissiveBoost = opts.emissiveBoost || 0;
 
     gl.bindVertexArray(bucket.vao);
     gl.uniformMatrix4fv(pbrProg.u.uModel, false, modelMat);
     gl.uniform3fv(pbrProg.u.uTint, tint);
     if (pbrProg.u.uColorReplace !== undefined) gl.uniform4fv(pbrProg.u.uColorReplace, colorReplace);
     if (pbrProg.u.uPbrOverride !== undefined) gl.uniform3fv(pbrProg.u.uPbrOverride, pbrOverride);
+    if (pbrProg.u.uEmissiveBoost !== undefined) gl.uniform1f(pbrProg.u.uEmissiveBoost, emissiveBoost);
     gl.uniform1f(pbrProg.u.uFlash, flash);
     gl.uniform1f(pbrProg.u.uAlpha, alpha);
 

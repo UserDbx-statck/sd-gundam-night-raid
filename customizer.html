@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SD GUNDAM NIGHT RAID — 白甲素体 × 赤曜 换装与分件调色展示台</title>
+  <title>SD GUNDAM NIGHT RAID — 白甲素体 × 赤曜 · 13武器进阶 &amp; 元素附魔机库</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
     html, body {
@@ -21,31 +21,25 @@
       border: 1px solid rgba(100, 239, 255, 0.24);
       box-shadow: 0 12px 38px rgba(0, 0, 0, 0.65);
       backdrop-filter: blur(8px);
-      padding: 11px 12px;
-      display: flex; flex-direction: column; gap: 8px;
+      padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 7px;
     }
-    #left-panel {
-      left: 14px; top: 14px; bottom: 64px; width: 294px;
-      overflow-y: auto;
-    }
-    #right-panel {
-      right: 14px; top: 14px; bottom: 64px; width: 312px;
-      overflow-y: auto;
-    }
+    #left-panel { left: 14px; top: 14px; bottom: 62px; width: 312px; overflow-y: auto; }
+    #right-panel { right: 14px; top: 14px; bottom: 62px; width: 314px; overflow-y: auto; }
     #left-panel::-webkit-scrollbar, #right-panel::-webkit-scrollbar { width: 4px; }
     #left-panel::-webkit-scrollbar-thumb, #right-panel::-webkit-scrollbar-thumb { background: rgba(100, 239, 255, 0.28); }
 
     .sec-title {
-      font-size: 11px; font-weight: 900; letter-spacing: 1.5px; color: #7ef4ff;
+      font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: #7ef4ff;
       border-bottom: 1px solid rgba(100, 239, 255, 0.22);
-      padding-bottom: 6px;
+      padding-bottom: 5px;
       display: flex; justify-content: space-between; align-items: center;
     }
-    .sub-label { font-size: 10px; font-weight: 800; color: #90b8d0; letter-spacing: 0.6px; display: flex; justify-content: space-between; align-items: center; }
+    .sub-label { font-size: 10px; font-weight: 800; color: #90b8d0; letter-spacing: 0.5px; display: flex; justify-content: space-between; align-items: center; }
 
-    /* Left Panel: 12 Modular Slots */
+    /* Slot & Weapon Cards */
     .slot-card {
-      background: rgba(13, 21, 32, 0.85);
+      background: rgba(13, 21, 32, 0.86);
       border: 1px solid rgba(110, 160, 190, 0.20);
       border-left: 3px solid rgba(100, 239, 255, 0.28);
       padding: 6px 8px;
@@ -58,28 +52,42 @@
       background: rgba(48, 34, 14, 0.78);
       box-shadow: inset 0 0 14px rgba(255, 190, 66, 0.14);
     }
-    .slot-head {
-      display: flex; justify-content: space-between; align-items: center;
-      font-size: 11px; font-weight: 800; color: #dcecf7;
-    }
+    .slot-head { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 800; color: #dcecf7; }
     .slot-dots { display: flex; gap: 3px; align-items: center; }
     .slot-dot { width: 9px; height: 9px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.35); }
     .slot-opts { display: flex; flex-wrap: wrap; gap: 3px; }
     .opt-btn {
-      flex: 1; min-width: 48px; padding: 3px 5px;
+      flex: 1; min-width: 44px; padding: 3px 5px;
       background: rgba(10, 17, 26, 0.92);
       border: 1px solid rgba(120, 165, 195, 0.26);
-      color: #a9cbe0; font-family: inherit; font-size: 10px; font-weight: 800;
+      color: #a9cbe0; font-family: inherit; font-size: 9.8px; font-weight: 800;
       cursor: pointer; text-align: center; transition: all 0.1s;
     }
     .opt-btn:hover { border-color: #64efff; color: #ffffff; }
     .opt-btn.on { background: rgba(20, 66, 86, 0.95); border-color: #64efff; color: #7ef4ff; }
     .opt-btn.crimson.on { background: rgba(106, 18, 28, 0.95); border-color: #ff586e; color: #ffd4dc; }
+    .opt-btn.locked { opacity: 0.42; border-style: dashed; }
 
-    /* Right Panel: Presets + Per-Part Paint Studio */
+    /* Elemental Enchantment Buttons */
+    .elem-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .elem-btn {
+      padding: 5px 4px; font-family: inherit; font-size: 10px; font-weight: 900;
+      background: rgba(10, 16, 24, 0.94); border: 1px solid rgba(120, 165, 195, 0.28);
+      color: #b4d4e6; cursor: pointer; text-align: center; transition: all 0.12s;
+    }
+    .elem-btn:hover { color: #fff; border-color: #94e2ff; }
+    .elem-btn[data-el="none"].on      { background: rgba(38, 52, 68, 0.95); border-color: #94a3b8; color: #e2e8f0; }
+    .elem-btn[data-el="fire"].on      { background: rgba(122, 32, 12, 0.95); border-color: #ff6b2b; color: #ffd4a8; box-shadow: 0 0 12px rgba(255,90,25,0.45); }
+    .elem-btn[data-el="ice"].on       { background: rgba(12, 68, 92, 0.95);  border-color: #38e8ff; color: #bdf6ff; box-shadow: 0 0 12px rgba(56,232,255,0.45); }
+    .elem-btn[data-el="lightning"].on { background: rgba(68, 26, 120, 0.95); border-color: #b36bff; color: #e9d5ff; box-shadow: 0 0 12px rgba(168,85,255,0.45); }
+
+    .wpn-fam-row { display: flex; align-items: center; gap: 4px; }
+    .wpn-fam-tag { width: 32px; font-size: 9.5px; font-weight: 900; color: #8cb2ca; flex-shrink: 0; }
+
+    /* Right Panel: Presets + Paint Studio */
     .pill-group { display: flex; flex-wrap: wrap; gap: 4px; }
     .pill {
-      flex: 1; min-width: 58px; padding: 5px 6px;
+      flex: 1; min-width: 56px; padding: 4px 6px;
       background: rgba(14, 24, 36, 0.92);
       border: 1px solid rgba(110, 160, 190, 0.28);
       color: #cde6f6; font-family: inherit; font-size: 10px; font-weight: 800;
@@ -93,44 +101,54 @@
     .paint-block {
       background: rgba(6, 11, 18, 0.78);
       border: 1px solid rgba(100, 239, 255, 0.16);
-      padding: 8px 9px;
-      display: flex; flex-direction: column; gap: 6px;
+      padding: 7px 8px;
+      display: flex; flex-direction: column; gap: 5px;
     }
     .ch-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .ch-title { font-size: 10.5px; font-weight: 800; color: #dcecf7; }
+    .ch-title { font-size: 10px; font-weight: 800; color: #dcecf7; }
     .ch-controls { display: flex; align-items: center; gap: 5px; }
-    input[type="color"] {
-      width: 28px; height: 20px; border: 1px solid rgba(255,255,255,0.35);
-      background: none; cursor: pointer; padding: 0;
-    }
+    input[type="color"] { width: 26px; height: 19px; border: 1px solid rgba(255,255,255,0.35); background: none; cursor: pointer; padding: 0; }
     .reset-mini {
       padding: 2px 6px; font-size: 9.5px; font-weight: 800;
       background: rgba(30, 42, 56, 0.9); border: 1px solid rgba(130, 175, 200, 0.3);
       color: #b4d4e6; cursor: pointer; font-family: inherit;
     }
     .reset-mini:hover { border-color: #ffbe42; color: #ffe48a; }
-    .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
-    .swatch {
-      height: 17px; border-radius: 2px; cursor: pointer;
-      border: 1px solid rgba(255,255,255,0.28);
-      transition: transform 0.08s, border-color 0.08s;
-    }
+    .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+    .swatch { height: 16px; border-radius: 2px; cursor: pointer; border: 1px solid rgba(255,255,255,0.28); transition: transform 0.08s; }
     .swatch:hover { transform: scale(1.12); border-color: #fff; }
     .swatch.on { border: 2px solid #7ef4ff; box-shadow: 0 0 8px rgba(126, 244, 255, 0.65); }
 
-    .slider-row { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: #b8d4e6; }
+    .slider-row { display: flex; align-items: center; gap: 8px; font-size: 10px; color: #b8d4e6; }
     input[type="range"] { flex: 1; accent-color: #64efff; cursor: pointer; }
 
-    /* Bottom Dock: Live Pose & Camera */
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 10px; color: #9fc2d9; }
+    .stats-grid b { color: #7ef4ff; font-weight: 900; float: right; }
+
+    .sortie-btn {
+      display: block; width: 100%; text-align: center; text-decoration: none;
+      padding: 9px 10px; font-size: 11px; font-weight: 900; letter-spacing: 1px;
+      background: linear-gradient(90deg, rgba(210, 42, 62, 0.92), rgba(255, 130, 32, 0.92));
+      border: 1px solid #ffd480; color: #ffffff; cursor: pointer;
+      box-shadow: 0 0 18px rgba(255, 110, 40, 0.35);
+      transition: transform 0.1s, box-shadow 0.12s;
+    }
+    .sortie-btn:hover { transform: translateY(-1px); box-shadow: 0 0 26px rgba(255, 150, 50, 0.65); }
+
+    .nav-links { display: flex; gap: 5px; }
+    .nav-links a {
+      flex: 1; text-align: center; text-decoration: none;
+      padding: 5px 6px; font-size: 10px; font-weight: 900;
+      background: rgba(14, 24, 36, 0.9); border: 1px solid rgba(100, 239, 255, 0.30); color: #7ef4ff;
+    }
+    .nav-links a:hover { background: rgba(24, 52, 74, 0.95); }
+
     #bottom-bar {
       position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
       z-index: 20; padding: 7px 12px;
-      background: rgba(8, 13, 21, 0.90);
-      border: 1px solid rgba(100, 239, 255, 0.28);
-      backdrop-filter: blur(8px);
-      display: flex; align-items: center; gap: 10px;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
-      max-width: calc(100vw - 28px);
+      background: rgba(8, 13, 21, 0.90); border: 1px solid rgba(100, 239, 255, 0.28);
+      backdrop-filter: blur(8px); display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6); max-width: calc(100vw - 28px);
     }
     .dock-sep { width: 1px; height: 22px; background: rgba(100, 239, 255, 0.22); }
     .dock-group { display: flex; align-items: center; gap: 4px; }
@@ -141,40 +159,66 @@
     }
     .dock-btn:hover { border-color: #64efff; color: #fff; }
     .dock-btn.on { background: rgba(24, 68, 88, 0.95); border-color: #64efff; color: #7ef4ff; }
-    .nav-links { display: flex; gap: 5px; margin-top: 2px; }
-    .nav-links a {
-      flex: 1; text-align: center; text-decoration: none;
-      padding: 5px 6px; font-size: 10px; font-weight: 900;
-      background: rgba(14, 24, 36, 0.9);
-      border: 1px solid rgba(100, 239, 255, 0.30);
-      color: #7ef4ff;
-    }
-    .nav-links a:hover { background: rgba(24, 52, 74, 0.95); }
   </style>
 </head>
 <body>
   <canvas id="gl"></canvas>
 
-  <!-- LEFT PANEL: 12 INDEPENDENT MODULAR SLOTS (WHITE SD x CRIMSON) -->
+  <!-- LEFT PANEL: WEAPON EVOLUTION ARMORY + ELEMENTAL ENCHANT + 11 BODY SLOTS -->
   <div class="panel" id="left-panel">
     <div class="sec-title">
-      <span>MODULAR HANGAR // 部件换装</span>
+      <span>ARMORY &amp; HANGAR // 武装换装</span>
       <span id="fps-tag" style="color:#ffbe42;">60 FPS</span>
     </div>
-    <div class="sub-label">
-      <span>点击部件选中调色 · 点右侧按钮即时换件</span>
+
+    <!-- Dedicated 13-Weapon Evolution + Elemental Enchantment Card -->
+    <div class="slot-card" id="weapon-armory-card">
+      <div class="slot-head">
+        <span>右手武装 · 13款进阶武器库</span>
+        <span id="active-wpn-name" style="color:#7ef4ff;font-size:9.8px;">超长太刀</span>
+      </div>
+      <div class="wpn-fam-row">
+        <span class="wpn-fam-tag">步枪</span>
+        <div class="slot-opts" style="flex:1;" id="wpn-rifle-opts"></div>
+      </div>
+      <div class="wpn-fam-row">
+        <span class="wpn-fam-tag">重炮</span>
+        <div class="slot-opts" style="flex:1;" id="wpn-cannon-opts"></div>
+      </div>
+      <div class="wpn-fam-row">
+        <span class="wpn-fam-tag">军刀</span>
+        <div class="slot-opts" style="flex:1;" id="wpn-saber-opts"></div>
+      </div>
+      <div class="wpn-fam-row">
+        <span class="wpn-fam-tag">专属</span>
+        <div class="slot-opts" style="flex:1;" id="wpn-special-opts"></div>
+      </div>
+      <div class="sub-label" style="margin-top:2px;">
+        <span>武器元素附魔 (3D 实时特效)</span>
+        <span id="elem-desc" style="color:#ffbe42;font-size:9.5px;">灼烧引爆</span>
+      </div>
+      <div class="elem-row" id="elem-btns">
+        <button class="elem-btn" data-el="none">无属性</button>
+        <button class="elem-btn on" data-el="fire">🔥 烈焰</button>
+        <button class="elem-btn" data-el="ice">❄️ 寒冰</button>
+        <button class="elem-btn" data-el="lightning">⚡ 雷电</button>
+      </div>
     </div>
-    <div id="slot-list" style="display:flex;flex-direction:column;gap:5px;"></div>
+
+    <div class="sub-label">
+      <span>机体 11 槽独立拆解 (点击选中调色)</span>
+      <button class="reset-mini" id="btn-unlock-mode">自由全解锁</button>
+    </div>
+    <div id="slot-list" style="display:flex;flex-direction:column;gap:4px;"></div>
   </div>
 
-  <!-- RIGHT PANEL: PER-PART 4-CHANNEL COLOR & FINISH STUDIO -->
+  <!-- RIGHT PANEL: PER-PART 4-CHANNEL COLOR STUDIO + STATS + SORTIE -->
   <div class="panel" id="right-panel">
     <div class="sec-title" style="color:#ffbe42;border-bottom-color:rgba(255,190,66,0.28);">
       <span>PAINT STUDIO // 分件调色</span>
-      <span id="active-slot-badge" style="color:#7ef4ff;">头部战盔</span>
+      <span id="active-slot-badge" style="color:#7ef4ff;">右手武装</span>
     </div>
 
-    <!-- One-click Showcase Presets -->
     <div>
       <div class="sub-label" style="margin-bottom:4px;"><span>一键搭配 / 配色方案</span></div>
       <div class="pill-group" id="preset-pills">
@@ -186,10 +230,8 @@
       </div>
     </div>
 
-    <!-- 4 Semantic Paint Channels for Active Slot -->
-    <div id="paint-channels" style="display:flex;flex-direction:column;gap:6px;"></div>
+    <div id="paint-channels" style="display:flex;flex-direction:column;gap:5px;"></div>
 
-    <!-- Surface Material Finish for Active Slot -->
     <div class="paint-block">
       <div class="sub-label"><span>当前部件表面材质质感</span><span id="finish-tag" style="color:#7ef4ff;">原厂</span></div>
       <div class="pill-group" id="finish-pills">
@@ -200,7 +242,6 @@
       </div>
     </div>
 
-    <!-- Bulk Color Actions -->
     <div class="pill-group">
       <button class="pill gold" id="btn-sync-all">将此部件配色同步到全身</button>
     </div>
@@ -209,7 +250,6 @@
       <button class="pill" id="btn-reset-all">恢复全身原厂色</button>
     </div>
 
-    <!-- Exploded View Inspection Slider -->
     <div class="paint-block">
       <div class="sub-label">
         <span>3D 部件拆解展开 (Exploded View)</span>
@@ -221,9 +261,18 @@
       </div>
     </div>
 
+    <div class="paint-block">
+      <div class="sub-label">
+        <span>实战性能加成 (装备+进阶+元素)</span>
+        <span id="crimson-count-tag" style="color:#ffbe42;">0/12 赤曜件</span>
+      </div>
+      <div class="stats-grid" id="stats-grid"></div>
+    </div>
+
+    <a class="sortie-btn" href="./combat-demo.html" id="btn-sortie">携带当前配置出击 3v3 夜战 →</a>
+
     <div class="nav-links">
       <a href="./action-studio.html">动作检视台</a>
-      <a href="./combat-demo.html">3v3 夜战</a>
       <a href="./index.html">主大世界</a>
     </div>
   </div>
@@ -240,7 +289,7 @@
     <div class="dock-sep"></div>
     <div class="dock-group" id="cam-group">
       <button class="dock-btn on" data-cam="front34">正面 3/4</button>
-      <button class="dock-btn" data-cam="closeup">头胸特写</button>
+      <button class="dock-btn" data-cam="weapon">武器特写</button>
       <button class="dock-btn" data-cam="side">正侧面</button>
       <button class="dock-btn" data-cam="back34">背面背包</button>
       <button class="dock-btn" id="btn-turntable">自动慢旋</button>
