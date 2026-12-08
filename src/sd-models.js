@@ -751,6 +751,65 @@ function buildAllRockLayouts(gl) {
   return presets.map((p) => buildRockSet(gl, p));
 }
 
+// ─── HANDHELD 3D TACTICAL FIREARMS (Grip centered at local (0,0,0), barrel straight along +Z!) ───
+function buildHandheldRifleMesh(gl) {
+  const b = new MeshBuilder();
+  const gun = [0.13, 0.16, 0.20];
+  const dark = [0.06, 0.08, 0.10];
+  const trim = [0.34, 0.39, 0.46];
+  const optic = [0.22, 0.92, 1.0];
+  const muzzle = [1.0, 0.72, 0.25];
+  // Pistol grip centered right inside mech's fist (0,0,0)
+  b.addBevelBox(0, -0.02, -0.02, 0.14, 0.36, 0.18, 0.03, dark, 0, 0.16, 0, 0);
+  // Buttstock extending behind forearm
+  b.addBevelBox(0, 0.18, -0.46, 0.18, 0.24, 0.56, 0.04, gun);
+  // Chamfered upper receiver & side rails
+  b.addBevelBox(0, 0.22, 0.28, 0.24, 0.28, 1.05, 0.05, gun);
+  b.addBox(0, 0.26, 0.32, 0.27, 0.08, 0.85, trim);
+  // Angled rifle magazine
+  b.addBevelBox(0, -0.06, 0.56, 0.13, 0.38, 0.22, 0.02, dark, 0, -0.22, 0, 0);
+  // Tactical holographic scope on top rail
+  b.addBevelBox(0, 0.44, 0.20, 0.14, 0.16, 0.46, 0.03, dark);
+  b.addBox(0, 0.44, 0.44, 0.10, 0.10, 0.04, optic, 2.2);
+  // Ventilated barrel shroud + heavy rifled barrel + muzzle brake (exact tip at y=0.22, z=2.05!)
+  b.addBevelBox(0, 0.22, 1.12, 0.19, 0.20, 0.78, 0.04, dark);
+  b.addCylinder(0, 0.22, 1.72, 0.065, 0.060, 0.62, 8, trim, 0, 'z');
+  b.addCylinder(0, 0.22, 2.02, 0.095, 0.085, 0.16, 8, dark, 0, 'z');
+  b.addBox(0, 0.22, 2.06, 0.07, 0.07, 0.04, muzzle, 1.4);
+  return b.upload(gl);
+}
+
+function buildHandheldBazookaMesh(gl) {
+  const b = new MeshBuilder();
+  const hull = [0.16, 0.19, 0.22];
+  const dark = [0.06, 0.07, 0.09];
+  const armor = [0.28, 0.22, 0.16];
+  const glow = [1.0, 0.48, 0.14];
+  // Grip at (0,0,0)
+  b.addBevelBox(0, -0.02, 0, 0.16, 0.36, 0.20, 0.03, dark, 0, 0.14, 0, 0);
+  // Massive rear exhaust tube & breech over shoulder
+  b.addCylinder(0, 0.28, -0.78, 0.24, 0.20, 1.15, 10, dark, 0, 'z');
+  b.addCylinder(0, 0.28, -1.36, 0.28, 0.22, 0.22, 10, hull, 0, 'z');
+  // Main armored cannon breech + twin side orange thermal cooling coils
+  b.addBevelBox(0, 0.28, 0.36, 0.44, 0.44, 1.35, 0.07, hull);
+  b.addBevelBox(0, 0.30, 0.45, 0.48, 0.16, 0.85, 0.03, armor);
+  b.addBox(-0.24, 0.28, 0.45, 0.04, 0.10, 0.72, glow, 1.8);
+  b.addBox(0.24, 0.28, 0.45, 0.04, 0.10, 0.72, glow, 1.8);
+  // Heavy thick artillery barrel + flared muzzle brake (exact tip at y=0.28, z=2.45!)
+  b.addCylinder(0, 0.28, 1.62, 0.17, 0.15, 1.35, 10, dark, 0, 'z');
+  b.addBevelBox(0, 0.28, 2.34, 0.34, 0.34, 0.28, 0.05, hull);
+  b.addCylinder(0, 0.28, 2.44, 0.13, 0.13, 0.08, 8, glow, 1.5, 'z');
+  return b.upload(gl);
+}
+
+// Rear halberd shaft extension for crimson-mecha.glb (whose authored GLB shaft ends at the palm!)
+function buildHalberdTailMesh(gl) {
+  const b = new MeshBuilder();
+  b.addCylinder(0, 0, -0.52, 0.055, 0.055, 1.05, 8, [0.42, 0.08, 0.12], 0, 'z');
+  b.addCylinder(0, 0, -1.08, 0.085, 0.03, 0.22, 8, [0.85, 0.65, 0.18], 0.2, 'z');
+  return b.upload(gl);
+}
+
 export function createSDAssets(gl) {
   const rockLayouts = buildAllRockLayouts(gl);
   return {
@@ -762,6 +821,9 @@ export function createSDAssets(gl) {
     boss: buildEnemyArchetype(gl, 'boss'),
     ma: buildWearableMAArchetype(gl),
     maBoss: buildColossalMABoss(gl),
+    mechRifle: buildHandheldRifleMesh(gl),
+    mechBazooka: buildHandheldBazookaMesh(gl),
+    halberdTail: buildHalberdTailMesh(gl),
     beamShield: buildBeamShieldMesh(gl),
     muzzleFlash: buildMuzzleFlashMesh(gl),
     funnel: buildFunnelMesh(gl),

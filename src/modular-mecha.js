@@ -245,6 +245,20 @@ const CANONICAL_KIT_URLS = {
   abyss:    './assets/models/abyss-mecha.glb',
 };
 
+// Exact per-kit Hand-Grip Normalization around canonical fist pivot H = [-1.35, 0.98, 0.46]!
+// Maps each .glb polearm/blade's authored tip vector cleanly forward-upward (+Z, +10°) so it NEVER clips legs or aims sideways!
+const HAND_GRIP_PIVOT = [-1.35, 0.98, 0.46];
+const WEAPON_GRIP_ALIGN = {
+  crimson:  { rx:  0.355, ry:  1.539, needsTail: true },
+  qinglong: { rx: -0.735, ry:  0.805, needsTail: false },
+  baihu:    { rx: -0.448, ry: -1.372, needsTail: false },
+  abyss:    { rx: -0.914, ry:  1.234, needsTail: false },
+  iron:     { rx: -1.213, ry:  0.890, needsTail: false },
+};
+
+const _armMat = new Float32Array(16);
+const _handMat = new Float32Array(16);
+
 export function createModularMechaLibrary(gl) {
   const cache = new Map();
   const syncMap = new Map();
@@ -393,6 +407,11 @@ export function createModularMechaLibrary(gl) {
       wingFlare = 0.14, wingDrift = 0,
       armPitch = 0, armYaw = 0, armRoll = 0,
       shPitch = 0, shYaw = 0, shRoll = 0,
+      hideGlbWeapon = false,
+      wristYaw = 0,
+      wristPitchComp = 0,
+      outHandMat = null,
+      outWpnMeta = null,
     } = anim;
 
     drawInCanonical(rootMat, bodyKit, 'body', 'pelvis', 0, 1.19, -0.02, 0, 0, 0);
@@ -410,8 +429,56 @@ export function createModularMechaLibrary(gl) {
       drawInCanonical(torsoMat, bpKit, 'backpack', 'wingWpn', -0.48, 1.82, -0.64, 0.06 * wingFlare, -wingFlare,  wingFlare * 0.28 + wingDrift);
       drawInCanonical(torsoMat, bpKit, 'backpack', 'wingShd',  0.48, 1.82, -0.64, 0.06 * wingFlare,  wingFlare, -wingFlare * 0.28 + wingDrift);
     }
-    if (armsKit) drawInCanonical(torsoMat, armsKit, 'arms', 'armWpn', -0.84, 1.74, -0.04, armPitch, armYaw, armRoll);
-    if (wpnKit)  drawInCanonical(torsoMat, wpnKit,  'weapon', 'weapon', -0.84, 1.74, -0.04, armPitch, armYaw, armRoll);
+
+    // Build exact right-arm matrix around Shoulder Pivot S = [-0.84, 1.74, -0.04]
+    const sx = -0.84, sy = 1.74, sz = -0.04;
+    mat4Translate(_armMat, torsoMat, sx, sy, sz);
+    if (armYaw) mat4RotateY(_armMat, _armMat, armYaw);
+    if (armPitch) mat4RotateX(_armMat, _armMat, armPitch);
+    if (armRoll) mat4RotateZ(_armMat, _armMat, armRoll);
+    mat4Translate(_armMat, _armMat, -sx, -sy, -sz);
+
+    if (armsKit) {
+      const bucket = armsKit.groups.armWpn;
+      if (bucket) {
+        const off = armsKit.slotOffset.arms || [0, 0, 0];
+        mat4Translate(scratchMat, _armMat, off[0], off[1], off[2]);
+        if (armsKit.scale !== 1.0) mat4Scale(scratchMat, scratchMat, armsKit.scale, armsKit.scale, armsKit.scale);
+        drawBucketFn(bucket, scratchMat);
+      }
+    }
+
+    // Exact world-space Hand-Grip Matrix at fist center H = [-1.35, 0.98, 0.46]!
+    const [hx, hy, hz] = HAND_GRIP_PIVOT;
+    mat4Translate(_handMat, _armMat, hx, hy, hz);
+    if (wristYaw) mat4RotateY(_handMat, _handMat, wristYaw);
+    if (wristPitchComp) mat4RotateX(_handMat, _handMat, wristPitchComp);
+    if (outHandMat) outHandMat.set(_handMat);
+
+    // Draw aligned .GLB Melee Weapon locked cleanly inside fist H (unless overridden by 3D Rifle/Bazooka!)
+    const align = wpnKit ? WEAPON_GRIP_ALIGN[wpnKit.kitKey] : null;
+    if (outWpnMeta) {
+      outWpnMeta.needsTail = !hideGlbWeapon && !!(align && align.needsTail);
+      outWpnMeta.kitKey = wpnKit ? wpnKit.kitKey : null;
+    }
+    if (wpnKit && !hideGlbWeapon) {
+      const bucket = wpnKit.groups.weapon;
+      if (bucket) {
+        const off = wpnKit.slotOffset.weapon || [0, 0, 0];
+        if (align) {
+          // Rotate weapon cleanly around fist pivot H (inheriting wristYaw & wristPitchComp) so blade/spear points dead straight forward (+Z)!
+          scratchMat.set(_handMat);
+          if (align.rx) mat4RotateX(scratchMat, scratchMat, align.rx);
+          if (align.ry) mat4RotateY(scratchMat, scratchMat, align.ry);
+          mat4Translate(scratchMat, scratchMat, -hx + off[0], -hy + off[1], -hz + off[2]);
+        } else {
+          mat4Translate(scratchMat, _armMat, off[0], off[1], off[2]);
+        }
+        if (wpnKit.scale !== 1.0) mat4Scale(scratchMat, scratchMat, wpnKit.scale, wpnKit.scale, wpnKit.scale);
+        drawBucketFn(bucket, scratchMat);
+      }
+    }
+
     if (armsKit) drawInCanonical(torsoMat, armsKit, 'arms', 'armShd', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll);
     if (shdKit)  drawInCanonical(torsoMat, shdKit,  'shield', 'shield', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll);
 

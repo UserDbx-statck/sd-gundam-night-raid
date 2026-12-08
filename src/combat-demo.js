@@ -195,7 +195,7 @@ function makeMech(cfg) {
     moveYaw: cfg.yaw ?? 0, aimYaw: cfg.yaw ?? 0,
     bank: 0, pitch: 0, legSweep: 0, wingOpen: 0.4,
     walkPhase: 0, walkBlend: 0, isBraking: false, brakeT: 0, boostDir: 1,
-    fireAimT: 0, recoilKick: 0,
+    fireAimT: 0, recoilKick: 0, heldFirearm: 'rifle', muzzlePos: null,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
     stagger: 0, maxStagger: 160, staggeredT: 0,
     boost: 100, maxBoost: 100,
@@ -447,9 +447,12 @@ function fireAutocannon(shooter, target) {
   }
   const spd = 112;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
-  const mx = shooter.x + Math.sin(yaw) * 1.75 - Math.cos(yaw) * 0.55;
-  const my = shooter.y + 1.18;
-  const mz = shooter.z + Math.cos(yaw) * 1.75 + Math.sin(yaw) * 0.55;
+  const [mx, my, mz] = shooter.muzzlePos || [
+    shooter.x + Math.sin(yaw) * 1.9 - Math.cos(yaw) * 0.95,
+    shooter.y + 1.25,
+    shooter.z + Math.cos(yaw) * 1.9 + Math.sin(yaw) * 0.95,
+  ];
+  shooter.heldFirearm = 'rifle';
   shooter.muzzleT = 0.065;
   shooter.muzzleCol = shooter.team === 'player' ? [2.4, 1.95, 0.95] : [2.4, 0.85, 0.32];
   shooter.recoilT = 0.14;
@@ -485,7 +488,12 @@ function fireHeavyCannon(shooter, target) {
   }
   const spd = 84;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
-  const mx = shooter.x + Math.sin(yaw) * 1.9, my = shooter.y + 1.28, mz = shooter.z + Math.cos(yaw) * 1.9;
+  const [mx, my, mz] = shooter.muzzlePos || [
+    shooter.x + Math.sin(yaw) * 2.1 - Math.cos(yaw) * 0.95,
+    shooter.y + 1.32,
+    shooter.z + Math.cos(yaw) * 2.1 + Math.sin(yaw) * 0.95,
+  ];
+  shooter.heldFirearm = 'bazooka';
   shooter.muzzleT = 0.11; shooter.muzzleCol = [2.6, 1.15, 0.32]; shooter.recoilT = 0.26;
   shooter.recoilKick = 1.35; shooter.fireAimT = 0.85;
   // Physical recoil pushback on heavy cannon shot!
@@ -1325,6 +1333,9 @@ function pushRibbon(points, r, g, b, baseAlpha, baseWidth) {
   }
 }
 
+const _cdHandMat = new Float32Array(16);
+const _cdWpnMeta = { needsTail: false, kitKey: null };
+
 function drawMechGLB(m) {
   const glbScale = 0.85 * m.scale;
   engine.beginPBRMeshes();
@@ -1339,37 +1350,46 @@ function drawMechGLB(m) {
   mat4RotateX(mRoot, mRoot, m.pitch);
   mat4Scale(mRoot, mRoot, glbScale, glbScale, glbScale);
 
-  // Expressive Upper-Body Firing Aim, Recoil Kick, Walk Swing & Melee Poses!
   const kick = m.recoilKick || 0;
   const aiming = (m.fireAimT || 0) > 0;
   let meleeTorsoYaw = 0;
-  let armPitch = -0.35, armYaw = 0.08, armRoll = 0.08;
+  let armPitch = -0.14, armYaw = -0.14, armRoll = 0.06;
+  let wristYaw = 0, wristPitch = 0;
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
 
   if (m.meleeT > 0) {
-    const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1), ease = 1 - Math.pow(1 - u, 3);
-    if (m.meleeStep === 2) { armYaw = 0.95; armPitch = -0.65; armRoll = 0.55; meleeTorsoYaw = ease * Math.PI * 2; }
-    else { armYaw = -1.35 + ease * 2.75; armPitch = -0.78 + ease * 0.42; meleeTorsoYaw = -0.55 + ease * 1.1; }
+    const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1);
+    if (m.meleeStep === 0) {
+      if (u < 0.24) {
+        const w = u / 0.24;
+        meleeTorsoYaw = -0.75 * w; armYaw = -0.85 * w; armPitch = -0.15 * w; armRoll = -0.90 * w;
+        wristYaw = -0.35 * w; wristPitch = 0.15 * w;
+      } else {
+        const s = 1 - Math.pow(1 - (u - 0.24) / 0.76, 3);
+        meleeTorsoYaw = -0.75 + s * 1.70; armYaw = -0.85 + s * 1.60; armPitch = -0.15 + s * 0.05; armRoll = -0.90 + s * 0.10;
+        wristYaw = -0.35 + s * 0.70; wristPitch = 0.15;
+      }
+    } else if (m.meleeStep === 1) {
+      const s = 1 - Math.pow(1 - u, 3);
+      meleeTorsoYaw = 0.85 - s * 1.70; armYaw = 0.65 - s * 1.60; armPitch = -0.15 - s * 0.40; armRoll = -0.85 - s * 0.10;
+      wristYaw = 0.30 - s * 0.75; wristPitch = 0.15 - s * 0.25;
+    } else {
+      const s = 1 - Math.pow(1 - u, 2.4);
+      meleeTorsoYaw = s * Math.PI * 2; armPitch = -0.12; armYaw = -0.75; armRoll = -1.05;
+      wristYaw = -0.65; wristPitch = 0.18;
+    }
   } else if (aiming || kick > 0.01) {
-    // Crisp weapon-raised aiming stance + bold recoil kick-up on every shot!
-    armPitch = -1.24 - kick * 0.48;
-    armYaw = 0.22 - kick * 0.14;
-    armRoll = 0.10;
-    shPitch = -0.42;
-    shYaw = -0.52;
-    shRoll = 0.22;
-    meleeTorsoYaw = 0.16 + kick * 0.14;
+    armPitch = -0.52 - kick * 0.24; armYaw = 0.14; armRoll = 0.04;
+    shPitch = -0.42; shYaw = -0.52; shRoll = 0.22;
+    meleeTorsoYaw = 0.12 + kick * 0.10;
   } else if (m.isBraking) {
-    // Counter-inertia defensive braking pose (shield forward, weapon braced!)
-    armPitch = -0.75; armYaw = 0.18;
+    armPitch = -0.24; armYaw = -0.16;
     shPitch = -0.55; shYaw = -0.82; shRoll = 0.30;
   } else if (m.dashT > 0 && m.boostDir >= 0) {
-    // Aerodynamic forward boost charge (arms swept back slightly!)
-    armPitch = 0.28; armYaw = -0.25;
+    armPitch = 0.28; armYaw = -0.22;
     shPitch = 0.22; shYaw = 0.25;
   } else if (wBlend > 0.05) {
-    // Grounded bipedal walk counter-arm swing!
-    armPitch = -wSin * 0.58 - 0.16 * wBlend;
+    armPitch = -wSin * 0.52 - 0.12 * wBlend;
     shPitch = wSin * 0.58 - 0.14 * wBlend;
   }
 
@@ -1379,23 +1399,14 @@ function drawMechGLB(m) {
   mat4RotateY(mTorso, mTorso, torsoTwist);
   mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
-  // Expressive Leg Articulation: Walk Alternating Stride vs Reverse-Brake Heels-Forward vs Forward Boost Sweep!
   const spd = Math.hypot(m.vx, m.vz);
   let legAngWpn = 0, legAngShd = 0;
-  if (m.isBraking) {
-    legAngWpn = -0.76;
-    legAngShd = -0.62;
-  } else if (m.dashT > 0 && m.boostDir >= 0) {
-    legAngWpn = 0.92;
-    legAngShd = 0.78;
-  } else if (wBlend > 0.08) {
-    legAngWpn = wSin * 0.86;
-    legAngShd = -wSin * 0.86;
-  } else {
-    legAngWpn = m.legSweep * 0.52 + Math.sin(time * 5.0) * 0.04;
-    legAngShd = m.legSweep * 0.36 - Math.sin(time * 5.0) * 0.04;
-  }
+  if (m.isBraking) { legAngWpn = -0.76; legAngShd = -0.62; }
+  else if (m.dashT > 0 && m.boostDir >= 0) { legAngWpn = 0.92; legAngShd = 0.78; }
+  else if (wBlend > 0.08) { legAngWpn = wSin * 0.86; legAngShd = -wSin * 0.86; }
+  else { legAngWpn = m.legSweep * 0.52 + Math.sin(time * 5.0) * 0.04; legAngShd = m.legSweep * 0.36 - Math.sin(time * 5.0) * 0.04; }
 
+  const useFirearm = m.meleeT <= 0 && m.meleeWindowT <= 0 && aiming;
   const anim = {
     legAngWpn, legAngShd,
     legSplay: Math.abs(m.bank) * 0.22 + (m.isBraking ? 0.16 : 0),
@@ -1406,7 +1417,12 @@ function drawMechGLB(m) {
     wingFlare: 0.10 + m.wingOpen * 0.48,
     wingDrift: 0,
     armPitch, armYaw, armRoll,
-    preferMeleeMesh: m.meleeT > 0 || m.meleeWindowT > 0,
+    preferMeleeMesh: !useFirearm,
+    hideGlbWeapon: useFirearm,
+    wristYaw: useFirearm ? 0 : wristYaw,
+    wristPitchComp: useFirearm ? (-armPitch * 0.78) : wristPitch,
+    outHandMat: _cdHandMat,
+    outWpnMeta: _cdWpnMeta,
     shYaw, shPitch, shRoll,
   };
 
@@ -1415,6 +1431,29 @@ function drawMechGLB(m) {
     mPart, mRoot, mTorso, m.glbBuild, anim
   );
   engine.beginMeshes();
+
+  // Draw Handheld 3D Rifle / Bazooka & record EXACT 3D world muzzle coordinate for projectiles!
+  if (useFirearm) {
+    const isBaz = m.heldFirearm === 'bazooka';
+    const gunMesh = isBaz ? assets.mechBazooka : assets.mechRifle;
+    if (gunMesh) engine.drawMesh(gunMesh, _cdHandMat, { outline: 0.012 });
+    const mzL = isBaz ? [0, 0.28, 2.48] : [0, 0.22, 2.08];
+    m.muzzlePos = [
+      _cdHandMat[0] * mzL[0] + _cdHandMat[4] * mzL[1] + _cdHandMat[8] * mzL[2] + _cdHandMat[12],
+      _cdHandMat[1] * mzL[0] + _cdHandMat[5] * mzL[1] + _cdHandMat[9] * mzL[2] + _cdHandMat[13],
+      _cdHandMat[2] * mzL[0] + _cdHandMat[6] * mzL[1] + _cdHandMat[10] * mzL[2] + _cdHandMat[14],
+    ];
+    if (m.muzzleT > 0 && assets.muzzleFlash) {
+      const ms = (m.muzzleT / 0.065) * (isBaz ? 1.35 : 0.85);
+      mat4Translate(mPart, _cdHandMat, mzL[0], mzL[1], mzL[2] + 0.08);
+      mat4RotateZ(mPart, mPart, time * 32);
+      mat4Scale(mPart, mPart, ms, ms, ms);
+      engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.05, 0.85, 0.40], alpha: 0.90, outline: 0, doubleSided: true });
+    }
+  } else if (_cdWpnMeta.needsTail && assets.halberdTail) {
+    mat4RotateX(mPart, _cdHandMat, -0.18);
+    engine.drawMesh(assets.halberdTail, mPart, { outline: 0.01 });
+  }
 
   // Rear Main Thruster Jet Plumes (Big crisp Mach flames during Forward Boost / Hover; muted idle during walk!)
   const isFwdBoost = m.dashT > 0 && m.boostDir >= 0;
@@ -1441,14 +1480,6 @@ function drawMechGLB(m) {
       mat4Scale(mPart, mPart, 0.72, 0.72, retroLen);
       engine.drawMesh(assets.thrusterAmber, mPart, { flash: 0, alpha: 0.88, outline: 0 });
     }
-  }
-
-  if (m.muzzleT > 0) {
-    const ms = (m.muzzleT / 0.065) * 0.95;
-    mat4Translate(mPart, mTorso, -1.25, 1.86, 2.08);
-    mat4RotateZ(mPart, mPart, time * 32);
-    mat4Scale(mPart, mPart, ms, ms, ms);
-    engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.0, 0.82, 0.38], alpha: 0.85, outline: 0, doubleSided: true });
   }
 }
 

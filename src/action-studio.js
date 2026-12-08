@@ -78,9 +78,24 @@ const mech = {
   fireAimT: 0, recoilKick: 0, muzzleT: 0,
   meleeT: 0, meleeDur: 0.24, meleeStep: 0, meleeWindowT: 0,
   guardPose: 0, dashT: 0, dustT: 0,
+  heldFirearm: 'none', // 'none' | 'rifle' | 'bazooka'
+  muzzlePos: [-1.35, 1.5, 2.2],
+  backblastPos: [-1.35, 1.5, -1.0],
+  hasMuzzlePos: false,
   // Live telemetry readout
   jLegL: 0, jLegR: 0, jArm: 0, jShd: 0, jTorso: 0, jWing: 0,
 };
+
+const _handMat = new Float32Array(16);
+const _wpnMeta = { needsTail: false, kitKey: null };
+
+function xformPt(m, x, y, z) {
+  return [
+    m[0] * x + m[4] * y + m[8] * z + m[12],
+    m[1] * x + m[5] * y + m[9] * z + m[13],
+    m[2] * x + m[6] * y + m[10] * z + m[14],
+  ];
+}
 
 // FX Pools
 let projectiles = [];
@@ -129,61 +144,73 @@ function spawnShockwave(x, y, z, maxRad, str, ringCol, life, crispEmp = true) {
 
 // ─── SCRIPTED ACTION CHOREOGRAPHY TRIGGERS ───────────────────────────────────
 function fireRifleShot() {
+  mech.heldFirearm = 'rifle';
   const yaw = mech.aimYaw;
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
-  const mx = mech.x + fx * 1.85 - Math.cos(yaw) * 0.65;
-  const my = mech.y + 1.25;
-  const mz = mech.z + fz * 1.85 + Math.sin(yaw) * 0.65;
-  mech.muzzleT = 0.075;
-  mech.recoilKick = Math.min(1.1, mech.recoilKick + 0.85);
+  const [mx, my, mz] = mech.hasMuzzlePos
+    ? mech.muzzlePos
+    : [mech.x + fx * 2.2 - Math.cos(yaw) * 1.25, mech.y + 1.45, mech.z + fz * 2.2 + Math.sin(yaw) * 1.25];
+  mech.muzzleT = 0.08;
+  mech.recoilKick = Math.min(1.0, mech.recoilKick + 0.72);
   mech.fireAimT = 0.7;
   projectiles.push({
-    x: mx, y: my, z: mz, vx: fx * 96, vy: 0, vz: fz * 96,
-    len: 3.0, width: 0.10, col: [1.8, 1.4, 0.62], life: 0.65,
+    x: mx, y: my, z: mz, vx: fx * 92, vy: 0, vz: fz * 92,
+    len: 3.2, width: 0.11, col: [2.0, 1.5, 0.65], life: 0.65,
   });
-  // Hot brass casing ejecting sideways + muzzle gunsmoke!
+  // Hot brass casing ejecting sideways from rifle receiver + gunsmoke at exact barrel tip!
   const sx = -Math.cos(yaw), sz = Math.sin(yaw);
   sparks.push({
-    x: mech.x + sx * 0.95, y: mech.y + 1.32, z: mech.z + sz * 0.95,
-    vx: sx * (6 + Math.random() * 2.5), vy: 4.2 + Math.random() * 2.0, vz: sz * (6 + Math.random() * 2.5),
+    x: mx - fx * 1.3, y: my + 0.05, z: mz - fz * 1.3,
+    vx: sx * (5.5 + Math.random() * 2.5), vy: 4.0 + Math.random() * 2.0, vz: sz * (5.5 + Math.random() * 2.5),
     r: 2.3, g: 1.7, b: 0.45, size: 0.20, life: 0.45, maxLife: 0.45,
   });
-  pushSmoke(mx, my, mz, fx * 3.5, 0.9, fz * 3.5, 0.42, 0.85, 0.48, 0.46, 0.44, 0.34, 0.42);
+  pushSmoke(mx, my, mz, fx * 4.5, 0.7, fz * 4.5, 0.44, 0.85, 0.50, 0.48, 0.46, 0.36, 0.44);
   audio.autocannon(0.95 + Math.random() * 0.12, 0.07);
 }
 
 function fireHeavyBlast() {
+  mech.heldFirearm = 'bazooka';
   const yaw = mech.aimYaw;
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
-  const mx = mech.x + fx * 2.0, my = mech.y + 1.3, mz = mech.z + fz * 2.0;
-  mech.muzzleT = 0.13; mech.recoilKick = 1.45; mech.fireAimT = 0.95;
+  const [mx, my, mz] = mech.hasMuzzlePos
+    ? mech.muzzlePos
+    : [mech.x + fx * 2.5 - Math.cos(yaw) * 1.25, mech.y + 1.55, mech.z + fz * 2.5 + Math.sin(yaw) * 1.25];
+  const [bx, by, bz] = mech.hasMuzzlePos
+    ? mech.backblastPos
+    : [mx - fx * 3.6, my, mz - fz * 3.6];
+  mech.muzzleT = 0.14; mech.recoilKick = 1.25; mech.fireAimT = 0.95;
   if (!studio.treadmill) { mech.vx -= fx * 8; mech.vz -= fz * 8; }
   projectiles.push({
-    x: mx, y: my, z: mz, vx: fx * 72, vy: -2.0, vz: fz * 72,
-    len: 4.2, width: 0.26, col: [2.2, 0.95, 0.28], life: 0.48, isHeavy: true,
+    x: mx, y: my, z: mz, vx: fx * 68, vy: -1.6, vz: fz * 68,
+    len: 4.4, width: 0.28, col: [2.4, 1.0, 0.28], life: 0.52, isHeavy: true,
   });
-  pushSmoke(mx, my, mz, fx * 2.5, 1.2, fz * 2.5, 1.4, 2.2, 0.48, 0.44, 0.40, 0.52, 0.65);
-  spawnShockwave(mx, my, mz, 5.0, 0.016, [2.0, 1.1, 0.35], 0.24, true);
+  // Muzzle blast fire + smoke directly at bazooka mouth + REAL REAR BACKBLAST smoke out the back of the tube!
+  pushFireball(mx, my, mz, fx * 5, 0.8, fz * 5, 1.15, 1.8, 0.85, 0.65, 0.42, 0.18);
+  pushSmoke(mx, my, mz, fx * 5.0, 1.1, fz * 5.0, 1.2, 2.0, 0.48, 0.44, 0.40, 0.52, 0.65);
+  pushSmoke(bx, by, bz, -fx * 9.0, 0.9, -fz * 9.0, 1.3, 2.4, 0.52, 0.46, 0.40, 0.56, 0.72);
+  spawnSparks(bx, by, bz, 6, [2.4, 1.3, 0.4], 12);
+  spawnShockwave(mx, my, mz, 4.6, 0.015, [2.1, 1.15, 0.35], 0.24, true);
   audio.heavyCannon();
 }
 
 function triggerMeleeHit(stepIdx) {
+  mech.heldFirearm = 'none';
   const yaw = mech.aimYaw;
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   mech.meleeStep = stepIdx;
   const heavy = stepIdx === 2;
-  mech.meleeDur = heavy ? 0.42 : 0.28;
+  mech.meleeDur = heavy ? 0.52 : 0.38;
   mech.meleeT = mech.meleeDur;
-  mech.meleeWindowT = 0.9;
-  if (!studio.treadmill) { mech.vx = fx * (heavy ? 22 : 14); mech.vz = fz * (heavy ? 22 : 14); }
+  mech.meleeWindowT = 1.05;
+  if (!studio.treadmill) { mech.vx = fx * (heavy ? 18 : 12); mech.vz = fz * (heavy ? 18 : 12); }
   slashes.push({
-    x: mech.x + (heavy ? 0 : fx * 1.4), y: mech.y + 1.25, z: mech.z + (heavy ? 0 : fz * 1.4),
+    x: mech.x + (heavy ? 0 : fx * 1.1), y: mech.y + 1.15, z: mech.z + (heavy ? 0 : fz * 1.1),
     yaw, sweepDir: stepIdx === 1 ? -1 : 1,
-    radius: heavy ? 5.6 : 4.2, span: heavy ? Math.PI * 2 : 2.9,
-    col: [0.28, 2.2, 1.65], width: heavy ? 1.55 : 1.05, coreW: heavy ? 0.52 : 0.35,
-    life: heavy ? 0.36 : 0.24, maxLife: heavy ? 0.36 : 0.24,
+    radius: heavy ? 4.8 : 3.9, span: heavy ? Math.PI * 2 : 2.7,
+    col: [0.28, 2.2, 1.65], width: heavy ? 1.35 : 0.95, coreW: heavy ? 0.45 : 0.30,
+    life: heavy ? 0.42 : 0.28, maxLife: heavy ? 0.42 : 0.28,
   });
-  if (heavy) spawnShockwave(mech.x, mech.y + 0.6, mech.z, 8.2, 0.018, [0.35, 2.1, 1.6], 0.32, true);
+  if (heavy) spawnShockwave(mech.x, mech.y + 0.6, mech.z, 7.6, 0.016, [0.35, 2.1, 1.6], 0.32, true);
   audio.saberSlash(stepIdx);
 }
 
@@ -221,6 +248,8 @@ function setAction(act) {
   mech.moveYaw = 0; mech.aimYaw = 0;
   mech.meleeT = 0; mech.meleeWindowT = 0; mech.isBraking = false; mech.isFwdBoost = false;
   mech.dashT = 0; mech.fireAimT = 0; mech.recoilKick = 0; mech.guardPose = 0;
+  mech.heldFirearm = act === 'ranged_burst' ? 'rifle' : act === 'heavy_cannon' ? 'bazooka' : 'none';
+  mech.hasMuzzlePos = false;
   engine.clearDecals();
 
   document.querySelectorAll('#left-panel .act-btn').forEach((b) => b.classList.toggle('active', b.dataset.action === act));
@@ -234,7 +263,7 @@ function setAction(act) {
     spawnShockwave(0, 1.1, 1.0, 5.0, 0.014, [2.1, 1.35, 0.55], 0.28, true);
     audio.boostDash();
   } else if (act === 'heavy_cannon') {
-    fireHeavyBlast();
+    studio.subTimer = 1.25; // fires cleanly right after 1st frame computes exact bazooka muzzle matrix!
   } else if (act === 'melee_combo') {
     triggerMeleeHit(0);
   } else if (act === 'missile_salvo') {
@@ -352,7 +381,7 @@ function stepAction(dt) {
     }
   } else if (act === 'melee_combo') {
     mech.walkBlend *= Math.exp(-10 * dt);
-    if (studio.subTimer >= 0.62) {
+    if (studio.subTimer >= 0.72) {
       studio.subTimer = 0;
       triggerMeleeHit((mech.meleeStep + 1) % 3);
     }
@@ -546,31 +575,56 @@ function render() {
     mat4RotateX(mRoot, mRoot, mech.pitch);
     mat4Scale(mRoot, mRoot, sc, sc, sc);
 
-    const kick = mech.recoilKick, aiming = mech.fireAimT > 0, gp = mech.guardPose;
-    let meleeTorsoYaw = 0, armPitch = -0.32, armYaw = 0.08, armRoll = 0.08;
-    let shPitch = -0.18, shYaw = 0, shRoll = 0;
+    const kick = mech.recoilKick, aiming = mech.fireAimT > 0 || mech.heldFirearm !== 'none', gp = mech.guardPose;
+    let meleeTorsoYaw = 0, armPitch = -0.14, armYaw = -0.14, armRoll = 0.06;
+    let wristYaw = 0, wristPitch = 0;
+    let shPitch = -0.16, shYaw = 0, shRoll = 0;
 
     if (mech.meleeT > 0) {
-      const u = clamp(1 - mech.meleeT / Math.max(0.01, mech.meleeDur), 0, 1), ease = 1 - Math.pow(1 - u, 3);
-      if (mech.meleeStep === 0) { armYaw = -1.35 + ease * 2.75; armPitch = -0.78 + ease * 0.42; armRoll = 0.55; meleeTorsoYaw = -0.55 + ease * 1.15; }
-      else if (mech.meleeStep === 1) { armYaw = 1.45 - ease * 2.85; armPitch = 0.25 - ease * 1.15; armRoll = -0.45; meleeTorsoYaw = 0.55 - ease * 1.15; }
-      else { armYaw = 0.95; armPitch = -0.65; armRoll = 0.55; meleeTorsoYaw = ease * Math.PI * 2; }
+      const u = clamp(1 - mech.meleeT / Math.max(0.01, mech.meleeDur), 0, 1);
+      if (mech.meleeStep === 0) {
+        // Hit 1: Wide Outward Abducted Wind-Up -> Explosive Forehand Horizontal Cleave (Right-to-Left, Zero Body Clipping!)
+        if (u < 0.24) {
+          const w = u / 0.24;
+          meleeTorsoYaw = -0.75 * w; armYaw = -0.85 * w; armPitch = -0.15 * w; armRoll = -0.90 * w;
+          wristYaw = -0.35 * w; wristPitch = 0.15 * w;
+        } else {
+          const s = 1 - Math.pow(1 - (u - 0.24) / 0.76, 3);
+          meleeTorsoYaw = -0.75 + s * 1.70; armYaw = -0.85 + s * 1.60; armPitch = -0.15 + s * 0.05; armRoll = -0.90 + s * 0.10;
+          wristYaw = -0.35 + s * 0.70; wristPitch = 0.15;
+        }
+        shYaw = -0.45; shPitch = -0.35;
+      } else if (mech.meleeStep === 1) {
+        // Hit 2: Explosive Reverse Rising Backhand Cleave (Left-to-Right, Wide Arc Clear of Torso!)
+        const s = 1 - Math.pow(1 - u, 3);
+        meleeTorsoYaw = 0.85 - s * 1.70; armYaw = 0.65 - s * 1.60; armPitch = -0.15 - s * 0.40; armRoll = -0.85 - s * 0.10;
+        wristYaw = 0.30 - s * 0.75; wristPitch = 0.15 - s * 0.25;
+        shYaw = 0.35; shPitch = -0.25;
+      } else {
+        // Hit 3: Full Heroic 360° Spinning Whirlwind Slash with Arm Abducted Wide Outward!
+        const s = 1 - Math.pow(1 - u, 2.4);
+        meleeTorsoYaw = s * Math.PI * 2;
+        armPitch = -0.12; armYaw = -0.75; armRoll = -1.05;
+        wristYaw = -0.65; wristPitch = 0.18;
+        shYaw = -0.65; shPitch = -0.30;
+      }
     } else if (aiming || kick > 0.01) {
-      armPitch = -1.26 - kick * 0.50; armYaw = 0.20 - kick * 0.14;
+      // Crisp forward rifle/bazooka firing stance (arm raised slightly, barrel kept level via wristPitchComp!)
+      armPitch = -0.52 - kick * 0.24; armYaw = 0.14; armRoll = 0.04;
       shPitch = -0.42; shYaw = -0.52; shRoll = 0.22;
-      meleeTorsoYaw = 0.16 + kick * 0.15;
+      meleeTorsoYaw = 0.12 + kick * 0.10;
     } else if (gp > 0.05) {
       shYaw = -gp * 1.08; shPitch = -gp * 0.62; shRoll = gp * 0.42;
-      armPitch = -0.65; armYaw = 0.25;
+      armPitch = -0.28; armYaw = -0.18;
     } else if (mech.isBraking) {
-      armPitch = -0.72; armYaw = 0.16;
+      armPitch = -0.24; armYaw = -0.16;
       shPitch = -0.58; shYaw = -0.84; shRoll = 0.30;
     } else if (mech.isFwdBoost) {
-      armPitch = 0.32; armYaw = -0.26;
+      armPitch = 0.28; armYaw = -0.22;
       shPitch = 0.26; shYaw = 0.26;
     } else if (wBlend > 0.05) {
-      armPitch = -wSin * 0.65 - 0.16 * wBlend;
-      shPitch = wSin * 0.65 - 0.14 * wBlend;
+      armPitch = -wSin * 0.52 - 0.12 * wBlend;
+      shPitch = wSin * 0.58 - 0.14 * wBlend;
     }
 
     const walkTorsoTwist = (wBlend > 0.05 && mech.meleeT <= 0 && !aiming) ? -wSin * 0.24 : 0;
@@ -586,9 +640,9 @@ function render() {
     else if (mech.y > 2.0) { legAngWpn = 0.48 + Math.sin(time * 3.5) * 0.08; legAngShd = 0.30 - Math.sin(time * 3.5) * 0.08; }
     else { legAngWpn = Math.sin(time * 2.4) * 0.04; legAngShd = -Math.sin(time * 2.4) * 0.04; }
 
-    // Save telemetry for live readout!
     mech.jLegL = legAngWpn; mech.jLegR = legAngShd; mech.jArm = armPitch; mech.jShd = shPitch; mech.jTorso = torsoTwist; mech.jWing = mech.wingOpen;
 
+    const useFirearm = mech.heldFirearm !== 'none' && mech.meleeT <= 0;
     modularLib.drawArticulatedModularMecha(
       (bucket, mat) => engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash: 0 }),
       mPart, mRoot, mTorso, KITS[currentKitKey],
@@ -600,11 +654,40 @@ function render() {
         plumePitch: mech.isFwdBoost ? -0.45 : mech.isBraking ? 0.18 : -0.05,
         wingFlare: 0.10 + mech.wingOpen * 0.48, wingDrift: 0,
         armPitch, armYaw, armRoll,
-        preferMeleeMesh: mech.meleeT > 0 || mech.meleeWindowT > 0,
+        preferMeleeMesh: !useFirearm,
+        hideGlbWeapon: useFirearm,
+        wristYaw: useFirearm ? 0 : wristYaw,
+        wristPitchComp: useFirearm ? (-armPitch * 0.78) : wristPitch,
+        outHandMat: _handMat,
+        outWpnMeta: _wpnMeta,
         shYaw, shPitch, shRoll,
       }
     );
     engine.beginMeshes();
+
+    // Draw Handheld 3D Assault Rifle / Heavy Bazooka directly in the fist + compute EXACT 3D Muzzle Tip!
+    if (useFirearm) {
+      const isBaz = mech.heldFirearm === 'bazooka';
+      const gunMesh = isBaz ? assets.mechBazooka : assets.mechRifle;
+      if (gunMesh) engine.drawMesh(gunMesh, _handMat, { outline: 0.015 });
+      const mzLocal = isBaz ? [0, 0.28, 2.48] : [0, 0.22, 2.08];
+      mech.muzzlePos = xformPt(_handMat, mzLocal[0], mzLocal[1], mzLocal[2]);
+      mech.backblastPos = xformPt(_handMat, 0, 0.28, -1.45);
+      mech.hasMuzzlePos = true;
+
+      // Exact barrel-mounted muzzle flash!
+      if (mech.muzzleT > 0 && assets.muzzleFlash) {
+        const ms = (mech.muzzleT / (isBaz ? 0.14 : 0.08)) * (isBaz ? 1.55 : 0.92);
+        mat4Translate(mPart, _handMat, mzLocal[0], mzLocal[1], mzLocal[2] + 0.08);
+        mat4RotateZ(mPart, mPart, time * 28);
+        mat4Scale(mPart, mPart, ms, ms, ms);
+        engine.drawMesh(assets.muzzleFlash, mPart, { tint: isBaz ? [1.5, 0.9, 0.3] : [1.1, 0.88, 0.42], alpha: 0.92, outline: 0, doubleSided: true });
+      }
+    } else if (_wpnMeta.needsTail && assets.halberdTail) {
+      // Complete crimson-mecha.glb's missing lower halberd tail shaft cleanly behind the fist!
+      mat4RotateX(mPart, _handMat, -0.18);
+      engine.drawMesh(assets.halberdTail, mPart, { outline: 0.01 });
+    }
 
     // Rear Mach Thruster Plumes (Boost / Hover)
     if (mech.isFwdBoost || mech.y > 1.8) {
@@ -634,14 +717,6 @@ function render() {
       mat4RotateZ(mPart, mPart, time * 2.2);
       mat4Scale(mPart, mPart, gp * 1.15, gp * 1.15, gp * 1.15);
       engine.drawMesh(assets.beamShield, mPart, { tint: [0.45, 1.75, 2.1], alpha: 0.55 * gp, outline: 0, doubleSided: true });
-    }
-    // Muzzle flash
-    if (mech.muzzleT > 0) {
-      const ms = (mech.muzzleT / 0.075) * 0.95;
-      mat4Translate(mPart, mTorso, -1.25, 1.86, 2.08);
-      mat4RotateZ(mPart, mPart, time * 28);
-      mat4Scale(mPart, mPart, ms, ms, ms);
-      engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.0, 0.84, 0.40], alpha: 0.86, outline: 0, doubleSided: true });
     }
   }
 
