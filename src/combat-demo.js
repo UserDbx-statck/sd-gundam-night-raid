@@ -194,6 +194,8 @@ function makeMech(cfg) {
     vx: 0, vy: 0, vz: 0,
     moveYaw: cfg.yaw ?? 0, aimYaw: cfg.yaw ?? 0,
     bank: 0, pitch: 0, legSweep: 0, wingOpen: 0.4,
+    walkPhase: 0, walkBlend: 0, isBraking: false, brakeT: 0, boostDir: 1,
+    fireAimT: 0, recoilKick: 0,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
     stagger: 0, maxStagger: 160, staggeredT: 0,
     boost: 100, maxBoost: 100,
@@ -309,53 +311,53 @@ function spawnShockwave(x, y, z, maxRad, str = 0.032, ringCol = [2.4, 2.5, 2.6],
   }
 }
 
-// 5-Beat AAA Hardcore Explosion (Restrained Zero-Glare Military Realism: crisp core -> dark rolling soot/dust -> bouncing sparks!)
+// 5-Beat Video-Faithful Military Explosion (Sharp dark-orange core -> towering earthy desert dust plume -> charcoal soot -> metallic shrapnel!)
 function spawnHardcoreExplosion(x, y, z, big = false) {
   audio.explosion(big);
-  addShake(big ? 1.5 : 0.65);
+  addShake(big ? 1.45 : 0.60);
   if (big) {
-    screenFlash = Math.max(screenFlash, 0.12);
-    chroma = Math.max(chroma, 0.32);
+    screenFlash = Math.max(screenFlash, 0.10);
+    chroma = Math.max(chroma, 0.28);
   }
-  if (y < 2.2) engine.stampScorchBlast(x, z, big ? 4.8 : 2.8, big ? 0.85 : 0.62);
+  if (y < 2.2) engine.stampScorchBlast(x, z, big ? 4.8 : 2.8, big ? 0.88 : 0.65);
 
-  // Beat 1 & 2: Subtle Shockwave + Optical Distortion
-  spawnShockwave(x, Math.max(0.4, y), z, big ? 13.5 : 6.8, big ? 0.026 : 0.014, big ? [1.65, 0.92, 0.34] : [1.45, 0.78, 0.28], big ? 0.36 : 0.24, false);
+  // Beat 1: Subtle tight ground shockwave
+  spawnShockwave(x, Math.max(0.4, y), z, big ? 12.0 : 6.0, big ? 0.022 : 0.012, big ? [1.45, 0.82, 0.30] : [1.35, 0.72, 0.25], big ? 0.30 : 0.20, false);
 
-  // Beat 3: Tight Layered Volumetric Blackbody Fireballs (zero whiteout glare!)
+  // Beat 2: Sharp brief orange-blackbody fire core (0.24-0.40s — NOT lingering neon!)
   const fbCount = big ? 5 : 3;
   for (let i = 0; i < fbCount; i++) {
     const a = (i / fbCount) * Math.PI * 2 + Math.random() * 0.6;
-    const rad = big ? Math.random() * 1.6 : Math.random() * 0.75;
+    const rad = big ? Math.random() * 1.3 : Math.random() * 0.65;
     pushFireball(
-      x + Math.cos(a) * rad, y + 0.5 + Math.random() * 0.9, z + Math.sin(a) * rad,
-      Math.cos(a) * (big ? 3.2 : 1.8), 2.4 + Math.random() * 3.4, Math.sin(a) * (big ? 3.2 : 1.8),
-      big ? 2.4 + Math.random() * 1.4 : 1.45 + Math.random() * 0.85,
-      big ? 3.8 : 2.4,
-      0.72, 0.62, 0.54,
-      big ? 0.52 + Math.random() * 0.22 : 0.34 + Math.random() * 0.14
+      x + Math.cos(a) * rad, y + 0.45 + Math.random() * 0.8, z + Math.sin(a) * rad,
+      Math.cos(a) * (big ? 2.6 : 1.4), 2.2 + Math.random() * 3.0, Math.sin(a) * (big ? 2.6 : 1.4),
+      big ? 2.1 + Math.random() * 1.2 : 1.35 + Math.random() * 0.75,
+      big ? 3.2 : 2.1,
+      0.68, 0.56, 0.44,
+      big ? 0.42 + Math.random() * 0.16 : 0.26 + Math.random() * 0.10
     );
   }
 
-  // Beat 4: Grounded Desert Sand Dust & Dark Soot Billows (dark realistic earth tones!)
-  const smCount = big ? 8 : 4;
+  // Beat 3: Towering Billowing Desert Sand Dust & Charcoal Soot Mushroom Cloud (Video 00:00 / 00:10 signature!)
+  const smCount = big ? 11 : 6;
   for (let i = 0; i < smCount; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = (big ? 6.2 : 3.6) * (0.3 + Math.random() * 0.85);
-    const isSoot = i % 2 === 0;
+    const sp = (big ? 5.2 : 3.2) * (0.25 + Math.random() * 0.85);
+    const isSoot = i % 3 === 0;
     pushSmoke(
-      x + Math.cos(a) * (big ? 1.5 : 0.8), y + 0.5 + Math.random() * 1.1, z + Math.sin(a) * (big ? 1.5 : 0.8),
-      Math.cos(a) * sp, 1.8 + Math.random() * (big ? 4.2 : 2.6), Math.sin(a) * sp,
-      big ? 2.8 + Math.random() * 1.8 : 1.7 + Math.random() * 1.0,
-      big ? 3.0 : 2.0,
-      isSoot ? 0.16 : 0.38, isSoot ? 0.14 : 0.32, isSoot ? 0.14 : 0.26,
-      big ? 0.62 : 0.46,
-      big ? 1.55 + Math.random() * 0.75 : 0.95 + Math.random() * 0.45
+      x + Math.cos(a) * (big ? 1.4 : 0.7), y + 0.4 + Math.random() * 1.0, z + Math.sin(a) * (big ? 1.4 : 0.7),
+      Math.cos(a) * sp, 1.8 + Math.random() * (big ? 4.4 : 2.8), Math.sin(a) * sp,
+      big ? 2.2 + Math.random() * 1.4 : 1.4 + Math.random() * 0.9,
+      big ? 2.8 : 1.9,
+      isSoot ? 0.13 : 0.44, isSoot ? 0.12 : 0.35, isSoot ? 0.12 : 0.25,
+      big ? 0.68 : 0.52,
+      big ? 2.1 + Math.random() * 0.9 : 1.35 + Math.random() * 0.55
     );
   }
 
-  // Beat 5: Crisp Metallic Sparks
-  spawnSparks(x, y + 0.8, z, big ? 20 : 9, [2.1, 1.25, 0.42], big ? 28 : 18);
+  // Beat 4: Bouncing Metallic Shrapnel Sparks
+  spawnSparks(x, y + 0.7, z, big ? 18 : 8, [2.0, 1.2, 0.38], big ? 26 : 16);
 }
 
 // ─── COMBAT ACTIONS (ZERO-LOCK SIMULTANEOUS AC6 WARFARE!) ─────────────────────
@@ -449,18 +451,27 @@ function fireAutocannon(shooter, target) {
   const my = shooter.y + 1.18;
   const mz = shooter.z + Math.cos(yaw) * 1.75 + Math.sin(yaw) * 0.55;
   shooter.muzzleT = 0.065;
-  shooter.muzzleCol = shooter.team === 'player' ? [2.8, 2.25, 1.15] : [2.8, 0.95, 0.35];
-  shooter.recoilT = 0.07;
+  shooter.muzzleCol = shooter.team === 'player' ? [2.4, 1.95, 0.95] : [2.4, 0.85, 0.32];
+  shooter.recoilT = 0.14;
+  shooter.recoilKick = Math.min(1.0, (shooter.recoilKick || 0) + 0.75);
+  shooter.fireAimT = 0.65;
 
   projectiles.push({
     kind: 'tracer', team: shooter.team, owner: shooter,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 2.9, width: 0.095, dmg: shooter.isPlayer ? 24 : 11, stagger: 5,
+    len: 2.9, width: 0.095, dmg: shooter.isPlayer ? 28 : 13, stagger: 6,
     col: shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22],
     life: 1.05,
   });
-  spawnSparks(mx, my, mz, 1, shooter.muzzleCol, 11);
-  if (shooter.isPlayer) { audio.autocannon(0.95 + Math.random() * 0.14, 0.075); addShake(0.08); }
+  // Hot brass shell casing ejecting sideways + delicate muzzle gunsmoke wisp!
+  const sideX = -Math.cos(yaw), sideZ = Math.sin(yaw);
+  sparks.push({
+    x: shooter.x + sideX * 0.95, y: shooter.y + 1.28, z: shooter.z + sideZ * 0.95,
+    vx: sideX * (7 + Math.random() * 3) + shooter.vx * 0.3, vy: 4.5 + Math.random() * 2.5, vz: sideZ * (7 + Math.random() * 3) + shooter.vz * 0.3,
+    r: 2.2, g: 1.65, b: 0.42, size: 0.22, life: 0.42, maxLife: 0.42,
+  });
+  pushSmoke(mx, my, mz, fx * 3.5, 0.9, fz * 3.5, 0.42, 0.85, 0.45, 0.44, 0.42, 0.30, 0.38);
+  if (shooter.isPlayer) { audio.autocannon(0.95 + Math.random() * 0.14, 0.085); addShake(0.09); }
 }
 
 // 2. Heavy High-Explosive Cannon ([L]/[F]) — Zero-lock heavy artillery shell!
@@ -475,7 +486,10 @@ function fireHeavyCannon(shooter, target) {
   const spd = 84;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const mx = shooter.x + Math.sin(yaw) * 1.9, my = shooter.y + 1.28, mz = shooter.z + Math.cos(yaw) * 1.9;
-  shooter.muzzleT = 0.11; shooter.muzzleCol = [3.0, 1.35, 0.35]; shooter.recoilT = 0.16;
+  shooter.muzzleT = 0.11; shooter.muzzleCol = [2.6, 1.15, 0.32]; shooter.recoilT = 0.26;
+  shooter.recoilKick = 1.35; shooter.fireAimT = 0.85;
+  // Physical recoil pushback on heavy cannon shot!
+  shooter.vx -= fx * 5.5; shooter.vz -= fz * 5.5;
 
   projectiles.push({
     kind: 'he', team: shooter.team, owner: shooter,
@@ -617,30 +631,28 @@ function triggerEmpShockwave(shooter) {
 }
 
 // ─── STEP SIMULATION ─────────────────────────────────────────────────────────
-function stepMechPhysicsAndTracks(m, dt, hovering) {
+function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
   const floorY = sampleGroundHeight(m.x, m.z, m.y);
   const baseHoverY = floorY + 0.85;
   if (hovering) {
-    // Jump-jet smoothly up to 20m altitude (easily vaults onto any 6.2m mesa!)
-    m.vy += (28 - m.vy * 2.8) * dt;
-    m.y = Math.min(20.5, m.y + m.vy * dt);
+    m.vy += (22 - m.vy * 2.8) * dt;
+    m.y = Math.min(18.0, m.y + m.vy * dt);
   } else {
     const targetY = m.dashT > 0 ? Math.max(baseHoverY, m.y) : baseHoverY;
     if (m.y > targetY + 0.35) {
-      m.vy -= 32 * dt;
+      m.vy -= 30 * dt;
       m.y += m.vy * dt;
       if (m.y < baseHoverY) {
-        if (m.vy < -10) {
-          // Heavy touchdown dust ring!
-          for (let i = 0; i < 5; i++) {
-            const a = (i / 5) * Math.PI * 2 + Math.random();
-            pushSmoke(m.x + Math.cos(a) * 1.1, floorY + 0.4, m.z + Math.sin(a) * 1.1, Math.cos(a) * 6, 0.8, Math.sin(a) * 6, 2.0, 2.4, 0.66, 0.56, 0.45, 0.52, 0.75);
+        if (m.vy < -9) {
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * Math.PI * 2 + Math.random();
+            pushSmoke(m.x + Math.cos(a) * 1.1, floorY + 0.4, m.z + Math.sin(a) * 1.1, Math.cos(a) * 5.5, 0.8, Math.sin(a) * 5.5, 1.6, 2.0, 0.46, 0.38, 0.30, 0.48, 0.78);
           }
         }
         m.y = baseHoverY; m.vy = 0;
       }
     } else {
-      m.vy += ((targetY - m.y) * 24 - m.vy * 6.0) * dt;
+      m.vy += ((targetY - m.y) * 22 - m.vy * 6.0) * dt;
       m.y = Math.max(baseHoverY, m.y + m.vy * dt);
     }
   }
@@ -650,33 +662,98 @@ function stepMechPhysicsAndTracks(m, dt, hovering) {
   resolveTerrainCollisions(m);
 
   const spd = Math.hypot(m.vx, m.vz);
-  if (spd > 2.5) m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(Math.atan2(m.vx, m.vz) - m.moveYaw) * Math.min(1, dt * 11));
-  const fwdDot = (m.vx * Math.sin(m.aimYaw) + m.vz * Math.cos(m.aimYaw)) / 36;
-  const latDot = (m.vx * Math.cos(m.aimYaw) - m.vz * Math.sin(m.aimYaw)) / 36;
-  m.bank += (clamp(-latDot * 0.62, -0.68, 0.68) - m.bank) * Math.min(1, dt * 12);
-  m.pitch += (clamp(fwdDot * 0.44, -0.35, 0.52) - m.pitch) * Math.min(1, dt * 12);
-  m.legSweep += (clamp(spd / 32 + (hovering ? 0.35 : 0), 0, 0.9) - m.legSweep) * Math.min(1, dt * 10);
-  m.wingOpen += ((hovering || m.dashT > 0 ? 1.15 : 0.3 + Math.min(0.55, spd / 42)) - m.wingOpen) * Math.min(1, dt * 10);
+  const aimFx = Math.sin(m.aimYaw), aimFz = Math.cos(m.aimYaw);
+  const fwdVel = m.vx * aimFx + m.vz * aimFz;
+  const latVel = m.vx * aimFz - m.vz * aimFx;
 
-  // RAZOR-SHARP DUAL CURVED SKID TRACKS + BILLOWING LIT SAND DUST (Exact video 00:00-00:11 look!)
+  // Detect Reverse Retreat OR Hard Counter-Input Braking!
+  const inpLen = Math.hypot(inputX, inputZ);
+  const velDotInp = (spd > 4.5 && inpLen > 0.1) ? ((m.vx * inputX + m.vz * inputZ) / spd) : 1.0;
+  const reversing = fwdVel < -3.8 && m.dashT <= 0;
+  const hardBrake = (velDotInp < -0.35 && spd > 6.5) || (m.dashT > 0 && m.boostDir < 0);
+  if (hardBrake) m.brakeT = Math.max(m.brakeT, 0.24);
+  else if (m.brakeT > 0) m.brakeT = Math.max(0, m.brakeT - dt);
+  m.isBraking = reversing || m.brakeT > 0;
+
+  // Turn lower body smoothly (when retreating backwards, keep lower body aligned with aim so heels dig forward!)
+  if (reversing) {
+    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(m.aimYaw - m.moveYaw) * Math.min(1, dt * 10));
+  } else if (spd > 2.0) {
+    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(Math.atan2(m.vx, m.vz) - m.moveYaw) * Math.min(1, dt * 9.5));
+  } else {
+    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(m.aimYaw - m.moveYaw) * Math.min(1, dt * 6));
+  }
+
+  // Expressive Posture: Weighty Walk Cycle vs Forward Aero-Boost vs Reverse-Brake Lean-Back!
   const altAboveFloor = m.y - floorY;
-  if (spd > 10 && altAboveFloor < 2.2) {
-    if (floorY < 0.5) {
+  const isWalking = spd > 1.2 && m.dashT <= 0 && !hovering && !m.isBraking && altAboveFloor < 1.6;
+  const prevStep = Math.floor((m.walkPhase || 0) / Math.PI);
+  if (isWalking) {
+    m.walkPhase = (m.walkPhase || 0) + Math.max(5.2, spd * 0.72) * dt;
+    m.walkBlend += (clamp(spd / 10, 0, 1) - m.walkBlend) * Math.min(1, dt * 10);
+  } else {
+    m.walkBlend *= Math.exp(-10 * dt);
+  }
+  const curStep = Math.floor((m.walkPhase || 0) / Math.PI);
+  if (isWalking && curStep !== prevStep && altAboveFloor < 1.3) {
+    // Tactile footstep desert dust puff on each heavy mech step!
+    const side = (curStep & 1) === 0 ? 1 : -1;
+    const fx = m.x + Math.cos(m.moveYaw) * side * 0.62, fz = m.z - Math.sin(m.moveYaw) * side * 0.62;
+    pushSmoke(fx, floorY + 0.28, fz, -m.vx * 0.15, 0.7, -m.vz * 0.15, 0.85, 1.1, 0.42, 0.36, 0.28, 0.34, 0.55);
+  }
+
+  const targetPitch = m.dashT > 0
+    ? (m.boostDir < 0 ? -0.44 : 0.54)
+    : m.isBraking
+      ? -0.34
+      : isWalking
+        ? 0.12 + Math.abs(Math.sin(m.walkPhase)) * 0.08
+        : clamp(fwdVel / 28, -0.32, 0.42);
+  const targetBank = clamp(-latVel / 28, -0.52, 0.52) + (isWalking ? Math.cos(m.walkPhase) * 0.08 * m.walkBlend : 0);
+  m.pitch += (targetPitch - m.pitch) * Math.min(1, dt * 13);
+  m.bank += (targetBank - m.bank) * Math.min(1, dt * 12);
+  m.legSweep += (clamp(spd / 22 + (hovering ? 0.38 : 0), 0, 0.95) - m.legSweep) * Math.min(1, dt * 10);
+  m.wingOpen += ((hovering || m.dashT > 0 ? 1.25 : m.isBraking ? 0.85 : 0.24 + Math.min(0.42, spd / 28)) - m.wingOpen) * Math.min(1, dt * 10);
+
+  // DUAL SKID TRACKS + FORWARD BOOST DUST + REVERSE-BRAKE HEEL SPARKS & SAND WALL!
+  if ((m.dashT > 0 || m.isBraking || spd > 12) && altAboveFloor < 2.2) {
+    if (floorY < 0.5 && spd > 4.5) {
       const rx = Math.cos(m.moveYaw) * 0.64, rz = -Math.sin(m.moveYaw) * 0.64;
-      const trackAlpha = m.dashT > 0 ? 0.85 : 0.55;
-      engine.stampDriftLine(m.prevX - rx, m.prevZ - rz, m.x - rx, m.z - rz, 1.55, trackAlpha, false);
-      engine.stampDriftLine(m.prevX + rx, m.prevZ + rz, m.x + rx, m.z + rz, 1.55, trackAlpha, false);
+      const trackAlpha = (m.dashT > 0 || m.isBraking) ? 0.86 : 0.48;
+      engine.stampDriftLine(m.prevX - rx, m.prevZ - rz, m.x - rx, m.z - rz, m.isBraking ? 1.9 : 1.45, trackAlpha, false);
+      engine.stampDriftLine(m.prevX + rx, m.prevZ + rz, m.x + rx, m.z + rz, m.isBraking ? 1.9 : 1.45, trackAlpha, false);
     }
     m.dustT -= dt;
     if (m.dustT <= 0) {
-      m.dustT = m.dashT > 0 ? 0.032 : 0.068;
-      const bx = m.x - Math.sin(m.moveYaw) * 1.15, bz = m.z - Math.cos(m.moveYaw) * 1.15;
-      pushSmoke(
-        bx + (Math.random() - 0.5) * 0.6, floorY + 0.45, bz + (Math.random() - 0.5) * 0.6,
-        -m.vx * 0.14 + (Math.random() - 0.5) * 2.0, 0.9 + Math.random() * 1.2, -m.vz * 0.14 + (Math.random() - 0.5) * 2.0,
-        m.dashT > 0 ? 1.45 : 1.05, 1.45,
-        0.38, 0.33, 0.27, m.dashT > 0 ? 0.36 : 0.24, 0.72 + Math.random() * 0.28
-      );
+      m.dustT = m.dashT > 0 ? 0.028 : m.isBraking ? 0.036 : 0.075;
+      if (m.isBraking) {
+        // REVERSE / BRAKE EXCLUSIVE FX: Heel friction sparks + forward braking sand wall!
+        const dirX = spd > 1 ? m.vx / spd : aimFx, dirZ = spd > 1 ? m.vz / spd : aimFz;
+        const sideX = -dirZ * 0.62, sideZ = dirX * 0.62;
+        for (const s of [-1, 1]) {
+          pushSmoke(
+            m.x + sideX * s + dirX * 0.5, floorY + 0.38, m.z + sideZ * s + dirZ * 0.5,
+            dirX * 4.5 + sideX * s * 2.8, 1.3 + Math.random() * 1.1, dirZ * 4.5 + sideZ * s * 2.8,
+            1.25, 1.85, 0.44, 0.37, 0.29, 0.46, 0.72
+          );
+          if (Math.random() < 0.72) {
+            sparks.push({
+              x: m.x + sideX * s, y: floorY + 0.18, z: m.z + sideZ * s,
+              vx: dirX * (6 + Math.random() * 5) + sideX * s * 3.5, vy: 2.2 + Math.random() * 3.2, vz: dirZ * (6 + Math.random() * 5) + sideZ * s * 3.5,
+              r: 2.4, g: 1.35, b: 0.35, size: 0.24, life: 0.28, maxLife: 0.28,
+            });
+          }
+        }
+      } else {
+        // FORWARD BOOST EXCLUSIVE FX: High-velocity jet-blasted sand wake behind heels!
+        const bx = m.x - Math.sin(m.moveYaw) * 1.25, bz = m.z - Math.cos(m.moveYaw) * 1.25;
+        pushSmoke(
+          bx + (Math.random() - 0.5) * 0.6, floorY + 0.42, bz + (Math.random() - 0.5) * 0.6,
+          -m.vx * 0.24 + (Math.random() - 0.5) * 1.8, 0.9 + Math.random() * 1.3, -m.vz * 0.24 + (Math.random() - 0.5) * 1.8,
+          m.dashT > 0 ? 1.55 : 0.95, m.dashT > 0 ? 2.1 : 1.2,
+          0.42, 0.36, 0.28, m.dashT > 0 ? 0.44 : 0.24, 0.78 + Math.random() * 0.25
+        );
+      }
     }
   }
 }
@@ -692,35 +769,48 @@ function stepPlayer(dt) {
   let targetYaw = player.aimYaw;
   if (locked) targetYaw = Math.atan2(locked.x - player.x, locked.z - player.z);
   else if (iLen > 0) targetYaw = Math.atan2(ix, iz);
-  if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 18));
+  if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
-  // Dash Boost-Skate ([Shift])
+  // Dash Boost-Skate ([Shift]) — Detects Forward/Side Acceleration vs Reverse Backstep Dash!
   if (input.dashQueued) {
     input.dashQueued = false;
     if (player.dashCd <= 0 && player.boost >= 16) {
-      player.boost -= 16; player.dashT = 0.25; player.dashCd = 0.36; player.iframeT = Math.max(player.iframeT, 0.22);
+      player.boost -= 16; player.dashT = 0.30; player.dashCd = 0.52; player.iframeT = Math.max(player.iframeT, 0.24);
       const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
-      player.vx = dx * 58; player.vz = dz * 58; player.moveYaw = Math.atan2(dx, dz);
+      const align = dx * Math.sin(player.aimYaw) + dz * Math.cos(player.aimYaw);
+      player.boostDir = align < -0.35 ? -1 : 1;
+      player.vx = dx * 33; player.vz = dz * 33;
+      player.moveYaw = player.boostDir < 0 ? player.aimYaw : Math.atan2(dx, dz);
       audio.boostDash();
+
+      // Forward Mach Air-Cone Ring OR Reverse Retro-Brake Burst!
+      if (player.boostDir < 0) {
+        player.brakeT = 0.32;
+        spawnShockwave(player.x + Math.sin(player.aimYaw) * 1.1, player.y + 1.1, player.z + Math.cos(player.aimYaw) * 1.1, 5.2, 0.012, [2.1, 1.35, 0.55], 0.24, true);
+        spawnSparks(player.x + Math.sin(player.aimYaw) * 1.1, player.y + 1.2, player.z + Math.cos(player.aimYaw) * 1.1, 10, [2.4, 1.5, 0.55], 16);
+      } else {
+        spawnShockwave(player.x - dx * 0.9, player.y + 1.0, player.z - dz * 0.9, 6.2, 0.016, [0.85, 1.85, 2.35], 0.26, true);
+        spawnSparks(player.x - dx * 1.1, player.y + 1.1, player.z - dz * 1.1, 8, [0.55, 1.85, 2.45], 14);
+      }
       for (let i = 0; i < 4; i++) {
-        pushSmoke(player.x - dx * 1.2, player.y + 0.3, player.z - dz * 1.2, -dx * 9 + (Math.random() - 0.5) * 4, 1.4, -dz * 9 + (Math.random() - 0.5) * 4, 2.2, 2.8, 0.68, 0.60, 0.48, 0.52, 0.85);
+        pushSmoke(player.x - dx * 1.0, player.y + 0.3, player.z - dz * 1.0, -dx * 7 + (Math.random() - 0.5) * 3, 1.1, -dz * 7 + (Math.random() - 0.5) * 3, 1.5, 2.1, 0.44, 0.38, 0.30, 0.48, 0.78);
       }
     }
   }
 
-  // Zero-Lock Simultaneous Weapons (ANY can fire while dashing, skating, or hovering!)
+  // Zero-Lock Simultaneous Weapons — Disciplined Hardcore Rhythmic Cadence!
   if (input.fireHeld && player.fireCd <= 0 && player.reloadT <= 0 && player.ammo > 0) {
-    player.fireCd = 0.078;
+    player.fireCd = 0.145;
     player.ammo--;
     if (player.ammo <= 0) {
-      player.reloadT = 1.05;
+      player.reloadT = 1.15;
     }
     fireAutocannon(player, locked);
   }
   if (input.heavyQueued) {
     input.heavyQueued = false;
     if (player.heCd <= 0 && player.heAmmo > 0) {
-      player.heCd = 0.42; player.heAmmo--;
+      player.heCd = 0.65; player.heAmmo--;
       if (player.heAmmo <= 0 && player.heReserve > 0) {
         const take = Math.min(14, player.heReserve);
         player.heReserve -= take; player.heAmmo = take;
@@ -732,14 +822,14 @@ function stepPlayer(dt) {
     input.missileQueued = false;
     if (player.missileCd <= 0 && player.missiles > 0) {
       const salvo = Math.min(4, player.missiles);
-      if (fireMissileSalvo(player, salvo)) { player.missiles -= salvo; player.missileCd = 0.55; }
+      if (fireMissileSalvo(player, salvo)) { player.missiles -= salvo; player.missileCd = 0.85; }
     }
   }
   if (input.droneQueued) {
     input.droneQueued = false;
     if (player.droneCd <= 0 && player.droneEnergy >= 10) {
-      player.droneEnergy -= 10; player.droneCd = 1.1;
-      deployInterceptDrones(player, 3);
+      player.droneEnergy -= 10; player.droneCd = 1.5;
+      deployInterceptDrones(player, 2);
     }
   }
   if (input.meleeQueued) {
@@ -751,19 +841,19 @@ function stepPlayer(dt) {
     if (player.empCd <= 0) triggerEmpShockwave(player);
   }
 
-  // Hover & Movement
+  // Weighty Tactical Movement (~16.5 m/s cruise, 33 m/s Boost Dash!)
   const hovering = input.hover && player.boost > 2;
-  if (hovering) player.boost = Math.max(0, player.boost - 20 * dt);
-  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 34 * dt);
+  if (hovering) player.boost = Math.max(0, player.boost - 18 * dt);
+  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * dt);
 
-  const accel = player.dashT > 0 ? 72 : 148;
-  const drag = player.dashT > 0 ? 2.4 : 4.2;
+  const accel = player.dashT > 0 ? 44 : 76;
+  const drag = player.dashT > 0 ? 2.5 : 4.6;
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
   player.vx *= damp; player.vz *= damp;
 
-  stepMechPhysicsAndTracks(player, dt, hovering);
-  audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 48 + (hovering ? 0.45 : 0), 0.04, 1));
+  stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
+  audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
 }
 
 function stepAIMech(m, dt) {
@@ -776,23 +866,26 @@ function stepAIMech(m, dt) {
   }
 
   let wantHover = false;
+  let aiIx = 0, aiIz = 0;
   if (target && m.staggeredT <= 0) {
     const dx = target.x - m.x, dz = target.z - m.z, dist = Math.hypot(dx, dz) || 1;
     const aim = Math.atan2(dx, dz);
-    m.aimYaw = wrapAngle(m.aimYaw + wrapAngle(aim - m.aimYaw) * Math.min(1, dt * 6.5));
+    m.aimYaw = wrapAngle(m.aimYaw + wrapAngle(aim - m.aimYaw) * Math.min(1, dt * 5.2));
 
     m.aiStateT -= dt;
     if (m.aiStateT <= 0) {
-      m.aiStateT = 1.4 + Math.random() * 1.8;
+      m.aiStateT = 2.6 + Math.random() * 2.2;
       m.aiStrafe = -m.aiStrafe;
-      // High-mobility boost-skate sidestep drift!
-      if (m.boost >= 24 && Math.random() < 0.65) {
-        m.boost -= 18; m.dashT = 0.24;
-        const dAng = aim + m.aiStrafe * (1.05 + Math.random() * 0.45);
-        m.vx = Math.sin(dAng) * 46; m.vz = Math.cos(dAng) * 46;
+      // Deliberate tactical Boost-Skate or Backstep Dash (weighty, readable 26 m/s!)
+      if (m.boost >= 26 && Math.random() < 0.45) {
+        m.boost -= 18; m.dashT = 0.28;
+        const retreat = dist < 15;
+        m.boostDir = retreat ? -1 : 1;
+        const dAng = retreat ? aim + Math.PI : aim + m.aiStrafe * (1.05 + Math.random() * 0.35);
+        m.vx = Math.sin(dAng) * 26; m.vz = Math.cos(dAng) * 26;
+        if (retreat) m.brakeT = 0.30;
       }
-      // Decide whether to claim or leave a Mesa High Ground!
-      if (Math.random() < 0.32) {
+      if (Math.random() < 0.26) {
         m.aiTargetMesa = m.aiTargetMesa ? null : MESAS[(Math.random() * MESAS.length) | 0];
       }
     }
@@ -801,57 +894,59 @@ function stepAIMech(m, dt) {
       const mdx = m.aiTargetMesa.x - m.x, mdz = m.aiTargetMesa.z - m.z;
       const md = Math.hypot(mdx, mdz) || 1;
       if (md > m.aiTargetMesa.topR * 0.62) {
-        m.vx += (mdx / md) * 86 * dt;
-        m.vz += (mdz / md) * 86 * dt;
-        // Fire jump-jets when approaching the cliff face to vault right onto the Mesa plateau!
+        aiIx = mdx / md; aiIz = mdz / md;
+        m.vx += aiIx * 48 * dt;
+        m.vz += aiIz * 48 * dt;
         if (md < m.aiTargetMesa.baseR + 5.0 && m.y < m.aiTargetMesa.height + 1.2 && m.boost > 12) {
           wantHover = true;
         }
       } else {
-        // Holding the Mesa high ground! Tiny strafe on plateau top
-        m.vx += Math.cos(aim) * m.aiStrafe * 18 * dt;
-        m.vz -= Math.sin(aim) * m.aiStrafe * 18 * dt;
+        aiIx = Math.cos(aim) * m.aiStrafe * 0.4; aiIz = -Math.sin(aim) * m.aiStrafe * 0.4;
+        m.vx += aiIx * 22 * dt;
+        m.vz += aiIz * 22 * dt;
       }
     } else {
-      const prefer = 26;
-      const radPush = dist > prefer + 8 ? 1 : dist < prefer - 8 ? -0.85 : 0;
-      m.vx += (Math.sin(aim) * radPush + Math.cos(aim) * m.aiStrafe * 0.92) * 92 * dt;
-      m.vz += (Math.cos(aim) * radPush - Math.sin(aim) * m.aiStrafe * 0.92) * 92 * dt;
+      const prefer = 25;
+      const radPush = dist > prefer + 8 ? 0.85 : dist < prefer - 7 ? -0.75 : 0;
+      aiIx = Math.sin(aim) * radPush + Math.cos(aim) * m.aiStrafe * 0.72;
+      aiIz = Math.cos(aim) * radPush - Math.sin(aim) * m.aiStrafe * 0.72;
+      m.vx += aiIx * 46 * dt;
+      m.vz += aiIz * 46 * dt;
     }
 
-    // Tactical Weapon Bursts (Clean, readable pacing — zero chaotic screen spam!)
+    // Disciplined Hardcore AI Cadence (Clean 2-3 round bursts with real tactical pauses!)
     m.aiBurstGap -= dt;
     if (m.aiBurstGap <= 0 && m.aiBurstLeft <= 0) {
-      m.aiBurstLeft = 3 + ((Math.random() * 4) | 0);
-      m.aiBurstGap = 1.65 + Math.random() * 1.4;
+      m.aiBurstLeft = 2 + ((Math.random() * 2) | 0);
+      m.aiBurstGap = 2.8 + Math.random() * 1.8;
     }
-    if (m.aiBurstLeft > 0 && m.fireCd <= 0 && dist < 68) {
-      m.fireCd = 0.13; m.aiBurstLeft--;
+    if (m.aiBurstLeft > 0 && m.fireCd <= 0 && dist < 64) {
+      m.fireCd = 0.19; m.aiBurstLeft--;
       fireAutocannon(m, target);
     }
-    if (m.missileCd <= 0 && dist > 18 && dist < 68) {
-      m.missileCd = 6.8 + Math.random() * 4.2;
+    if (m.missileCd <= 0 && dist > 18 && dist < 64) {
+      m.missileCd = 9.5 + Math.random() * 5.0;
       fireMissileSalvo(m, 2);
     }
-    if (m.heCd <= 0 && dist < 58 && Math.random() < 0.015) {
-      m.heCd = 5.5 + Math.random() * 3.0;
+    if (m.heCd <= 0 && dist < 54 && Math.random() < 0.008) {
+      m.heCd = 7.5 + Math.random() * 4.0;
       fireHeavyCannon(m, target);
     }
-    if (m.droneCd <= 0 && drones.length < 4 && Math.random() < 0.008) {
-      m.droneCd = 16.0 + Math.random() * 6.0;
+    if (m.droneCd <= 0 && drones.length < 2 && Math.random() < 0.004) {
+      m.droneCd = 18.0 + Math.random() * 8.0;
       deployInterceptDrones(m, 1);
     }
-    if (m.empCd <= 0 && dist < 9.5 && Math.random() < 0.03) {
+    if (m.empCd <= 0 && dist < 8.5 && Math.random() < 0.02) {
       triggerEmpShockwave(m);
     }
   }
 
-  if (wantHover) m.boost = Math.max(0, m.boost - 18 * dt);
-  else m.boost = Math.min(m.maxBoost, m.boost + 24 * dt);
+  if (wantHover) m.boost = Math.max(0, m.boost - 16 * dt);
+  else m.boost = Math.min(m.maxBoost, m.boost + 20 * dt);
 
-  const damp = Math.exp(-(m.dashT > 0 ? 2.6 : 4.1) * dt);
+  const damp = Math.exp(-(m.dashT > 0 ? 2.6 : 4.5) * dt);
   m.vx *= damp; m.vz *= damp;
-  stepMechPhysicsAndTracks(m, dt, wantHover);
+  stepMechPhysicsAndTracks(m, dt, wantHover, aiIx, aiIz);
 }
 
 function stepSimulation(dt) {
@@ -869,6 +964,8 @@ function stepSimulation(dt) {
     if (m.meleeWindowT > 0) m.meleeWindowT -= dt;
     if (m.muzzleT > 0) m.muzzleT = Math.max(0, m.muzzleT - dt);
     if (m.recoilT > 0) m.recoilT = Math.max(0, m.recoilT - dt);
+    if (m.fireAimT > 0) m.fireAimT = Math.max(0, m.fireAimT - dt);
+    if (m.recoilKick > 0) m.recoilKick = Math.max(0, m.recoilKick - dt * 5.8);
     if (m.flashT > 0) m.flashT = Math.max(0, m.flashT - dt);
     if (m.staggeredT > 0) m.staggeredT = Math.max(0, m.staggeredT - dt);
     else if (m.stagger > 0) m.stagger = Math.max(0, m.stagger - 16 * dt);
@@ -984,14 +1081,14 @@ function stepSimulation(dt) {
     }
     ms.x += ms.vx * dt; ms.y += ms.vy * dt; ms.z += ms.vz * dt;
 
-    // Emit DELICATE, CRISP BEAD-TRAIL WHITE SMOKE PUFFS (fine video arcs, never obscuring mechs!)
+    // Continuous tapering military rocket exhaust trail (starts tight 0.24m -> curls & expands into realistic smoke!)
     ms.puffT -= dt;
     if (ms.puffT <= 0) {
-      ms.puffT = 0.042;
+      ms.puffT = 0.017;
       pushSmoke(
-        ms.x + (Math.random() - 0.5) * 0.15, ms.y + (Math.random() - 0.5) * 0.15, ms.z + (Math.random() - 0.5) * 0.15,
-        (Math.random() - 0.5) * 0.6, 0.35 + Math.random() * 0.45, (Math.random() - 0.5) * 0.6,
-        0.52, 0.72, ms.col[0], ms.col[1], ms.col[2], 0.58, 0.85 + Math.random() * 0.25
+        ms.x + (Math.random() - 0.5) * 0.08, ms.y + (Math.random() - 0.5) * 0.08, ms.z + (Math.random() - 0.5) * 0.08,
+        0.5 + (Math.random() - 0.5) * 0.5, 0.35 + Math.random() * 0.35, -0.3 + (Math.random() - 0.5) * 0.5,
+        0.26, 1.15, ms.col[0], ms.col[1], ms.col[2], 0.54, 0.92 + Math.random() * 0.25
       );
     }
 
@@ -1231,41 +1328,86 @@ function pushRibbon(points, r, g, b, baseAlpha, baseWidth) {
 function drawMechGLB(m) {
   const glbScale = 0.85 * m.scale;
   engine.beginPBRMeshes();
+  const wBlend = m.walkBlend || 0;
+  const wSin = Math.sin(m.walkPhase || 0) * wBlend;
+  const wBounce = Math.abs(wSin) * 0.16;
+
   mat4Identity(mRoot);
-  mat4Translate(mRoot, mRoot, m.x, Math.max(0.05, m.y - 0.72), m.z);
+  mat4Translate(mRoot, mRoot, m.x, Math.max(0.05, m.y - 0.72) + wBounce, m.z);
   mat4RotateY(mRoot, mRoot, m.moveYaw);
   mat4RotateZ(mRoot, mRoot, m.bank);
   mat4RotateX(mRoot, mRoot, m.pitch);
   mat4Scale(mRoot, mRoot, glbScale, glbScale, glbScale);
 
-  let meleeTorsoYaw = 0, armPitch = -0.68, armYaw = 0.12, armRoll = 0.10;
+  // Expressive Upper-Body Firing Aim, Recoil Kick, Walk Swing & Melee Poses!
+  const kick = m.recoilKick || 0;
+  const aiming = (m.fireAimT || 0) > 0;
+  let meleeTorsoYaw = 0;
+  let armPitch = -0.35, armYaw = 0.08, armRoll = 0.08;
+  let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
+
   if (m.meleeT > 0) {
     const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1), ease = 1 - Math.pow(1 - u, 3);
     if (m.meleeStep === 2) { armYaw = 0.95; armPitch = -0.65; armRoll = 0.55; meleeTorsoYaw = ease * Math.PI * 2; }
     else { armYaw = -1.35 + ease * 2.75; armPitch = -0.78 + ease * 0.42; meleeTorsoYaw = -0.55 + ease * 1.1; }
-  } else if (m.recoilT > 0.01) {
-    armPitch = -0.85 - m.recoilT * 1.8;
+  } else if (aiming || kick > 0.01) {
+    // Crisp weapon-raised aiming stance + bold recoil kick-up on every shot!
+    armPitch = -1.24 - kick * 0.48;
+    armYaw = 0.22 - kick * 0.14;
+    armRoll = 0.10;
+    shPitch = -0.42;
+    shYaw = -0.52;
+    shRoll = 0.22;
+    meleeTorsoYaw = 0.16 + kick * 0.14;
+  } else if (m.isBraking) {
+    // Counter-inertia defensive braking pose (shield forward, weapon braced!)
+    armPitch = -0.75; armYaw = 0.18;
+    shPitch = -0.55; shYaw = -0.82; shRoll = 0.30;
+  } else if (m.dashT > 0 && m.boostDir >= 0) {
+    // Aerodynamic forward boost charge (arms swept back slightly!)
+    armPitch = 0.28; armYaw = -0.25;
+    shPitch = 0.22; shYaw = 0.25;
+  } else if (wBlend > 0.05) {
+    // Grounded bipedal walk counter-arm swing!
+    armPitch = -wSin * 0.58 - 0.16 * wBlend;
+    shPitch = wSin * 0.58 - 0.14 * wBlend;
   }
 
-  const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw;
+  const walkTorsoTwist = (wBlend > 0.05 && m.meleeT <= 0 && !aiming) ? -wSin * 0.20 : 0;
+  const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw + walkTorsoTwist;
   mat4Translate(mTorso, mRoot, 0, 1.42, -0.03);
   mat4RotateY(mTorso, mTorso, torsoTwist);
   mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
+  // Expressive Leg Articulation: Walk Alternating Stride vs Reverse-Brake Heels-Forward vs Forward Boost Sweep!
   const spd = Math.hypot(m.vx, m.vz);
+  let legAngWpn = 0, legAngShd = 0;
+  if (m.isBraking) {
+    legAngWpn = -0.76;
+    legAngShd = -0.62;
+  } else if (m.dashT > 0 && m.boostDir >= 0) {
+    legAngWpn = 0.92;
+    legAngShd = 0.78;
+  } else if (wBlend > 0.08) {
+    legAngWpn = wSin * 0.86;
+    legAngShd = -wSin * 0.86;
+  } else {
+    legAngWpn = m.legSweep * 0.52 + Math.sin(time * 5.0) * 0.04;
+    legAngShd = m.legSweep * 0.36 - Math.sin(time * 5.0) * 0.04;
+  }
+
   const anim = {
-    legAngWpn: m.legSweep * 0.58 + Math.sin(time * 7.5) * 0.04,
-    legAngShd: m.legSweep * 0.42 - Math.sin(time * 7.5) * 0.04,
-    legSplay: Math.abs(m.bank) * 0.18,
-    headYaw: clamp(-meleeTorsoYaw * 0.4, -0.35, 0.35),
-    headPitch: clamp(-m.pitch * 0.3, -0.22, 0.22),
-    plumeSway: Math.sin(time * 5.2) * 0.08,
-    plumePitch: clamp(-spd * 0.012, -0.45, 0.15),
-    wingFlare: 0.12 + m.wingOpen * 0.48,
+    legAngWpn, legAngShd,
+    legSplay: Math.abs(m.bank) * 0.22 + (m.isBraking ? 0.16 : 0),
+    headYaw: clamp(-meleeTorsoYaw * 0.45 - walkTorsoTwist * 0.5, -0.35, 0.35),
+    headPitch: clamp(-m.pitch * 0.35, -0.24, 0.24),
+    plumeSway: Math.sin(time * 4.8) * 0.08,
+    plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
+    wingFlare: 0.10 + m.wingOpen * 0.48,
     wingDrift: 0,
     armPitch, armYaw, armRoll,
     preferMeleeMesh: m.meleeT > 0 || m.meleeWindowT > 0,
-    shYaw: 0, shPitch: -m.pitch * 0.18, shRoll: 0,
+    shYaw, shPitch, shRoll,
   };
 
   modularLib.drawArticulatedModularMecha(
@@ -1274,19 +1416,36 @@ function drawMechGLB(m) {
   );
   engine.beginMeshes();
 
-  // Crisp, compact thruster jet cones (never overshadowing the 3D mecha silhouette!)
-  const jetLen = (m.dashT > 0 ? 2.1 : 0.68 + Math.min(0.85, spd / 32)) * (0.88 + Math.random() * 0.24);
-  const jetW = m.dashT > 0 ? 0.92 : 0.62;
-  const coneMesh = m.team === 'enemy' ? assets.thrusterAmber : assets.thrusterCyan;
-  for (const sx of [-0.28, 0.28]) {
-    mat4Translate(mPart, mTorso, sx, 1.66, -0.98);
-    mat4RotateX(mPart, mPart, -0.26);
-    mat4Scale(mPart, mPart, jetW, jetW, jetLen);
-    engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: 0.78, outline: 0 });
+  // Rear Main Thruster Jet Plumes (Big crisp Mach flames during Forward Boost / Hover; muted idle during walk!)
+  const isFwdBoost = m.dashT > 0 && m.boostDir >= 0;
+  const jetActive = isFwdBoost || m.y > sampleGroundHeight(m.x, m.z, m.y) + 1.4 || spd > 11;
+  if (jetActive && !m.isBraking) {
+    const jetLen = (isFwdBoost ? 3.1 : 0.72 + Math.min(0.95, spd / 24)) * (0.88 + Math.random() * 0.24);
+    const jetW = isFwdBoost ? 1.12 : 0.58;
+    const coneMesh = m.team === 'enemy' ? assets.thrusterAmber : assets.thrusterCyan;
+    for (const sx of [-0.28, 0.28]) {
+      mat4Translate(mPart, mTorso, sx, 1.66, -0.98);
+      mat4RotateX(mPart, mPart, -0.26);
+      mat4Scale(mPart, mPart, jetW, jetW, jetLen);
+      engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: isFwdBoost ? 0.92 : 0.68, outline: 0 });
+    }
   }
+
+  // Forward-Facing Retro-Thruster Braking Jets (Fires out of front chest/shoulders when reversing or braking!)
+  if (m.isBraking) {
+    const retroLen = (m.dashT > 0 ? 2.2 : 1.35) * (0.85 + Math.random() * 0.30);
+    for (const sx of [-0.46, 0.46]) {
+      mat4Translate(mPart, mTorso, sx, 1.72, 0.85);
+      mat4RotateY(mPart, mPart, Math.PI);
+      mat4RotateX(mPart, mPart, 0.22);
+      mat4Scale(mPart, mPart, 0.72, 0.72, retroLen);
+      engine.drawMesh(assets.thrusterAmber, mPart, { flash: 0, alpha: 0.88, outline: 0 });
+    }
+  }
+
   if (m.muzzleT > 0) {
-    const ms = (m.muzzleT / 0.065) * 0.92;
-    mat4Translate(mPart, mTorso, -1.35, 1.82, 2.05);
+    const ms = (m.muzzleT / 0.065) * 0.95;
+    mat4Translate(mPart, mTorso, -1.25, 1.86, 2.08);
     mat4RotateZ(mPart, mPart, time * 32);
     mat4Scale(mPart, mPart, ms, ms, ms);
     engine.drawMesh(assets.muzzleFlash, mPart, { tint: [1.0, 0.82, 0.38], alpha: 0.85, outline: 0, doubleSided: true });
