@@ -18,6 +18,7 @@ import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js';
 import { createModularMechaLibrary } from './modular-mecha.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
+import { evalMeleeComboPose } from './melee-poses.js';
 
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
@@ -562,20 +563,21 @@ function triggerMelee(shooter, target) {
   shooter.meleeStep = shooter.meleeWindowT > 0 ? (shooter.meleeStep + 1) % 3 : 0;
   const heavy = shooter.meleeStep === 2;
   shooter.aimYaw = yaw; shooter.moveYaw = yaw;
-  shooter.meleeDur = heavy ? 0.26 : 0.19;
+  shooter.meleeDur = shooter.meleeStep === 0 ? 0.36 : shooter.meleeStep === 1 ? 0.38 : 0.58;
   shooter.meleeT = shooter.meleeDur;
-  shooter.meleeWindowT = 0.68;
+  shooter.meleeWindowT = 0.85;
 
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const rush = Math.min(52, 22 + dist * 1.4);
   shooter.vx = fx * rush; shooter.vz = fz * rush;
 
   slashes.push({
-    x: shooter.x + fx * 1.5, y: shooter.y + 1.2, z: shooter.z + fz * 1.5,
+    x: shooter.x + (heavy ? 0 : fx * 1.5), y: shooter.y + (shooter.meleeStep === 1 ? 1.65 : heavy ? 1.85 : 1.45), z: shooter.z + (heavy ? 0 : fz * 1.5),
     yaw, sweepDir: shooter.meleeStep === 1 ? -1 : 1,
+    tilt: shooter.meleeStep === 0 ? -0.34 : shooter.meleeStep === 1 ? -0.38 : 0,
     radius: heavy ? 6.8 : 4.8, span: heavy ? Math.PI * 2 : 2.8,
     col: [0.32, 2.35, 2.75], width: heavy ? 1.8 : 1.25, coreW: heavy ? 0.68 : 0.45,
-    life: heavy ? 0.25 : 0.18, maxLife: heavy ? 0.25 : 0.18,
+    life: heavy ? 0.34 : 0.24, maxLife: heavy ? 0.34 : 0.24,
   });
   if (shooter.isPlayer) { audio.saberSlash(shooter.meleeStep); addShake(heavy ? 0.85 : 0.35); }
 
@@ -1343,11 +1345,17 @@ function drawMechGLB(m) {
   const wSin = Math.sin(m.walkPhase || 0) * wBlend;
   const wBounce = Math.abs(wSin) * 0.16;
 
+  const meleePose = m.meleeT > 0
+    ? evalMeleeComboPose(m.meleeStep, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
+    : null;
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0);
+  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0);
+
   mat4Identity(mRoot);
-  mat4Translate(mRoot, mRoot, m.x, Math.max(0.05, m.y - 0.72) + wBounce, m.z);
+  mat4Translate(mRoot, mRoot, m.x, Math.max(0.05, m.y - 0.72 + (meleePose ? meleePose.yOff : 0)) + wBounce, m.z);
   mat4RotateY(mRoot, mRoot, m.moveYaw);
-  mat4RotateZ(mRoot, mRoot, m.bank);
-  mat4RotateX(mRoot, mRoot, m.pitch);
+  mat4RotateZ(mRoot, mRoot, effBank);
+  mat4RotateX(mRoot, mRoot, effPitch);
   mat4Scale(mRoot, mRoot, glbScale, glbScale, glbScale);
 
   const kick = m.recoilKick || 0;
@@ -1357,27 +1365,11 @@ function drawMechGLB(m) {
   let wristYaw = 0, wristPitch = 0;
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
 
-  if (m.meleeT > 0) {
-    const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1);
-    if (m.meleeStep === 0) {
-      if (u < 0.24) {
-        const w = u / 0.24;
-        meleeTorsoYaw = -0.75 * w; armYaw = -0.85 * w; armPitch = -0.15 * w; armRoll = -0.90 * w;
-        wristYaw = -0.35 * w; wristPitch = 0.15 * w;
-      } else {
-        const s = 1 - Math.pow(1 - (u - 0.24) / 0.76, 3);
-        meleeTorsoYaw = -0.75 + s * 1.70; armYaw = -0.85 + s * 1.60; armPitch = -0.15 + s * 0.05; armRoll = -0.90 + s * 0.10;
-        wristYaw = -0.35 + s * 0.70; wristPitch = 0.15;
-      }
-    } else if (m.meleeStep === 1) {
-      const s = 1 - Math.pow(1 - u, 3);
-      meleeTorsoYaw = 0.85 - s * 1.70; armYaw = 0.65 - s * 1.60; armPitch = -0.15 - s * 0.40; armRoll = -0.85 - s * 0.10;
-      wristYaw = 0.30 - s * 0.75; wristPitch = 0.15 - s * 0.25;
-    } else {
-      const s = 1 - Math.pow(1 - u, 2.4);
-      meleeTorsoYaw = s * Math.PI * 2; armPitch = -0.12; armYaw = -0.75; armRoll = -1.05;
-      wristYaw = -0.65; wristPitch = 0.18;
-    }
+  if (meleePose) {
+    meleeTorsoYaw = meleePose.torsoYaw;
+    armPitch = meleePose.armPitch; armYaw = meleePose.armYaw; armRoll = meleePose.armRoll;
+    wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
+    shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
   } else if (aiming || kick > 0.01) {
     armPitch = -0.52 - kick * 0.24; armYaw = 0.14; armRoll = 0.04;
     shPitch = -0.42; shYaw = -0.52; shRoll = 0.22;
@@ -1401,7 +1393,8 @@ function drawMechGLB(m) {
 
   const spd = Math.hypot(m.vx, m.vz);
   let legAngWpn = 0, legAngShd = 0;
-  if (m.isBraking) { legAngWpn = -0.76; legAngShd = -0.62; }
+  if (meleePose) { legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd; }
+  else if (m.isBraking) { legAngWpn = -0.76; legAngShd = -0.62; }
   else if (m.dashT > 0 && m.boostDir >= 0) { legAngWpn = 0.92; legAngShd = 0.78; }
   else if (wBlend > 0.08) { legAngWpn = wSin * 0.86; legAngShd = -wSin * 0.86; }
   else { legAngWpn = m.legSweep * 0.52 + Math.sin(time * 5.0) * 0.04; legAngShd = m.legSweep * 0.36 - Math.sin(time * 5.0) * 0.04; }
@@ -1409,12 +1402,12 @@ function drawMechGLB(m) {
   const useFirearm = m.meleeT <= 0 && m.meleeWindowT <= 0 && aiming;
   const anim = {
     legAngWpn, legAngShd,
-    legSplay: Math.abs(m.bank) * 0.22 + (m.isBraking ? 0.16 : 0),
+    legSplay: Math.abs(effBank) * 0.22 + (m.isBraking ? 0.16 : 0) + (meleePose ? meleePose.legSplay : 0),
     headYaw: clamp(-meleeTorsoYaw * 0.45 - walkTorsoTwist * 0.5, -0.35, 0.35),
-    headPitch: clamp(-m.pitch * 0.35, -0.24, 0.24),
+    headPitch: clamp(-effPitch * 0.35, -0.24, 0.24),
     plumeSway: Math.sin(time * 4.8) * 0.08,
     plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
-    wingFlare: 0.10 + m.wingOpen * 0.48,
+    wingFlare: 0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48,
     wingDrift: 0,
     armPitch, armYaw, armRoll,
     preferMeleeMesh: !useFirearm,
@@ -1569,8 +1562,10 @@ function render() {
     const ptsO = [], ptsC = [];
     for (let i = 0; i <= segs; i++) {
       const t = i / segs, a = a0 + (a1 - a0) * t, taper = s.span > 5 ? 0.55 + 0.45 * Math.sin(t * Math.PI) : Math.sin(t * Math.PI);
-      ptsO.push({ x: s.x + Math.sin(a) * rad, y: s.y, z: s.z + Math.cos(a) * rad, w: s.width * taper });
-      ptsC.push({ x: s.x + Math.sin(a) * rad, y: s.y + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
+      const relA = (t - 0.5) * s.span * s.sweepDir;
+      const sy = Math.max(0.28, s.y + (s.tilt ? Math.sin(relA) * rad * s.tilt : 0));
+      ptsO.push({ x: s.x + Math.sin(a) * rad, y: sy, z: s.z + Math.cos(a) * rad, w: s.width * taper });
+      ptsC.push({ x: s.x + Math.sin(a) * rad, y: sy + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
     }
     pushRibbon(ptsO, s.col[0], s.col[1], s.col[2], alpha, s.width);
     pushRibbon(ptsC, 3.0, 2.9, 3.0, alpha, s.coreW);

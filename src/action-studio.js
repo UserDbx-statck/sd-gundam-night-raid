@@ -12,6 +12,7 @@ import { createGLEngine } from './gl-engine.js';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createModularMechaLibrary } from './modular-mecha.js';
+import { evalMeleeComboPose } from './melee-poses.js';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -77,7 +78,8 @@ const mech = {
   walkPhase: 0, walkBlend: 0,
   isBraking: false, isFwdBoost: false,
   fireAimT: 0, recoilKick: 0, muzzleT: 0,
-  meleeT: 0, meleeDur: 0.24, meleeStep: 0, meleeWindowT: 0,
+  meleeT: 0, meleeDur: 0.56, meleeStep: 0, meleeWindowT: 0,
+  pendingSlash: null, pendingLandFx: false,
   guardPose: 0, dashT: 0, dustT: 0,
   heldFirearm: 'none', // 'none' | 'rifle' | 'bazooka'
   muzzlePos: [-1.35, 1.5, 2.2],
@@ -194,25 +196,39 @@ function fireHeavyBlast() {
   audio.heavyCannon();
 }
 
+function spawnMeleeSlashVfx(stepIdx) {
+  const yaw = mech.aimYaw;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const heavy = stepIdx === 2;
+  const tilt = stepIdx === 0 ? -0.34 : stepIdx === 1 ? -0.38 : 0;
+  const slashY = mech.y + (stepIdx === 0 ? 1.45 : stepIdx === 1 ? 1.65 : 1.85);
+  slashes.push({
+    x: mech.x + (heavy ? 0 : fx * 1.15), y: slashY, z: mech.z + (heavy ? 0 : fz * 1.15),
+    yaw, sweepDir: stepIdx === 1 ? -1 : 1, tilt,
+    radius: heavy ? 4.9 : 3.9, span: heavy ? Math.PI * 2 : 2.65,
+    col: stepIdx === 2 ? [0.45, 2.35, 2.75] : [0.28, 2.2, 1.85],
+    width: heavy ? 1.38 : 0.96, coreW: heavy ? 0.45 : 0.30,
+    life: heavy ? 0.44 : 0.28, maxLife: heavy ? 0.44 : 0.28,
+  });
+  if (heavy) {
+    spawnShockwave(mech.x, mech.y + 1.35, mech.z, 7.8, 0.016, [0.45, 2.2, 2.6], 0.34, true);
+    spawnSparks(mech.x, mech.y + 1.4, mech.z, 10, [0.85, 2.2, 2.8], 16);
+  }
+  audio.saberSlash(stepIdx);
+}
+
 function triggerMeleeHit(stepIdx) {
   mech.heldFirearm = 'none';
   const yaw = mech.aimYaw;
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   mech.meleeStep = stepIdx;
   const heavy = stepIdx === 2;
-  mech.meleeDur = heavy ? 0.52 : 0.38;
+  mech.meleeDur = stepIdx === 0 ? 0.56 : stepIdx === 1 ? 0.58 : 0.96;
   mech.meleeT = mech.meleeDur;
-  mech.meleeWindowT = 1.05;
+  mech.meleeWindowT = 1.25;
+  mech.pendingSlash = { step: stepIdx, triggerU: stepIdx === 1 ? 0.18 : 0.22, fired: false };
+  mech.pendingLandFx = heavy;
   if (!studio.treadmill) { mech.vx = fx * (heavy ? 18 : 12); mech.vz = fz * (heavy ? 18 : 12); }
-  slashes.push({
-    x: mech.x + (heavy ? 0 : fx * 1.1), y: mech.y + 1.15, z: mech.z + (heavy ? 0 : fz * 1.1),
-    yaw, sweepDir: stepIdx === 1 ? -1 : 1,
-    radius: heavy ? 4.8 : 3.9, span: heavy ? Math.PI * 2 : 2.7,
-    col: [0.28, 2.2, 1.65], width: heavy ? 1.35 : 0.95, coreW: heavy ? 0.45 : 0.30,
-    life: heavy ? 0.42 : 0.28, maxLife: heavy ? 0.42 : 0.28,
-  });
-  if (heavy) spawnShockwave(mech.x, mech.y + 0.6, mech.z, 7.6, 0.016, [0.35, 2.1, 1.6], 0.32, true);
-  audio.saberSlash(stepIdx);
 }
 
 function triggerMissileSalvo() {
@@ -282,7 +298,22 @@ function stepAction(dt) {
   if (mech.muzzleT > 0) mech.muzzleT = Math.max(0, mech.muzzleT - dt);
   if (mech.recoilKick > 0) mech.recoilKick = Math.max(0, mech.recoilKick - dt * 5.2);
   if (mech.fireAimT > 0) mech.fireAimT = Math.max(0, mech.fireAimT - dt);
-  if (mech.meleeT > 0) mech.meleeT = Math.max(0, mech.meleeT - dt);
+  if (mech.meleeT > 0) {
+    mech.meleeT = Math.max(0, mech.meleeT - dt);
+    const u = clamp(1 - mech.meleeT / Math.max(0.01, mech.meleeDur), 0, 1);
+    if (mech.pendingSlash && !mech.pendingSlash.fired && u >= mech.pendingSlash.triggerU) {
+      mech.pendingSlash.fired = true;
+      spawnMeleeSlashVfx(mech.pendingSlash.step);
+    }
+    if (mech.pendingLandFx && u >= 0.68) {
+      mech.pendingLandFx = false;
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + Math.random() * 0.4;
+        pushSmoke(mech.x + Math.cos(a) * 1.1, 0.28, mech.z + Math.sin(a) * 1.1, Math.cos(a) * 6.5, 0.8, Math.sin(a) * 6.5, 1.3, 1.8, 0.48, 0.42, 0.34, 0.48, 0.72);
+      }
+      spawnShockwave(mech.x, 0.25, mech.z, 4.6, 0.010, [1.2, 1.6, 1.8], 0.24, true);
+    }
+  }
   if (mech.meleeWindowT > 0) mech.meleeWindowT = Math.max(0, mech.meleeWindowT - dt);
   if (mech.dashT > 0) mech.dashT = Math.max(0, mech.dashT - dt);
 
@@ -382,7 +413,8 @@ function stepAction(dt) {
     }
   } else if (act === 'melee_combo') {
     mech.walkBlend *= Math.exp(-10 * dt);
-    if (studio.subTimer >= 0.72) {
+    const nextBeat = mech.meleeStep === 0 ? 0.56 : mech.meleeStep === 1 ? 0.58 : 1.24;
+    if (studio.subTimer >= nextBeat) {
       studio.subTimer = 0;
       triggerMeleeHit((mech.meleeStep + 1) % 3);
     }
@@ -569,11 +601,19 @@ function render() {
     engine.beginPBRMeshes();
     const wBlend = mech.walkBlend, wSin = Math.sin(mech.walkPhase) * wBlend, wBounce = Math.abs(wSin) * 0.18;
     const sc = 1.05;
+    const meleePose = mech.meleeT > 0
+      ? evalMeleeComboPose(mech.meleeStep, clamp(1 - mech.meleeT / Math.max(0.01, mech.meleeDur), 0, 1))
+      : null;
+
+    const effPitch = mech.pitch + (meleePose ? meleePose.bodyPitch : 0);
+    const effBank = mech.bank + (meleePose ? meleePose.bodyBank : 0);
+    const effY = Math.max(0.05, mech.y - 0.72 + (meleePose ? meleePose.yOff : 0)) + wBounce;
+
     mat4Identity(mRoot);
-    mat4Translate(mRoot, mRoot, mech.x, Math.max(0.05, mech.y - 0.72) + wBounce, mech.z);
+    mat4Translate(mRoot, mRoot, mech.x, effY, mech.z);
     mat4RotateY(mRoot, mRoot, mech.moveYaw);
-    mat4RotateZ(mRoot, mRoot, mech.bank);
-    mat4RotateX(mRoot, mRoot, mech.pitch);
+    mat4RotateZ(mRoot, mRoot, effBank);
+    mat4RotateX(mRoot, mRoot, effPitch);
     mat4Scale(mRoot, mRoot, sc, sc, sc);
 
     const kick = mech.recoilKick, aiming = mech.fireAimT > 0 || mech.heldFirearm !== 'none', gp = mech.guardPose;
@@ -581,34 +621,11 @@ function render() {
     let wristYaw = 0, wristPitch = 0;
     let shPitch = -0.16, shYaw = 0, shRoll = 0;
 
-    if (mech.meleeT > 0) {
-      const u = clamp(1 - mech.meleeT / Math.max(0.01, mech.meleeDur), 0, 1);
-      if (mech.meleeStep === 0) {
-        // Hit 1: Wide Outward Abducted Wind-Up -> Explosive Forehand Horizontal Cleave (Right-to-Left, Zero Body Clipping!)
-        if (u < 0.24) {
-          const w = u / 0.24;
-          meleeTorsoYaw = -0.75 * w; armYaw = -0.85 * w; armPitch = -0.15 * w; armRoll = -0.90 * w;
-          wristYaw = -0.35 * w; wristPitch = 0.15 * w;
-        } else {
-          const s = 1 - Math.pow(1 - (u - 0.24) / 0.76, 3);
-          meleeTorsoYaw = -0.75 + s * 1.70; armYaw = -0.85 + s * 1.60; armPitch = -0.15 + s * 0.05; armRoll = -0.90 + s * 0.10;
-          wristYaw = -0.35 + s * 0.70; wristPitch = 0.15;
-        }
-        shYaw = -0.45; shPitch = -0.35;
-      } else if (mech.meleeStep === 1) {
-        // Hit 2: Explosive Reverse Rising Backhand Cleave (Left-to-Right, Wide Arc Clear of Torso!)
-        const s = 1 - Math.pow(1 - u, 3);
-        meleeTorsoYaw = 0.85 - s * 1.70; armYaw = 0.65 - s * 1.60; armPitch = -0.15 - s * 0.40; armRoll = -0.85 - s * 0.10;
-        wristYaw = 0.30 - s * 0.75; wristPitch = 0.15 - s * 0.25;
-        shYaw = 0.35; shPitch = -0.25;
-      } else {
-        // Hit 3: Full Heroic 360° Spinning Whirlwind Slash with Arm Abducted Wide Outward!
-        const s = 1 - Math.pow(1 - u, 2.4);
-        meleeTorsoYaw = s * Math.PI * 2;
-        armPitch = -0.12; armYaw = -0.75; armRoll = -1.05;
-        wristYaw = -0.65; wristPitch = 0.18;
-        shYaw = -0.65; shPitch = -0.30;
-      }
+    if (meleePose) {
+      meleeTorsoYaw = meleePose.torsoYaw;
+      armPitch = meleePose.armPitch; armYaw = meleePose.armYaw; armRoll = meleePose.armRoll;
+      wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
+      shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
     } else if (aiming || kick > 0.01) {
       // Crisp forward rifle/bazooka firing stance (arm raised slightly, barrel kept level via wristPitchComp!)
       armPitch = -0.52 - kick * 0.24; armYaw = 0.14; armRoll = 0.04;
@@ -635,25 +652,29 @@ function render() {
     mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
     let legAngWpn = 0, legAngShd = 0;
-    if (mech.isBraking) { legAngWpn = -0.78; legAngShd = -0.64; }
+    if (meleePose) { legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd; }
+    else if (mech.isBraking) { legAngWpn = -0.78; legAngShd = -0.64; }
     else if (mech.isFwdBoost) { legAngWpn = 0.94; legAngShd = 0.80; }
     else if (wBlend > 0.05) { legAngWpn = wSin * 0.90; legAngShd = -wSin * 0.90; }
     else if (mech.y > 2.0) { legAngWpn = 0.48 + Math.sin(time * 3.5) * 0.08; legAngShd = 0.30 - Math.sin(time * 3.5) * 0.08; }
     else { legAngWpn = Math.sin(time * 2.4) * 0.04; legAngShd = -Math.sin(time * 2.4) * 0.04; }
 
-    mech.jLegL = legAngWpn; mech.jLegR = legAngShd; mech.jArm = armPitch; mech.jShd = shPitch; mech.jTorso = torsoTwist; mech.jWing = mech.wingOpen;
+    const effWing = mech.wingOpen + (meleePose ? meleePose.wingBoost : 0);
+    mech.jPitch = effPitch; mech.jBank = effBank;
+    mech.jLegL = legAngWpn; mech.jLegR = legAngShd; mech.jArm = armPitch; mech.jShd = shPitch; mech.jTorso = torsoTwist; mech.jWing = effWing;
 
     const useFirearm = mech.heldFirearm !== 'none' && mech.meleeT <= 0;
     modularLib.drawArticulatedModularMecha(
       (bucket, mat) => engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash: 0 }),
       mPart, mRoot, mTorso, KITS[currentKitKey],
       {
-        legAngWpn, legAngShd, legSplay: Math.abs(mech.bank) * 0.24 + (mech.isBraking ? 0.16 : 0),
+        legAngWpn, legAngShd,
+        legSplay: Math.abs(effBank) * 0.24 + (mech.isBraking ? 0.16 : 0) + (meleePose ? meleePose.legSplay : 0),
         headYaw: clamp(-meleeTorsoYaw * 0.4 - walkTorsoTwist * 0.5, -0.35, 0.35),
-        headPitch: clamp(-mech.pitch * 0.35, -0.25, 0.25),
+        headPitch: clamp(-effPitch * 0.35, -0.25, 0.25),
         plumeSway: Math.sin(time * 4.5) * 0.09,
-        plumePitch: mech.isFwdBoost ? -0.45 : mech.isBraking ? 0.18 : -0.05,
-        wingFlare: 0.10 + mech.wingOpen * 0.48, wingDrift: 0,
+        plumePitch: (mech.isFwdBoost || (meleePose && meleePose.jetOn)) ? -0.45 : mech.isBraking ? 0.18 : -0.05,
+        wingFlare: 0.10 + effWing * 0.48, wingDrift: 0,
         armPitch, armYaw, armRoll,
         preferMeleeMesh: !useFirearm,
         hideGlbWeapon: useFirearm,
@@ -693,10 +714,10 @@ function render() {
       engine.drawMesh(assets.gundam.saberBlade, _handMat, { outline: 0.012 });
     }
 
-    // Rear Mach Thruster Plumes (Boost / Hover)
-    if (mech.isFwdBoost || mech.y > 1.8) {
-      const len = (mech.isFwdBoost ? 3.2 : 1.55) * (0.88 + Math.random() * 0.22);
-      const w = mech.isFwdBoost ? 1.15 : 0.72;
+    // Rear Mach Thruster Plumes (Boost / Hover / Melee Boost-Slash!)
+    if (mech.isFwdBoost || mech.y > 1.8 || (meleePose && meleePose.jetOn)) {
+      const len = (mech.isFwdBoost ? 3.2 : (meleePose && meleePose.jetOn) ? 2.25 : 1.55) * (0.88 + Math.random() * 0.22);
+      const w = mech.isFwdBoost ? 1.15 : 0.80;
       for (const sx of [-0.28, 0.28]) {
         mat4Translate(mPart, mTorso, sx, 1.66, -0.98);
         mat4RotateX(mPart, mPart, -0.26);
@@ -758,8 +779,10 @@ function render() {
     const ptsO = [], ptsC = [];
     for (let i = 0; i <= segs; i++) {
       const t = i / segs, a = a0 + (a1 - a0) * t, taper = s.span > 5 ? 0.55 + 0.45 * Math.sin(t * Math.PI) : Math.sin(t * Math.PI);
-      ptsO.push({ x: s.x + Math.sin(a) * rad, y: s.y, z: s.z + Math.cos(a) * rad, w: s.width * taper });
-      ptsC.push({ x: s.x + Math.sin(a) * rad, y: s.y + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
+      const relA = (t - 0.5) * s.span * s.sweepDir;
+      const sy = Math.max(0.28, s.y + (s.tilt ? Math.sin(relA) * rad * s.tilt : 0));
+      ptsO.push({ x: s.x + Math.sin(a) * rad, y: sy, z: s.z + Math.cos(a) * rad, w: s.width * taper });
+      ptsC.push({ x: s.x + Math.sin(a) * rad, y: sy + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
     }
     pushRibbon(ptsO, s.col[0], s.col[1], s.col[2], alpha, s.width);
     pushRibbon(ptsC, 2.8, 2.8, 2.9, alpha, s.coreW);
@@ -795,8 +818,8 @@ function render() {
 const deg = (r) => `${Math.round(r * 180 / Math.PI)}°`;
 function updateTelemetryDOM() {
   document.getElementById('fps-tag').textContent = `${Math.round(fpsSmooth)} FPS`;
-  document.getElementById('j-pitch').textContent = deg(mech.pitch);
-  document.getElementById('j-bank').textContent = deg(mech.bank);
+  document.getElementById('j-pitch').textContent = deg(mech.jPitch ?? mech.pitch);
+  document.getElementById('j-bank').textContent = deg(mech.jBank ?? mech.bank);
   document.getElementById('j-legl').textContent = deg(mech.jLegL);
   document.getElementById('j-legr').textContent = deg(mech.jLegR);
   document.getElementById('j-torso').textContent = deg(mech.jTorso);
