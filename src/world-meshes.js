@@ -202,6 +202,63 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
+  // 7. Hardcore Night-Raid Climbable Flat-Top Desert Mesa Plateaus (Players & AI jump-jet onto top!)
+  function buildMesaPlateau(baseR, topR, height, seed = 0) {
+    const mb = new MeshBuilder();
+    const rockDark = [0.10, 0.085, 0.075];
+    const rockMid = [0.16, 0.135, 0.115];
+    const topSand = [0.22, 0.185, 0.155];
+    const strata = [0.13, 0.11, 0.095];
+
+    // Rugged octagonal terraced lower cliff base + upper sandstone plateau with crisp flat landable top!
+    mb.addCylinder(0, height * 0.30, 0, baseR * 1.06, baseR * 0.86, height * 0.60, 8, rockDark);
+    mb.addCylinder(0, height * 0.74, 0, baseR * 0.85, topR * 1.02, height * 0.44, 8, rockMid);
+    mb.addCylinder(0, height - 0.14, 0, topR * 1.01, topR * 0.96, 0.28, 8, topSand);
+    // Geological rock strata ribs & scree boulders around base
+    for (let i = 0; i < 6; i++) {
+      const a = seed + (i / 6) * Math.PI * 2 + 0.3;
+      const rr = baseR * (0.78 + (i % 2) * 0.14);
+      const bh = height * (0.36 + (i % 3) * 0.12);
+      mb.addFrustum(Math.cos(a) * rr, bh * 0.48, Math.sin(a) * rr, 3.6, 3.2, 1.8, 1.6, bh, strata, 0, 0.08, a, -0.06);
+    }
+    // Small rim boulders near edge of plateau (keep center clean for mechs!)
+    for (let i = 0; i < 3; i++) {
+      const a = seed + i * 2.1 + 0.5;
+      mb.addBevelBox(Math.cos(a) * (topR * 0.78), height + 0.28, Math.sin(a) * (topR * 0.78), 1.4, 0.62, 1.1, 0.18, rockMid, 0, 0, a, 0);
+    }
+    return mb.upload(gl);
+  }
+
+  // 8. Smoldering Destroyed Mecha Wreckage Hulk (stays on desert floor emitting rising black smoke & embers!)
+  function buildMechWreckage() {
+    const mb = new MeshBuilder();
+    const charDark = [0.05, 0.055, 0.065];
+    const steelMid = [0.12, 0.13, 0.15];
+    const ember = [1.0, 0.32, 0.08];
+    mb.addBevelBox(0, 0.42, 0, 2.1, 0.85, 1.6, 0.18, charDark, 0, 0.25, 0.3, -0.32);
+    mb.addBevelBox(1.15, 0.28, 0.55, 1.4, 0.45, 0.8, 0.12, steelMid, 0, -0.15, 0.85, 0.22);
+    mb.addBevelBox(-1.05, 0.32, -0.45, 1.2, 0.52, 0.9, 0.12, charDark, 0, 0.18, -0.65, -0.25);
+    mb.addBox(0.15, 0.62, 0.1, 0.65, 0.32, 0.55, ember, 2.2, 0.12, 0.4, -0.18);
+    mb.addCylinder(-0.5, 0.35, 0.7, 0.18, 0.12, 1.6, 6, steelMid, 0, 'z');
+    return mb.upload(gl);
+  }
+
+  // 9. Autonomous Hovering Intercept Drone (glowing tactical saucer/bit drone from video 00:06-00:18!)
+  function buildInterceptDrone() {
+    const mb = new MeshBuilder();
+    const hull = [0.16, 0.20, 0.26];
+    const core = [1.0, 1.0, 1.0];
+    mb.addCylinder(0, 0, 0, 0.72, 0.46, 0.34, 8, hull);
+    mb.addCylinder(0, -0.14, 0, 0.48, 0.66, 0.22, 8, [0.10, 0.12, 0.16]);
+    // 4 glowing radial thruster pods (tinted team cyan/blue or crimson/orange at draw time!)
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      mb.addBox(Math.cos(a) * 0.62, 0.04, Math.sin(a) * 0.62, 0.26, 0.16, 0.26, core, 2.4, 0, a, 0);
+    }
+    mb.addBox(0, 0.18, 0, 0.32, 0.14, 0.32, core, 2.8);
+    return mb.upload(gl);
+  }
+
   return {
     playerHelipad: buildHelipad(true),
     rivalHelipad: buildHelipad(false),
@@ -224,5 +281,10 @@ export function createWorldMeshes(gl) {
     rockM: buildRockMesh(7.6, 5.2, 6.8, 1.7),
     rockL: buildRockMesh(12.2, 8.2, 10.6, 2.9),
     mountainCliff: buildRockMesh(20.5, 14.5, 17.5, 4.1),
+    // Hardcore Combat Proving Ground Climbable Mesas, Wreckages & Intercept Drones
+    mesaPlateauL: buildMesaPlateau(11.4, 8.2, 6.2, 0.4),
+    mesaPlateauM: buildMesaPlateau(8.4, 5.8, 4.8, 1.9),
+    mechWreckage: buildMechWreckage(),
+    interceptDrone: buildInterceptDrone(),
   };
 }

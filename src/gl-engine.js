@@ -282,7 +282,7 @@ uniform vec4 uLightColInt[${MAX_LIGHTS}];
 out vec4 fragColor;
 
 void main() {
-  vec2 sampleUV = uOpenWorld > 0.5 ? (vWorldPos.xz / 92.0) : vUV;
+  vec2 sampleUV = uOpenWorld > 0.5 ? (vWorldPos.xz / 92.0) : (vWorldPos.xz / 72.0);
   vec3 baseCol = texture(uAlbedoTex, sampleUV).rgb;
   vec3 nMap = texture(uNormalTex, sampleUV).rgb * 2.0 - 1.0;
 
@@ -407,7 +407,7 @@ void main() {
 }
 `;
 
-// Volumetric 3D Effects Shader (Ribbons, Soft Lit Dust Puffs, Sparks, Rings, Laser Beams)
+// Volumetric 3D Effects Shader (Ribbons, Soft Dust, AAA Lit FBM Volumetric Smoke, Blackbody Fireballs & Crisp EMP Rings)
 const FX_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
@@ -417,10 +417,12 @@ layout(location=2) in vec4 aCol;
 uniform mat4 uVP;
 out vec2 vUV;
 out vec4 vCol;
+out vec3 vWorldPos;
 
 void main() {
   vUV = aUV;
   vCol = aCol;
+  vWorldPos = aPos;
   gl_Position = uVP * vec4(aPos, 1.0);
 }
 `;
@@ -429,12 +431,141 @@ const FX_FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
 in vec4 vCol;
-uniform int uMode; // 0 = ribbon/solid, 1 = soft radial smoke/dust puff, 2 = sharp glowing ring
+in vec3 vWorldPos;
+
+uniform int uMode; // 0 = ribbon, 1 = soft radial, 2 = glowing ring, 3 = AAA lit volumetric FBM smoke, 4 = AAA blackbody fireball, 5 = crisp EMP shock ring
+uniform float uTime;
+uniform vec2 uRes;
+uniform float uNear;
+uniform float uFar;
+uniform float uUseSoftDepth;
+uniform sampler2D uDepthTex;
+uniform int uLightCount;
+uniform vec4 uLightPosRad[${MAX_LIGHTS}];
+uniform vec4 uLightColInt[${MAX_LIGHTS}];
 
 out vec4 fragColor;
 
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.54;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
+    v += amp * vnoise(p);
+    p = rot * p * 2.04 + vec2(1.7, 9.2);
+    amp *= 0.5;
+  }
+  return v;
+}
+
+float linearizeDepth(float d) {
+  float z = d * 2.0 - 1.0;
+  return (2.0 * uNear * uFar) / max(0.001, (uFar + uNear - z * (uFar - uNear)));
+}
+
+float computeSoftDepth(float fadeRange) {
+  if (uUseSoftDepth < 0.5) return 1.0;
+  vec2 screenUV = gl_FragCoord.xy / max(vec2(1.0), uRes);
+  float sceneD = texture(uDepthTex, screenUV).r;
+  float sceneZ = linearizeDepth(sceneD);
+  float fragZ = linearizeDepth(gl_FragCoord.z);
+  return clamp((sceneZ - fragZ) / max(0.1, fadeRange), 0.0, 1.0);
+}
+
 void main() {
-  if (uMode == 1) {
+  if (uMode == 3) {
+    // AAA Lit Volumetric FBM Smoke / Sand Dust / Bead Missile Smoke
+    float seed = floor(vUV.x);
+    vec2 luv = vec2(vUV.x - seed, vUV.y);
+    vec2 d = luv * 2.0 - 1.0;
+    float r = length(d);
+    if (r > 1.0) discard;
+
+    float ang = seed * 1.37 + uTime * (0.28 + fract(seed * 0.19) * 0.25) * (mod(seed, 2.0) < 0.5 ? 1.0 : -1.0);
+    float cs = cos(ang), sn = sin(ang);
+    vec2 rp = mat2(cs, -sn, sn, cs) * d;
+    float n = fbm(rp * 2.35 + vec2(seed * 3.1, -uTime * 0.35));
+    float mask = smoothstep(1.0, 0.24, r + (n - 0.52) * 0.58);
+    if (mask < 0.02) discard;
+
+    // Volumetric pseudo-normal for directional moonlight + 24 dynamic point lights!
+    vec3 N = normalize(vec3(d.x * 0.72 + (n - 0.5) * 0.5, 0.78, d.y * 0.72));
+    vec3 Lmoon = normalize(vec3(-0.42, 0.72, -0.52));
+    float moonDiff = 0.52 + 0.48 * max(0.0, dot(N, Lmoon));
+    vec3 lit = vCol.rgb * (0.34 + 0.66 * moonDiff) * (0.82 + 0.36 * n);
+
+    for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+      if (i >= uLightCount) break;
+      vec3 lv = uLightPosRad[i].xyz - vWorldPos;
+      float dist = length(lv);
+      float rad = uLightPosRad[i].w * 1.15;
+      if (dist < rad) {
+        float att = 1.0 - dist / max(0.01, rad);
+        att = att * att * uLightColInt[i].a;
+        // Wrap diffuse lighting lets fire/thruster glow scatter richly through billowing smoke!
+        float wrap = clamp((dot(N, lv / max(0.01, dist)) + 0.55) / 1.55, 0.15, 1.0);
+        lit += vCol.rgb * uLightColInt[i].rgb * att * wrap * 1.05;
+      }
+    }
+
+    float softZ = computeSoftDepth(2.6);
+    fragColor = vec4(lit, clamp(vCol.a * mask * softZ, 0.0, 0.94));
+  } else if (uMode == 4) {
+    // AAA Blackbody Volumetric Fireball (white-hot core -> blazing orange -> dark billowing soot edge)
+    float seed = floor(vUV.x);
+    vec2 luv = vec2(vUV.x - seed, vUV.y);
+    vec2 d = luv * 2.0 - 1.0;
+    float r = length(d);
+    if (r > 1.0) discard;
+
+    float ang = seed * 2.13 + uTime * 1.25;
+    float cs = cos(ang), sn = sin(ang);
+    vec2 rp = mat2(cs, -sn, sn, cs) * d;
+    float n = fbm(rp * 2.8 + vec2(seed * 4.7, -uTime * 1.4));
+    float heat = clamp((1.0 - r * 0.96) * (0.68 + 0.68 * n) * vCol.a, 0.0, 1.4);
+    float edgeMask = smoothstep(0.08, 0.32, (1.0 - r) + (n - 0.5) * 0.52);
+    if (edgeMask < 0.02) discard;
+
+    // Multi-temperature blackbody ramp
+    vec3 soot   = vec3(0.09, 0.07, 0.07);
+    vec3 ember  = vec3(1.55, 0.24, 0.05) * vCol.rgb;
+    vec3 flame  = vec3(3.15, 1.02, 0.16) * vCol.rgb;
+    vec3 core   = vec3(4.20, 3.25, 1.65);
+
+    vec3 col = mix(soot, ember, smoothstep(0.10, 0.34, heat));
+    col = mix(col, flame, smoothstep(0.32, 0.68, heat));
+    col = mix(col, core,  smoothstep(0.68, 1.08, heat));
+
+    float softZ = computeSoftDepth(2.0);
+    float alpha = clamp(edgeMask * smoothstep(0.0, 0.22, vCol.a) * 0.96 * softZ, 0.0, 0.98);
+    fragColor = vec4(col, alpha);
+  } else if (uMode == 5) {
+    // Razor-Sharp Hardcore EMP / Blast Shockwave Ring (video 00:09 signature ring)
+    vec2 d = vUV * 2.0 - 1.0;
+    float r = length(d);
+    float outer = smoothstep(0.045, 0.0, abs(r - 0.91));
+    float innerGlow = smoothstep(0.24, 0.0, 0.91 - r) * step(r, 0.91) * 0.28;
+    float mask = outer + innerGlow;
+    if (mask < 0.01) discard;
+    fragColor = vec4(vCol.rgb * (outer * 1.65 + innerGlow), clamp(vCol.a * mask, 0.0, 1.0));
+  } else if (uMode == 1) {
     vec2 d = vUV * 2.0 - 1.0;
     float r2 = dot(d, d);
     if (r2 > 1.0) discard;
@@ -506,6 +637,8 @@ uniform float uChroma;
 uniform float uFlash;
 uniform float uSlowMo;
 uniform float uTime;
+uniform int uShockCount;
+uniform vec4 uShockwaves[4]; // xy = screen UV center, z = ring radius, w = refraction strength
 
 out vec4 fragColor;
 
@@ -515,20 +648,43 @@ vec3 aces(vec3 x) {
 
 void main() {
   vec2 uv = vUV;
+  float aspect = uRes.x / max(1.0, uRes.y);
+  vec2 shockDisp = vec2(0.0);
+  float shockRingGlow = 0.0;
+
+  // Optical Screen-Space Shockwave Refraction (EMP & Heavy Artillery Blasts!)
+  for (int i = 0; i < 4; i++) {
+    if (i >= uShockCount) break;
+    vec4 sw = uShockwaves[i];
+    vec2 delta = uv - sw.xy;
+    vec2 ad = vec2(delta.x * aspect, delta.y);
+    float dist = length(ad);
+    float band = 0.055;
+    float diff = dist - sw.z;
+    if (abs(diff) < band && dist > 0.0005) {
+      float fall = 1.0 - abs(diff) / band;
+      float wave = sin(fall * 3.14159265);
+      vec2 dir = normalize(ad);
+      shockDisp += vec2(dir.x / aspect, dir.y) * (diff / band) * wave * sw.w;
+      shockRingGlow += wave * sw.w * 7.5;
+    }
+  }
+  uv = clamp(uv + shockDisp, 0.001, 0.999);
+
   if (uPixelate > 0.5) {
     vec2 grid = vec2(600.0, 600.0 * (uRes.y / max(1.0, uRes.x)));
     uv = (floor(uv * grid) + 0.5) / grid;
   }
 
-  // Subtle chromatic aberration pulse on heavy impacts / BREAK / SPA
-  vec2 off = (uv - 0.5) * uChroma * 0.014;
-  float r = texture(uScene, uv + off).r;
+  // Subtle chromatic aberration pulse on heavy impacts / shockwaves / BREAK / SPA
+  vec2 off = (uv - 0.5) * uChroma * 0.014 + shockDisp * 0.45;
+  float r = texture(uScene, clamp(uv + off, 0.001, 0.999)).r;
   float g = texture(uScene, uv).g;
-  float b = texture(uScene, uv - off).b;
+  float b = texture(uScene, clamp(uv - off, 0.001, 0.999)).b;
   vec3 scene = vec3(r, g, b);
 
   vec3 bloom = texture(uBloom, uv).rgb;
-  vec3 col = scene + bloom * 0.92;
+  vec3 col = scene + bloom * 0.92 + vec3(0.85, 0.92, 1.0) * shockRingGlow;
 
   // Newtype Just-Evade / BREAK cool cyan-silver cinematic tint
   if (uSlowMo > 0.01) {
@@ -787,7 +943,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   // Dynamic FX streaming VAO/VBO (pos3 + uv2 + rgba4 = 9 floats per vertex)
   const fxVAO = gl.createVertexArray();
   const fxVBO = gl.createBuffer();
-  const FX_MAX_VERTS = 18000;
+  const FX_MAX_VERTS = 42000;
   const fxBuf = new Float32Array(FX_MAX_VERTS * 9);
   gl.bindVertexArray(fxVAO);
   gl.bindBuffer(gl.ARRAY_BUFFER, fxVBO);
@@ -928,8 +1084,8 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   }
 
   const isOpenWorld = arenaW >= 400;
-  const albedoTex = makeTex2D(TEX_SIZE, TEX_SIZE, albedoData, gl.LINEAR, isOpenWorld ? gl.REPEAT : gl.CLAMP_TO_EDGE);
-  const normalTex = makeTex2D(TEX_SIZE, TEX_SIZE, normalData, gl.LINEAR, isOpenWorld ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+  const albedoTex = makeTex2D(TEX_SIZE, TEX_SIZE, albedoData, gl.LINEAR, gl.REPEAT);
+  const normalTex = makeTex2D(TEX_SIZE, TEX_SIZE, normalData, gl.LINEAR, gl.REPEAT);
 
   // Real-time persistent scorched drift tracks & crater scorch decal canvas (1024x1024)!
   // In Open-World mode (1200x1200), this slides smoothly in a high-res 160m x 160m local window around the player!
@@ -970,9 +1126,11 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
   gl.bindVertexArray(null);
 
-  // ─── HDR SCENE + BLOOM FRAMEBUFFERS ──────────────────────────────────────────
+  // ─── HDR SCENE + DEPTH SNAPSHOT + BLOOM FRAMEBUFFERS ─────────────────────────
   let viewW = 1, viewH = 1;
-  let sceneFBO = null, sceneTex = null, depthRB = null;
+  let sceneFBO = null, sceneTex = null, depthTex = null;
+  let depthCopyFBO = null, depthCopyTex = null;
+  let hasDepthSnapshot = false;
   let bloomFBO = [null, null], bloomTex = [null, null];
   let bloomW = 1, bloomH = 1;
 
@@ -983,12 +1141,13 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     bloomW = Math.max(2, viewW >> 1);
     bloomH = Math.max(2, viewH >> 1);
 
-    const del = (f, t, r) => {
+    const del = (f, t, t2) => {
       if (f) gl.deleteFramebuffer(f);
       if (t) gl.deleteTexture(t);
-      if (r) gl.deleteRenderbuffer(r);
+      if (t2) gl.deleteTexture(t2);
     };
-    del(sceneFBO, sceneTex, depthRB);
+    del(sceneFBO, sceneTex, depthTex);
+    del(depthCopyFBO, depthCopyTex, null);
     del(bloomFBO[0], bloomTex[0], null);
     del(bloomFBO[1], bloomTex[1], null);
 
@@ -1001,13 +1160,26 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    depthRB = gl.createRenderbuffer();
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depthRB);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, viewW, viewH);
+    const makeDepthTex = () => {
+      const dt = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, dt);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, viewW, viewH, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return dt;
+    };
+    depthTex = makeDepthTex();
+    depthCopyTex = makeDepthTex();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRB);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTex, 0);
+
+    depthCopyFBO = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, depthCopyFBO);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthCopyTex, 0);
 
     for (let i = 0; i < 2; i++) {
       bloomFBO[i] = gl.createFramebuffer();
@@ -1022,6 +1194,17 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomTex[i], 0);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    hasDepthSnapshot = false;
+  }
+
+  // Zero-feedback-loop GPU blit of opaque scene depth into depthCopyTex for AAA Depth-Softened Particles!
+  function snapshotDepth() {
+    if (!sceneFBO || !depthCopyFBO) return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneFBO);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, depthCopyFBO);
+    gl.blitFramebuffer(0, 0, viewW, viewH, 0, 0, viewW, viewH, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
+    hasDepthSnapshot = true;
   }
 
   // Light uniform upload buffers
@@ -1143,11 +1326,43 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     fxPushVert(p2[0], p2[1], p2[2], 1, 1, r, g, b, a);
     fxPushVert(p3[0], p3[1], p3[2], 0, 1, r, g, b, a);
   }
-  function fxFlush(vp, mode, additive) {
+  function fxQuadSeeded(p0, p1, p2, p3, r, g, b, a, seedInt = 0) {
+    if (fxCount + 6 > FX_MAX_VERTS) return;
+    const s = Math.floor(seedInt) & 255;
+    const u0 = s + 0.001, u1 = s + 0.999;
+    fxPushVert(p0[0], p0[1], p0[2], u0, 0, r, g, b, a);
+    fxPushVert(p1[0], p1[1], p1[2], u1, 0, r, g, b, a);
+    fxPushVert(p2[0], p2[1], p2[2], u1, 1, r, g, b, a);
+    fxPushVert(p0[0], p0[1], p0[2], u0, 0, r, g, b, a);
+    fxPushVert(p2[0], p2[1], p2[2], u1, 1, r, g, b, a);
+    fxPushVert(p3[0], p3[1], p3[2], u0, 1, r, g, b, a);
+  }
+  let curTimeSec = 0;
+  let curNear = 0.5, curFar = 560.0;
+  function setCameraClip(near, far) { curNear = near; curFar = far; }
+
+  function fxFlush(vp, mode, additive, opts = {}) {
     if (fxCount === 0) return;
     gl.useProgram(fxProg.prog);
     gl.uniformMatrix4fv(fxProg.u.uVP, false, vp);
     gl.uniform1i(fxProg.u.uMode, mode);
+    if (fxProg.u.uTime !== undefined) gl.uniform1f(fxProg.u.uTime, opts.time ?? curTimeSec);
+    if (fxProg.u.uRes !== undefined) gl.uniform2f(fxProg.u.uRes, viewW, viewH);
+    if (fxProg.u.uNear !== undefined) gl.uniform1f(fxProg.u.uNear, curNear);
+    if (fxProg.u.uFar !== undefined) gl.uniform1f(fxProg.u.uFar, curFar);
+    const useSoft = (mode === 3 || mode === 4) && hasDepthSnapshot && (opts.softDepth !== false);
+    if (fxProg.u.uUseSoftDepth !== undefined) gl.uniform1f(fxProg.u.uUseSoftDepth, useSoft ? 1.0 : 0.0);
+    if (fxProg.u.uDepthTex !== undefined && depthCopyTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, depthCopyTex);
+      gl.uniform1i(fxProg.u.uDepthTex, 3);
+    }
+    if (mode === 3 && fxProg.u.uLightCount !== undefined) {
+      gl.uniform1i(fxProg.u.uLightCount, lightCount);
+      gl.uniform4fv(fxProg.u.uLightPosRad, lightPosRad);
+      gl.uniform4fv(fxProg.u.uLightColInt, lightColInt);
+    }
+
     gl.enable(gl.BLEND);
     if (additive) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
     else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1172,6 +1387,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   function beginScene(vp, camPos) {
     curVP = vp;
     curCamPos = camPos;
+    hasDepthSnapshot = false;
     if (decalDirty) {
       gl.bindTexture(gl.TEXTURE_2D, decalTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, decalCanvas);
@@ -1187,6 +1403,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   }
 
   function drawTerrain(timeSec = 0) {
+    curTimeSec = timeSec;
     gl.useProgram(terrainProg.prog);
     gl.uniformMatrix4fv(terrainProg.u.uVP, false, curVP);
     gl.uniform2f(terrainProg.u.uGroundOrigin, isOpenWorld ? curCamPos[0] : 0, isOpenWorld ? curCamPos[2] : 0);
@@ -1349,6 +1566,17 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.uniform1f(compositeProg.u.uFlash, postOpts.flash || 0);
     gl.uniform1f(compositeProg.u.uSlowMo, postOpts.slowMo || 0);
     gl.uniform1f(compositeProg.u.uTime, postOpts.time || 0);
+    const swList = postOpts.shockwaves || [];
+    const swCnt = Math.min(4, swList.length);
+    const swArr = new Float32Array(16);
+    for (let i = 0; i < swCnt; i++) {
+      swArr[i * 4] = swList[i].ux;
+      swArr[i * 4 + 1] = swList[i].uy;
+      swArr[i * 4 + 2] = swList[i].rad;
+      swArr[i * 4 + 3] = swList[i].str;
+    }
+    if (compositeProg.u.uShockCount !== undefined) gl.uniform1i(compositeProg.u.uShockCount, swCnt);
+    if (compositeProg.u.uShockwaves !== undefined) gl.uniform4fv(compositeProg.u.uShockwaves, swArr);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.bindVertexArray(null);
@@ -1368,7 +1596,10 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     drawPBRMesh,
     fxReset,
     fxQuad,
+    fxQuadSeeded,
     fxFlush,
+    snapshotDepth,
+    setCameraClip,
     stampDriftLine,
     stampScorchBlast,
     updateDecalCenter,

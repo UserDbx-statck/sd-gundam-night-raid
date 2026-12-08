@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 硬核夜战演示场 (AAA VFX & 3v3 High-Ground Proving Ground)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #05080e;
+      font-family: "DIN Alternate", "SF Mono", "PingFang SC", ui-monospace, monospace;
+      color: #e8f4fc;
+    }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #gl { z-index: 1; }
+    #hud { z-index: 10; pointer-events: none; }
+
+    /* Collapsible Top-Right Proving Ground Feature Toggle Drawer ([T] to hide for 95% pure screen!) */
+    #demo-drawer {
+      position: fixed; top: 12px; right: 14px; z-index: 30;
+      width: 268px;
+      background: rgba(6, 11, 18, 0.84);
+      border-left: 3px solid #ff9438;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      border-right: 1px solid rgba(255, 255, 255, 0.10);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+      padding: 10px 12px;
+      backdrop-filter: blur(6px);
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    #demo-drawer.collapsed {
+      width: auto;
+      padding: 6px 10px;
+    }
+    #demo-drawer.collapsed .drawer-body { display: none; }
+
+    .drawer-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: #ffad58;
+    }
+    .drawer-body {
+      margin-top: 8px; padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .t-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      font-size: 10.5px; color: #c4dce8;
+    }
+    .t-btn {
+      background: rgba(18, 28, 40, 0.9);
+      border: 1px solid rgba(120, 170, 200, 0.35);
+      color: #dff4ff;
+      font-family: inherit; font-size: 10px; font-weight: 900;
+      padding: 3px 8px; cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .t-btn:hover { background: rgba(34, 58, 82, 0.95); border-color: #64efff; }
+    .t-btn.on { background: rgba(24, 72, 92, 0.92); border-color: #64efff; color: #7ef4ff; }
+    .t-btn.warn { background: rgba(96, 48, 16, 0.90); border-color: #ff9c42; color: #ffd498; }
+    .btn-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 2px;
+    }
+    .key-guide {
+      margin-top: 4px; padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.10);
+      font-size: 9.5px; line-height: 1.55; color: #8cb2c8;
+    }
+    .key-guide b { color: #ffe4a0; }
+    .back-link {
+      display: block; text-align: center; text-decoration: none;
+      margin-top: 4px; padding: 4px 8px;
+      background: rgba(12, 22, 34, 0.85);
+      border: 1px solid rgba(100, 239, 255, 0.32);
+      color: #7ef4ff; font-size: 10px; font-weight: 900; letter-spacing: 1px;
+    }
+    .back-link:hover { background: rgba(24, 52, 74, 0.95); }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <canvas id="hud"></canvas>
+
+  <div id="demo-drawer">
+    <div class="drawer-head">
+      <span>HARDCORE DEMO // 逐项测试</span>
+      <button class="t-btn" id="btn-toggle-drawer">[T] 收起</button>
+    </div>
+    <div class="drawer-body">
+      <div class="t-row">
+        <span>视角模式</span>
+        <button class="t-btn on" id="btn-cam-mode">60° 视频硬核俯视</button>
+      </div>
+      <div class="t-row">
+        <span>AAA 体积烟火 &amp; 受光烟雾</span>
+        <button class="t-btn on" id="btn-aaa-vfx">ON</button>
+      </div>
+      <div class="t-row">
+        <span>冲击波空气折射扭曲</span>
+        <button class="t-btn on" id="btn-shockwave">ON</button>
+      </div>
+      <div class="t-row">
+        <span>战局规模 (高台抢点AI)</span>
+        <button class="t-btn on" id="btn-battle-mode">3v3 混战</button>
+      </div>
+      <div class="t-row">
+        <span>HUD 裸屏模式</span>
+        <button class="t-btn on" id="btn-hud-mode">极简裸屏</button>
+      </div>
+      <div class="btn-grid">
+        <button class="t-btn warn" id="btn-test-emp">一键 EMP 冲击波</button>
+        <button class="t-btn warn" id="btn-test-salvo">一键全员白烟导弹</button>
+        <button class="t-btn" id="btn-jump-mesa">跃上中央巨岩高台</button>
+        <button class="t-btn" id="btn-reset-arena">重置战场与残骸</button>
+      </div>
+      <div class="key-guide">
+        <b>WASD</b> 移动 · <b>Shift</b> 漂移滑行 · <b>Space</b> 跃上高台<br/>
+        <b>J</b> 实弹突击枪 · <b>L/F</b> 高爆重炮 · <b>K</b> 近战回能<br/>
+        <b>U</b> 零硬直白烟导弹 · <b>I</b> 自律无人机 · <b>H</b> EMP震荡波<br/>
+        <b>Tab/O</b> 切锁 · <b>T</b> 隐藏此面板 (95%纯战场)
+      </div>
+      <a class="back-link" href="./index.html">← 返回无限大世界主游戏</a>
+    </div>
+  </div>
+
+  <script type="module" src="./src/combat-demo.js"></script>
+</body>
+</html>

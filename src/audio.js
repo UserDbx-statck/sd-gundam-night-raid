@@ -338,10 +338,87 @@ export function createAudio() {
     sub.start(now); sub.stop(now + 0.17);
   }
 
+  function autocannon(pitchMul = 1.0, vol = 0.085) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime((1350 + Math.random() * 280) * pitchMul, now);
+    f.Q.value = 1.4;
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(195 * pitchMul, now);
+    sub.frequency.exponentialRampToValueAtTime(52, now + 0.055);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    src.connect(f); f.connect(g); sub.connect(g); g.connect(ctx.destination);
+    src.start(now); sub.start(now); src.stop(now + 0.07); sub.stop(now + 0.07);
+  }
+
+  function heavyCannon() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.24);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(1450, now);
+    f.frequency.exponentialRampToValueAtTime(140, now + 0.24);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sub.connect(g); src.connect(f); f.connect(g); g.connect(ctx.destination);
+    sub.start(now); src.start(now); sub.stop(now + 0.28); src.stop(now + 0.28);
+  }
+
+  function empPulse() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1480, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.34);
+    const ring = ctx.createOscillator();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(2400, now);
+    ring.frequency.exponentialRampToValueAtTime(620, now + 0.26);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    osc.connect(g); ring.connect(g); g.connect(ctx.destination);
+    osc.start(now); ring.start(now); osc.stop(now + 0.38); ring.stop(now + 0.38);
+  }
+
+  function metalRicochet() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    const base = 2200 + Math.random() * 1100;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.42, now + 0.055);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.045, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.065);
+  }
+
   return {
     unlock: ensure,
     setThruster,
     beam,
+    autocannon,
+    heavyCannon,
+    empPulse,
+    metalRicochet,
     megaBeam,
     saberSlash,
     hitImpact,
