@@ -159,8 +159,8 @@ const cam = {
 
 const input = {
   up: false, down: false, left: false, right: false,
-  hover: false, fireHeld: false,
-  dashQueued: false, meleeQueued: false, heavyQueued: false,
+  hover: false, attackHeld: false, attackQueued: false,
+  dashQueued: false,
   missileQueued: false, droneQueued: false, empQueued: false, reloadQueued: false,
 };
 
@@ -211,8 +211,15 @@ function makeMech(cfg) {
     bank: 0, pitch: 0, legSweep: 0, wingOpen: 0.4,
     walkPhase: 0, walkBlend: 0, isBraking: false, brakeT: 0, boostDir: 1,
     fireAimT: 0, recoilKick: 0, heldFirearm: 'rifle', muzzlePos: null,
-    handMat: null, activeWpnId: cfg.loadout?.build?.rifleId || 'rifle_01',
-    swapT: 0, swapDur: 0.24, swapToKind: 'rifle', swapLatched: true,
+    handMat: null,
+    heldSlot: (() => {
+      const fam = SD_WEAPON_CATALOG[cfg.loadout?.build?.weapon]?.family;
+      if (fam === 'cannon') return 'cannon';
+      if (fam === 'saber' || fam === 'halberd') return 'melee';
+      return 'rifle';
+    })(),
+    activeWpnId: cfg.loadout?.build?.weapon || cfg.loadout?.build?.rifleId || 'rifle_01',
+    swapT: 0, swapDur: 0.26, swapToKind: 'rifle', swapFromWpn: null, swapLatched: true,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
     stagger: 0, maxStagger: cfg.isBoss ? 220 : 140, staggeredT: 0, staggerMaxT: 3.5, staggerSparkT: 0, chillT: 0,
     boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
@@ -519,7 +526,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       spawnArmorDebris(target.x, target.y + 1.3, target.z, 10, getArmorDebrisTint(target), 0, 0, 19);
       addPopup(
         target.x, target.y + 2.5, target.z,
-        target.isBoss ? '⚡ BOSS STAGGER! [K] 处决' : (element === 'lightning' ? '⚡ EMP STAGGER!' : 'STAGGER! [K] 处决'),
+        target.isBoss ? '⚡ BOSS STAGGER! [J] 处决' : (element === 'lightning' ? '⚡ EMP STAGGER!' : 'STAGGER! [J] 处决'),
         '#ffe45e', true
       );
       if (attacker === player || target.isBoss) {
@@ -700,7 +707,46 @@ function deployInterceptDrones(shooter, count = 3) {
   }
 }
 
-// 5. Hardcore EXVS Melee Dash-Slash ([K]) — Zero-Ammo Gap Closer + Boost Refill + STAGGER EXECUTION!
+function getWeaponIdForSlot(mech, slot) {
+  const b = mech?.loadout?.build;
+  if (!b) return 'rifle_01';
+  if (slot === 'cannon') return b.cannonId || 'cannon_01';
+  if (slot === 'melee') return b.meleeId || 'long_saber';
+  return b.rifleId || 'rifle_01';
+}
+
+function switchPlayerWeapon(targetSlot, silent = false) {
+  if (!player || !player.alive) return;
+  if (player.heldSlot === targetSlot) return;
+  const prevWpn = getWeaponIdForSlot(player, player.heldSlot);
+  const nextWpn = getWeaponIdForSlot(player, targetSlot);
+  const nextFam = targetSlot === 'cannon' ? 'cannon' : targetSlot === 'melee' ? 'saber' : 'rifle';
+  player.swapFromWpn = prevWpn;
+  player.heldSlot = targetSlot;
+  if (player.loadout?.build) player.loadout.build.weapon = nextWpn;
+  player.heldFirearm = targetSlot === 'cannon' ? 'bazooka' : 'rifle';
+  player.swapDur = 0.28;
+  player.swapT = player.swapDur;
+  player.swapToKind = nextFam;
+  player.swapLatched = false;
+  player.fireAimT = 0;
+  player.meleeWindowT = 0;
+  hqRenderer.ensureWeaponLoaded(nextWpn);
+  if (!silent) {
+    audio.weaponSwap(nextFam);
+    const col = targetSlot === 'melee' ? [0.55, 2.35, 3.1] : targetSlot === 'cannon' ? [2.5, 1.7, 0.45] : [1.8, 2.2, 2.6];
+    spawnSparks(player.x, player.y + 1.32, player.z, 9, col, 12, true);
+  }
+}
+
+function cyclePlayerWeapon() {
+  if (!player || !player.alive) return;
+  const order = ['rifle', 'cannon', 'melee'];
+  const next = order[(order.indexOf(player.heldSlot) + 1) % order.length];
+  switchPlayerWeapon(next);
+}
+
+// 5. Hardcore EXVS Melee Dash-Slash ([J] when holding Blade, OR Auto-Draw Execution from Gun on Staggered Foe!)
 function findStaggerExecutionTarget(shooter, locked) {
   if (!shooter.isPlayer) return null;
   const maxExecRange = 17.5;
@@ -717,10 +763,14 @@ function findStaggerExecutionTarget(shooter, locked) {
 }
 
 function triggerMelee(shooter, target) {
-  const prevKind = shooter.activeWpnId ? SD_WEAPON_CATALOG[shooter.activeWpnId]?.family : null;
-  if (prevKind && prevKind !== 'saber' && prevKind !== 'halberd' && shooter.isPlayer) {
+  if (shooter.isPlayer && shooter.heldSlot !== 'melee') {
+    // Auto quick-draw melee blade for seamless gun-to-blade Stagger Execution!
+    const nextWpn = getWeaponIdForSlot(shooter, 'melee');
+    shooter.heldSlot = 'melee';
+    if (shooter.loadout?.build) shooter.loadout.build.weapon = nextWpn;
+    shooter.swapT = 0;
     audio.weaponSwap('saber');
-    spawnSparks(shooter.x, shooter.y + 1.25, shooter.z, 8, [0.55, 2.35, 3.1], 12, true);
+    spawnSparks(shooter.x, shooter.y + 1.30, shooter.z, 10, [0.55, 2.35, 3.1], 14, true);
   }
 
   const elId = shooter.loadout?.build?.element || 'none';
@@ -1072,25 +1122,40 @@ function stepPlayer(dt) {
     }
   }
 
-  // Zero-Lock Simultaneous Weapons — Disciplined Hardcore Mag/Reload Cadence!
-  if (input.fireHeld && player.fireCd <= 0 && player.reloadT <= 0 && player.ammo > 0) {
-    player.fireCd = 0.125;
-    player.ammo--;
-    if (player.ammo <= 0) {
-      player.reloadT = player.reloadDur;
-      audio.reloadClick(false);
+  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Dispatches by Currently Held Weapon (Rifle / Cannon / Blade)!
+  // Bonus: Close-Range Auto-Draw Execution! Even while holding a gun or reloading, pressing [J] near a STAGGERED foe auto-draws blade & executes!
+  const execReady = findStaggerExecutionTarget(player, locked);
+  if (input.attackQueued && execReady && player.meleeT <= 0.04) {
+    input.attackQueued = false;
+    triggerMelee(player, execReady);
+  } else if (player.heldSlot === 'melee') {
+    if (input.attackQueued) {
+      input.attackQueued = false;
+      if (player.meleeT <= 0.04) triggerMelee(player, locked);
     }
-    fireAutocannon(player, locked);
-  }
-  if (input.heavyQueued) {
-    input.heavyQueued = false;
-    if (player.heCd <= 0 && player.heReloadT <= 0 && player.heAmmo > 0) {
-      player.heCd = 0.58; player.heAmmo--;
-      if (player.heAmmo <= 0) {
-        player.heReloadT = player.heReloadDur;
+  } else if (player.heldSlot === 'cannon') {
+    if (input.attackQueued || input.attackHeld) {
+      input.attackQueued = false;
+      if (player.heCd <= 0 && player.heReloadT <= 0 && player.heAmmo > 0) {
+        player.heCd = 0.58; player.heAmmo--;
+        if (player.heAmmo <= 0) {
+          player.heReloadT = player.heReloadDur;
+          audio.reloadClick(false);
+        }
+        fireHeavyCannon(player, locked);
+      }
+    }
+  } else {
+    // Held Rifle: Rapid Autocannon Suppression
+    if (input.attackQueued) input.attackQueued = false;
+    if (input.attackHeld && player.fireCd <= 0 && player.reloadT <= 0 && player.ammo > 0) {
+      player.fireCd = 0.125;
+      player.ammo--;
+      if (player.ammo <= 0) {
+        player.reloadT = player.reloadDur;
         audio.reloadClick(false);
       }
-      fireHeavyCannon(player, locked);
+      fireAutocannon(player, locked);
     }
   }
   if (input.missileQueued) {
@@ -1106,10 +1171,6 @@ function stepPlayer(dt) {
       player.droneEnergy -= 10; player.droneCd = 1.5;
       deployInterceptDrones(player, 2);
     }
-  }
-  if (input.meleeQueued) {
-    input.meleeQueued = false;
-    if (player.meleeT <= 0.04) triggerMelee(player, locked);
   }
   if (input.empQueued) {
     input.empQueued = false;
@@ -1765,9 +1826,15 @@ function drawMechGLB(m) {
 
   const b = m.loadout?.build;
   const useFirearm = m.meleeT <= 0 && m.meleeWindowT <= 0 && aiming;
-  const activeWpnId = useFirearm
-    ? (m.heldFirearm === 'bazooka' ? (b?.cannonId || 'cannon_01') : (b?.rifleId || 'rifle_01'))
-    : (m.meleeT > 0 || m.meleeWindowT > 0 ? (b?.meleeId || 'saber_01') : (b?.weapon || b?.rifleId || 'rifle_01'));
+  let activeWpnId;
+  if (m.isPlayer) {
+    const slotWpn = getWeaponIdForSlot(m, m.heldSlot);
+    activeWpnId = (swapPose && !swapPose.swapDone && m.swapFromWpn) ? m.swapFromWpn : slotWpn;
+  } else {
+    activeWpnId = useFirearm
+      ? (m.heldFirearm === 'bazooka' ? (b?.cannonId || 'cannon_01') : (b?.rifleId || 'rifle_01'))
+      : (m.meleeT > 0 || m.meleeWindowT > 0 ? (b?.meleeId || 'saber_01') : (b?.weapon || b?.rifleId || 'rifle_01'));
+  }
   m.activeWpnId = activeWpnId;
 
   const anim = {
@@ -2081,6 +2148,8 @@ function renderHud() {
       heReloadT: player.heReloadT, heReloadDur: player.heReloadDur,
       missiles: player.missiles, droneEnergy: player.droneEnergy,
       empCd: player.empCd, empMaxCd: player.empMaxCd,
+      heldSlot: player.heldSlot,
+      meleeLabel: SD_WEAPON_CATALOG[getWeaponIdForSlot(player, 'melee')]?.short || '军刀',
       canExecute: !!execTarget,
     } : null,
     showTelemetry: !settings.minimalHud,
@@ -2103,26 +2172,18 @@ function setKey(code, down) {
   else if (code === 'KeyA' || code === 'ArrowLeft') input.left = down;
   else if (code === 'KeyD' || code === 'ArrowRight') input.right = down;
   else if (code === 'Space') input.hover = down;
-  else if (code === 'KeyJ') input.fireHeld = down;
+  else if (code === 'KeyJ') {
+    input.attackHeld = down;
+    if (down) input.attackQueued = true;
+  }
   else if (down && (code === 'ShiftLeft' || code === 'ShiftRight')) input.dashQueued = true;
-  else if (down && (code === 'KeyL' || code === 'KeyF')) input.heavyQueued = true;
-  else if (down && code === 'KeyK') input.meleeQueued = true;
+  else if (down && (code === 'KeyK' || code === 'KeyQ')) cyclePlayerWeapon();
+  else if (down && code === 'Digit1') switchPlayerWeapon('rifle');
+  else if (down && code === 'Digit2') switchPlayerWeapon('cannon');
+  else if (down && code === 'Digit3') switchPlayerWeapon('melee');
   else if (down && code === 'KeyU') input.missileQueued = true;
   else if (down && code === 'KeyI') input.droneQueued = true;
-  else if (down && code === 'KeyQ' && player && player.alive) {
-    const b = player.loadout?.build;
-    if (b) {
-      const curFam = SD_WEAPON_CATALOG[b.weapon]?.family;
-      const nextId = curFam === 'rifle' ? (b.cannonId || 'cannon_03') : curFam === 'cannon' ? (b.meleeId || 'long_saber') : (b.rifleId || 'rifle_03');
-      const nextFam = SD_WEAPON_CATALOG[nextId]?.family || 'rifle';
-      b.weapon = nextId;
-      player.swapT = 0.30; player.swapDur = 0.30; player.swapToKind = nextFam;
-      player.fireAimT = 0;
-      audio.weaponSwap(nextFam);
-      spawnSparks(player.x, player.y + 1.35, player.z, 8, [0.55, 2.35, 3.1], 11);
-    }
-  }
-  else if (down && code === 'KeyH') input.empQueued = true;
+  else if (down && (code === 'KeyL' || code === 'KeyH')) input.empQueued = true;
   else if (down && code === 'KeyR') input.reloadQueued = true;
   else if (down && (code === 'Tab' || code === 'KeyO')) cycleLockTarget();
   else if (down && code === 'KeyT') toggleDrawer();

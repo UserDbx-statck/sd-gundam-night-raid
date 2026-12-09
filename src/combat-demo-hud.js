@@ -26,6 +26,12 @@ function drawWeaponIcon(ctx, kind, x, y, sc, col) {
       ctx.moveTo(5, oy - 2); ctx.lineTo(10, oy); ctx.lineTo(5, oy + 2); ctx.closePath();
       ctx.fill();
     }
+  } else if (kind === 'blade') {
+    ctx.beginPath();
+    ctx.moveTo(-13, 3); ctx.lineTo(-7, 3); ctx.lineTo(-7, -3); ctx.lineTo(-5, -3);
+    ctx.lineTo(-5, -1.5); ctx.lineTo(13, -1.5); ctx.lineTo(16, 0.5); ctx.lineTo(-5, 2);
+    ctx.lineTo(-5, 3.5); ctx.lineTo(-13, 3.5); ctx.closePath();
+    ctx.fill();
   } else if (kind === 'drone') {
     ctx.beginPath();
     ctx.moveTo(0, -5); ctx.lineTo(6, 0); ctx.lineTo(0, 5); ctx.lineTo(-6, 0); ctx.closePath();
@@ -130,8 +136,8 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     // Execution Prompt Pill directly below broken target!
     if (lk.staggered) {
       const txt = lk.canExecute
-        ? `⚡ [K] 破防处决 (${lk.staggerTimeLeft.toFixed(1)}s)`
-        : `⚡ STAGGER 靠近 [K] 处决 (${lk.staggerTimeLeft.toFixed(1)}s)`;
+        ? `⚡ [J] 破防处决 (${lk.staggerTimeLeft.toFixed(1)}s)`
+        : `⚡ STAGGER 靠近 [J] 处决 (${lk.staggerTimeLeft.toFixed(1)}s)`;
       ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
       const tw = ctx.measureText(txt).width + 14 * s;
       const py = r + 14 * s;
@@ -188,8 +194,8 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
       ctx.fillStyle = b.canExecute ? '#fff49c' : '#ffd258';
       ctx.fillText(
         b.canExecute
-          ? `⚡ BOSS 破防瘫痪！立即按 [K] 发动处决斩 (${b.staggerTimeLeft.toFixed(1)}s) ⚡`
-          : `⚡ BOSS STAGGER! 贴近 17m 内按 [K] 处决 (${b.staggerTimeLeft.toFixed(1)}s)`,
+          ? `⚡ BOSS 破防瘫痪！立即按 [J] 发动处决斩 (${b.staggerTimeLeft.toFixed(1)}s) ⚡`
+          : `⚡ BOSS STAGGER! 贴近 17m 内按 [J] 处决 (${b.staggerTimeLeft.toFixed(1)}s)`,
         w * 0.5, stY + 16 * s
       );
     }
@@ -211,22 +217,23 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
   }
   ctx.restore();
 
-  // 5. BOTTOM-RIGHT VIDEO-STYLE COMPACT MILITARY INSTRUMENT CLUSTER!
+  // 5. BOTTOM-RIGHT VIDEO-STYLE COMPACT MILITARY INSTRUMENT CLUSTER (With Active 3-Weapon Slot Highlight!)
   if (hud.player) {
     const pl = hud.player;
-    const baseX = w - 278 * s;
-    const baseY = h - 98 * s;
+    const held = pl.heldSlot || 'rifle';
+    const baseX = w - 294 * s;
+    const baseY = h - 118 * s;
     const cx = baseX + 36 * s;
-    const cy = baseY + 48 * s;
+    const cy = baseY + 56 * s;
     const rad = 28 * s;
 
     ctx.save();
     // Subtle dark vignette plate behind cluster only (no heavy borders!)
-    const grd = ctx.createRadialGradient(baseX + 125 * s, baseY + 45 * s, 12 * s, baseX + 125 * s, baseY + 45 * s, 165 * s);
-    grd.addColorStop(0, 'rgba(6, 9, 14, 0.56)');
+    const grd = ctx.createRadialGradient(baseX + 135 * s, baseY + 54 * s, 14 * s, baseX + 135 * s, baseY + 54 * s, 178 * s);
+    grd.addColorStop(0, 'rgba(6, 9, 14, 0.62)');
     grd.addColorStop(1, 'rgba(6, 9, 14, 0.0)');
     ctx.fillStyle = grd;
-    ctx.fillRect(baseX - 24 * s, baseY - 18 * s, 295 * s, 118 * s);
+    ctx.fillRect(baseX - 24 * s, baseY - 18 * s, 316 * s, 138 * s);
 
     // Outer segmented Boost / Thermal Arc (Red-White tactical look from video 00:00-00:18!)
     const startA = Math.PI * 0.72;
@@ -266,79 +273,114 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillStyle = empPct >= 0.99 ? '#7ef4ff' : '#ff9442';
     ctx.fillRect(cx - 20 * s, cy + rad + 12 * s, 40 * s * empPct, 2.5 * s);
 
-    // RIGHT STACK: Altitude + 4-Weapon Minimal White/Amber Telemetry (Exact video layout!)
+    // RIGHT STACK: Altitude + Aux Systems + 3 Switchable Primary Weapons ([1] Rifle / [2] Cannon / [3] Blade)!
     const sx = baseX + 86 * s;
-    const rx = baseX + 258 * s;
+    const rx = baseX + 274 * s;
+    const rowW = rx - sx + 8 * s;
 
-    // Row 1: Altitude Meter (`▲ 12m`) + Drone Energy Bar (`40`)
+    const drawActiveRowBg = (yTop, isActive, accent) => {
+      if (!isActive) return;
+      ctx.fillStyle = 'rgba(20, 56, 76, 0.42)';
+      ctx.fillRect(sx - 6 * s, yTop, rowW, 18 * s);
+      ctx.fillStyle = accent;
+      ctx.fillRect(sx - 6 * s, yTop, 3 * s, 18 * s);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.0 * s;
+      ctx.strokeRect(sx - 6 * s, yTop, rowW, 18 * s);
+    };
+
+    // Row 1: Altitude (`▲ 12m`) + Drone (`[I]`) + Missiles (`[U]`) compact telemetry
     ctx.textAlign = 'left';
-    ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", monospace`;
+    ctx.font = `900 ${Math.round(10 * s)}px "SF Mono", monospace`;
     ctx.fillStyle = pl.alt >= 4 ? '#7ef4ff' : 'rgba(225, 238, 248, 0.85)';
-    ctx.fillText(`▲ ${String(pl.alt).padStart(2, ' ')}m`, sx, baseY + 12 * s);
+    ctx.fillText(`▲${String(pl.alt).padStart(2, ' ')}m`, sx, baseY + 12 * s);
 
-    // Segmented drone bar
-    const droneSegs = 10;
-    const droneFill = Math.round((pl.droneEnergy / 40) * droneSegs);
-    for (let i = 0; i < droneSegs; i++) {
-      ctx.fillStyle = i < droneFill ? '#eaf6ff' : 'rgba(255,255,255,0.20)';
-      ctx.fillRect(sx + 54 * s + i * 7.2 * s, baseY + 7 * s, 5 * s, 6.5 * s);
-    }
+    drawWeaponIcon(ctx, 'missile', sx + 44 * s, baseY + 10 * s, 0.78 * s, pl.missiles > 0 ? '#d8ecff' : '#6c7c8c');
+    ctx.fillStyle = pl.missiles > 0 ? '#d8ecff' : '#ff6a52';
+    ctx.fillText(String(pl.missiles).padStart(2, '0'), sx + 58 * s, baseY + 12 * s);
+
+    drawWeaponIcon(ctx, 'drone', sx + 88 * s, baseY + 10 * s, 0.82 * s, pl.droneEnergy >= 10 ? '#9beeff' : '#6c7c8c');
+    ctx.fillStyle = pl.droneEnergy >= 10 ? '#eaf6ff' : '#ff6a52';
+    ctx.fillText(String(Math.floor(pl.droneEnergy)).padStart(2, '0'), sx + 98 * s, baseY + 12 * s);
+
     ctx.textAlign = 'right';
-    ctx.fillStyle = pl.droneEnergy >= 10 ? '#ffffff' : '#ff6a52';
-    ctx.fillText(String(Math.floor(pl.droneEnergy)).padStart(2, '0'), rx, baseY + 12 * s);
+    ctx.fillStyle = 'rgba(150, 198, 224, 0.82)';
+    ctx.fillText('[K/Q] 切武器', rx, baseY + 12 * s);
 
-    // Row 2: Shoulder Micro-Missiles (`[U]`)
-    drawWeaponIcon(ctx, 'missile', sx + 10 * s, baseY + 29 * s, 0.88 * s, pl.missiles > 0 ? '#eef6ff' : '#7a8a98');
-    const misSegs = 8;
-    const misFill = Math.ceil((pl.missiles / 16) * misSegs);
-    for (let i = 0; i < misSegs; i++) {
-      ctx.fillStyle = i < misFill ? '#d6ecff' : 'rgba(255,255,255,0.18)';
-      ctx.fillRect(sx + 54 * s + i * 9 * s, baseY + 26 * s, 6.5 * s, 4.5 * s);
-    }
-    ctx.textAlign = 'right';
-    ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", monospace`;
-    ctx.fillStyle = pl.missiles > 0 ? '#eef6ff' : '#ff6a52';
-    ctx.fillText(String(pl.missiles).padStart(2, '0'), rx, baseY + 31 * s);
-
-    // Row 3: Rapid Autocannon (`[J]  30 / 360`) with live reload progress bar!
-    drawWeaponIcon(ctx, 'rifle', sx + 14 * s, baseY + 49 * s, 1.0 * s, pl.reloadT > 0 ? '#ff9d48' : '#ffffff');
+    // Row 2: [1] Rapid Rifle (`[J]` when active!)
+    const rActive = held === 'rifle';
+    drawActiveRowBg(baseY + 23 * s, rActive, '#7ef4ff');
+    ctx.globalAlpha = rActive ? 1.0 : 0.48;
+    ctx.textAlign = 'left';
+    ctx.font = `900 ${Math.round(9.5 * s)}px "SF Mono", monospace`;
+    ctx.fillStyle = rActive ? '#7ef4ff' : '#9bb4c8';
+    ctx.fillText('1', sx, baseY + 35 * s);
+    drawWeaponIcon(ctx, 'rifle', sx + 26 * s, baseY + 32 * s, 0.92 * s, pl.reloadT > 0 ? '#ff9d48' : '#ffffff');
     if (pl.reloadT > 0) {
       const rPct = 1 - Math.max(0, Math.min(1, pl.reloadT / Math.max(0.1, pl.reloadDur || 1.25)));
       ctx.fillStyle = 'rgba(255, 160, 72, 0.22)';
-      ctx.fillRect(sx + 38 * s, baseY + 46 * s, 66 * s, 6 * s);
+      ctx.fillRect(sx + 50 * s, baseY + 29 * s, 68 * s, 6 * s);
       ctx.fillStyle = '#ff9d48';
-      ctx.fillRect(sx + 38 * s, baseY + 46 * s, 66 * s * rPct, 6 * s);
+      ctx.fillRect(sx + 50 * s, baseY + 29 * s, 68 * s * rPct, 6 * s);
     }
     ctx.textAlign = 'right';
-    ctx.font = `900 ${Math.round(13.5 * s)}px "DIN Alternate", "SF Mono", monospace`;
+    ctx.font = `900 ${Math.round(12.5 * s)}px "DIN Alternate", "SF Mono", monospace`;
     ctx.fillStyle = pl.reloadT > 0 ? '#ff9d48' : '#ffffff';
-    ctx.fillText(pl.reloadT > 0 ? 'RELOAD' : `${String(pl.ammo).padStart(2, '0')} / ${pl.reserveAmmo}`, rx, baseY + 51 * s);
+    ctx.fillText(pl.reloadT > 0 ? 'RELOAD' : `${String(pl.ammo).padStart(2, '0')} / ${pl.reserveAmmo}`, rx, baseY + 35 * s);
+    ctx.globalAlpha = 1.0;
 
-    // Row 4: Heavy HE Cannon (`[L/F]  4 / 24`) with Amber Shell Pips & Reload Progress!
+    // Row 3: [2] Heavy HE Cannon (`[J]` when active!)
+    const cActive = held === 'cannon';
+    drawActiveRowBg(baseY + 46 * s, cActive, '#ffae42');
+    ctx.globalAlpha = cActive ? 1.0 : 0.48;
+    ctx.textAlign = 'left';
+    ctx.font = `900 ${Math.round(9.5 * s)}px "SF Mono", monospace`;
+    ctx.fillStyle = cActive ? '#ffbe42' : '#9bb4c8';
+    ctx.fillText('2', sx, baseY + 58 * s);
     const maxHe = pl.maxHeAmmo || 4;
-    drawWeaponIcon(ctx, 'cannon', sx + 14 * s, baseY + 69 * s, 0.92 * s, pl.heReloadT > 0 ? '#ff6b42' : '#ff9c42');
+    drawWeaponIcon(ctx, 'cannon', sx + 26 * s, baseY + 55 * s, 0.88 * s, pl.heReloadT > 0 ? '#ff6b42' : '#ff9c42');
     if (pl.heReloadT > 0) {
       const hrPct = 1 - Math.max(0, Math.min(1, pl.heReloadT / Math.max(0.1, pl.heReloadDur || 1.85)));
       ctx.fillStyle = 'rgba(255, 110, 62, 0.22)';
-      ctx.fillRect(sx + 38 * s, baseY + 66 * s, 66 * s, 6 * s);
+      ctx.fillRect(sx + 50 * s, baseY + 52 * s, 68 * s, 6 * s);
       ctx.fillStyle = '#ff7638';
-      ctx.fillRect(sx + 38 * s, baseY + 66 * s, 66 * s * hrPct, 6 * s);
+      ctx.fillRect(sx + 50 * s, baseY + 52 * s, 68 * s * hrPct, 6 * s);
     } else {
       const pipW = Math.min(11, 56 / maxHe);
       for (let i = 0; i < maxHe; i++) {
         ctx.fillStyle = i < pl.heAmmo ? '#ff9838' : 'rgba(255, 152, 56, 0.22)';
-        ctx.fillRect(sx + 38 * s + i * (pipW + 3.5) * s, baseY + 65 * s, pipW * s, 8 * s);
+        ctx.fillRect(sx + 50 * s + i * (pipW + 3.5) * s, baseY + 51 * s, pipW * s, 8 * s);
       }
     }
     ctx.textAlign = 'right';
     ctx.font = `900 ${Math.round(12 * s)}px "DIN Alternate", "SF Mono", monospace`;
     ctx.fillStyle = pl.heReloadT > 0 ? '#ff7638' : '#ff9c42';
-    ctx.fillText(pl.heReloadT > 0 ? 'LOAD' : `${String(pl.heAmmo).padStart(2, '0')} / ${pl.heReserve}`, rx, baseY + 71 * s);
+    ctx.fillText(pl.heReloadT > 0 ? 'LOAD' : `${String(pl.heAmmo).padStart(2, '0')} / ${pl.heReserve}`, rx, baseY + 58 * s);
+    ctx.globalAlpha = 1.0;
 
-    // Execution-Ready Golden Pill above bottom-right cluster when a staggered enemy is in [K] range!
+    // Row 4: [3] Melee Blade (`[J]` when active — Zero Ammo + Boost Refill!)
+    const mActive = held === 'melee';
+    drawActiveRowBg(baseY + 69 * s, mActive, '#ffe45e');
+    ctx.globalAlpha = mActive || pl.canExecute ? 1.0 : 0.52;
+    ctx.textAlign = 'left';
+    ctx.font = `900 ${Math.round(9.5 * s)}px "SF Mono", monospace`;
+    ctx.fillStyle = mActive ? '#ffe45e' : '#9bb4c8';
+    ctx.fillText('3', sx, baseY + 81 * s);
+    drawWeaponIcon(ctx, 'blade', sx + 26 * s, baseY + 78 * s, 0.90 * s, mActive || pl.canExecute ? '#ffe45e' : '#d6ecff');
+    ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+    ctx.fillStyle = mActive ? '#fff2a6' : '#cfe6f6';
+    ctx.fillText(pl.meleeLabel || '太刀', sx + 48 * s, baseY + 81 * s);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = mActive ? '#7ef4ff' : '#8cb2ca';
+    ctx.fillText('∞ 回推进', rx, baseY + 81 * s);
+    ctx.globalAlpha = 1.0;
+
+    // Execution-Ready Golden Pill above bottom-right cluster when a staggered enemy is in [J] auto-draw range!
     if (pl.canExecute) {
       const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 18);
-      const exTxt = '⚡ [K] 处决就绪 · 命中回满推进';
+      const exTxt = held === 'melee'
+        ? '⚡ [J] 破防处决就绪 · 命中回满推进'
+        : '⚡ [J] 自动拔刀处决就绪 · 命中回满推进';
       ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
       const exW = ctx.measureText(exTxt).width + 16 * s;
       const exX = rx - exW;
