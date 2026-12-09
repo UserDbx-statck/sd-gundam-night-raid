@@ -258,6 +258,78 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
+  // 10. Labyrinth v1 Interactive Prop: Explosive Energy Barrel (Hex dark frame + glowing orange plasma core!)
+  function buildEnergyBarrel() {
+    const mb = new MeshBuilder();
+    const steel = [0.09, 0.10, 0.13];
+    const trim = [0.18, 0.20, 0.24];
+    const core = [1.0, 0.38, 0.08];
+    mb.addCylinder(0, 0.35, 0, 0.72, 0.72, 0.70, 6, steel);
+    mb.addCylinder(0, 1.85, 0, 0.72, 0.72, 0.70, 6, steel);
+    mb.addCylinder(0, 1.10, 0, 0.62, 0.62, 0.85, 6, core, 2.2);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      mb.addBox(Math.cos(a) * 0.68, 1.10, Math.sin(a) * 0.68, 0.16, 2.15, 0.16, trim, 0, 0, a, 0);
+    }
+    mb.addCylinder(0, 2.24, 0, 0.50, 0.45, 0.12, 6, trim);
+    return mb.upload(gl);
+  }
+
+  // 11. Labyrinth v1 Interactive Prop: Shield Generator Pylon / Destructible Cover Pillar (Dark obelisk + glowing cyan core!)
+  function buildShieldPylon() {
+    const mb = new MeshBuilder();
+    const base = [0.07, 0.09, 0.12];
+    const armor = [0.13, 0.16, 0.21];
+    const crystal = [0.18, 0.85, 1.0];
+    mb.addCylinder(0, 0.45, 0, 1.25, 0.96, 0.90, 6, base);
+    mb.addFrustum(0, 2.15, 0, 1.55, 1.55, 1.18, 1.18, 2.6, armor);
+    mb.addCylinder(0, 3.65, 0, 0.48, 0.28, 1.75, 6, crystal, 2.1);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      mb.addBox(Math.cos(a) * 0.74, 2.9, Math.sin(a) * 0.74, 0.24, 2.8, 0.42, base, 0, 0, -a, 0);
+    }
+    return mb.upload(gl);
+  }
+
+  // 12. Labyrinth v1 Emerald-Green Extraction Portal Gate (Sci-fi arch + glowing green threshold!)
+  function buildExtractionGate() {
+    const mb = new MeshBuilder();
+    const frame = [0.08, 0.11, 0.14];
+    const glow = [0.16, 1.0, 0.56];
+    mb.addCylinder(0, 0.15, 0, 3.4, 3.2, 0.30, 8, frame);
+    mb.addBox(-2.2, 2.4, 0, 0.65, 4.6, 0.85, frame);
+    mb.addBox( 2.2, 2.4, 0, 0.65, 4.6, 0.85, frame);
+    mb.addBox(0, 4.7, 0, 5.1, 0.68, 0.92, frame);
+    // Glowing emerald energy archway trim
+    mb.addBox(-1.82, 2.4, 0, 0.18, 4.2, 0.35, glow, 2.2);
+    mb.addBox( 1.82, 2.4, 0, 0.18, 4.2, 0.35, glow, 2.2);
+    mb.addBox(0, 4.32, 0, 3.8, 0.20, 0.35, glow, 2.2);
+    return mb.upload(gl);
+  }
+
+  // 13. Labyrinth v1 Fast Quad-Leg Skirmisher Hound (Placeholder until user's skirmisher_hound.glb arrives!)
+  function buildSkirmisherHound() {
+    const mb = new MeshBuilder();
+    const hull = [0.12, 0.14, 0.18];
+    const dark = [0.06, 0.07, 0.09];
+    const visor = [1.0, 0.18, 0.14];
+    // Sleek crouched torso + predatory angular head
+    mb.addBevelBox(0, 1.02, 0, 1.05, 0.62, 1.85, 0.14, hull);
+    mb.addBevelBox(0, 1.18, 1.12, 0.72, 0.44, 0.78, 0.10, dark, 0, 0.18, 0, 0);
+    mb.addBox(0, 1.20, 1.50, 0.56, 0.14, 0.12, visor, 2.4);
+    // 4 crouched mechanical legs
+    for (const sx of [-0.62, 0.62]) {
+      for (const sz of [0.68, -0.68]) {
+        mb.addBox(sx, 0.58, sz, 0.24, 0.88, 0.30, dark, 0, sz > 0 ? -0.22 : 0.25, 0, 0);
+        mb.addBox(sx, 0.16, sz + (sz > 0 ? 0.14 : -0.14), 0.28, 0.22, 0.44, hull);
+      }
+    }
+    // Twin rear mini-thrusters
+    mb.addCylinder(-0.28, 1.12, -1.05, 0.16, 0.10, 0.42, 6, dark, 0, 'z');
+    mb.addCylinder( 0.28, 1.12, -1.05, 0.16, 0.10, 0.42, 6, dark, 0, 'z');
+    return mb.upload(gl);
+  }
+
   return {
     playerHelipad: buildHelipad(true),
     rivalHelipad: buildHelipad(false),
@@ -285,5 +357,10 @@ export function createWorldMeshes(gl) {
     mesaPlateauM: buildMesaPlateau(8.4, 5.8, 4.8, 1.9),
     mechWreckage: buildMechWreckage(),
     interceptDrone: buildInterceptDrone(),
+    // Night Raid Labyrinth v1 Interactive Props & Skirmisher Hound
+    energyBarrel: buildEnergyBarrel(),
+    shieldPylon: buildShieldPylon(),
+    extractionGate: buildExtractionGate(),
+    skirmisherHound: buildSkirmisherHound(),
   };
 }

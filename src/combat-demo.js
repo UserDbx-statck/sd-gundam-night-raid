@@ -15,7 +15,7 @@ import {
 import { createGLEngine } from './gl-engine.js';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
-import { createWorldMeshes } from './world-meshes.js';
+import { createWorldMeshes } from './world-meshes.js?v=lab1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
@@ -24,6 +24,7 @@ import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
 } from './custom-loadout.js';
+import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
@@ -78,13 +79,8 @@ function showLootToast(drop) {
   lootToastTimer = setTimeout(() => el.classList.remove('show'), 9000);
 }
 
-// ─── CLIMBABLE 3D MESA PLATEAUS & DESERT COVER PROPS ─────────────────────────
-const MESAS = [
-  { id: 'center', x: 0,   z: -4,  baseR: 11.4, wallR: 9.8, topR: 8.2, height: 6.2, mesh: 'mesaPlateauL', yaw: 0.25 },
-  { id: 'west',   x: -36, z: 14,  baseR: 8.8,  wallR: 7.6, topR: 6.2, height: 4.8, mesh: 'mesaPlateauM', yaw: 1.4 },
-  { id: 'east',   x: 38,  z: -18, baseR: 8.8,  wallR: 7.6, topR: 6.2, height: 4.8, mesh: 'mesaPlateauM', yaw: 2.6 },
-  { id: 'north',  x: -14, z: -38, baseR: 11.4, wallR: 9.8, topR: 8.2, height: 6.2, mesh: 'mesaPlateauL', yaw: 4.1 },
-];
+// ─── CLIMBABLE 3D MESA PLATEAUS & DESERT COVER PROPS (Dynamic per Labyrinth Room!) ──
+let MESAS = LABYRINTH_ROOMS.room1_outpost.mesas.map((m) => ({ ...m }));
 
 const ROCK_PROPS = [
   { x: 24,  z: 28,  r: 3.4, h: 3.2, mesh: 'rockS', yaw: 0.6 },
@@ -192,9 +188,48 @@ let debris = [];       // 3D tumbling physical armor plate shards with ground bo
 let rings = [];        // Ground/air EMP & shockwave rings
 let shockwaves = [];   // Optical screen-space refraction rings passed to COMPOSITE_FS
 let bossBeams = [];    // Active Boss mega sniper beams & ground warning zones
+let barrels = [];      // Labyrinth v1: Explosive Energy Barrels (shoot/slash to blast & stagger enemies!)
+let pylons = [];       // Labyrinth v1: Shield Generator Pylons & Destructible Boss Cover Pillars!
+let echoStrikes = [];  // Phantom Echo delayed afterimage slash triggers (phantom_echo chip!)
 let wreckages = [];    // Persistent destroyed mech hulks emitting rising black smoke!
 let popups = [];
 let lights = [];
+
+// ─── 《夜袭奇境 v1》ROGUELIKE LABYRINTH RUN STATE ─────────────────────────────
+const lab = {
+  difficulty: 'N1',
+  roomId: 'room1_outpost',
+  roomNum: 1,
+  roomName: 'ROOM 1/4 · 前哨突围战',
+  sp: 0,
+  bonusSp: 0,
+  greedyWaves: 0,
+  modules: { weapon: 0, propulsion: 0, defense: 0, firecontrol: 0 },
+  chips: new Set(),
+  exitOpen: false,
+  exitX: 44,
+  exitZ: -28,
+  exitHoldT: 0,
+  exitNeed: 0.8,
+  safeTimer: 32,
+  reinforceT: 10.0,
+  orbital: {
+    active: false,
+    phase: 'cooldown', // 'cooldown' | 'track' | 'lock' | 'fire'
+    t: 0,
+    strikeCount: 0,
+    tx: 0,
+    tz: 0,
+    beamLife: 0,
+    beamMax: 0.48,
+    intervals: [7.0, 5.0, 3.5, 2.2, 1.3],
+  },
+  hangarOpen: false,
+  pendingChips: [],
+  pickedChip: false,
+  parryBadgeT: 0,
+  evadeBadgeT: 0,
+};
 
 let time = 0;
 let hitstop = 0;
@@ -337,82 +372,274 @@ function makeMech(cfg) {
     aiWantHighGround: Math.random() < 0.55,
     aiBurstLeft: 0, aiBurstGap: 0.6 + Math.random() * 0.9,
     bossPhase: 1,
-    bossAct: null, // null | 'sniper_charge' | 'leap_slam'
+    bossAct: null, // null | 'sniper_charge' | 'leap_slam' | 'parry_swing' | 'laser_sweep'
     bossActT: 0, bossActDur: 1.15, bossActYaw: 0, bossActTx: 0, bossActTz: 0, bossSpecCd: 3.4,
+    parryWinT: 0,
+    evadeBuffT: 0,
+    shieldBreakBuffT: 0,
+    iaidoPerfectT: 0,
+    role: cfg.role || 'grunt',
     dryClickT: 0,
-    scale: cfg.scale ?? 1.06, radius: cfg.isBoss ? 2.25 : 1.35, alive: true,
+    scale: cfg.scale ?? 1.06, radius: cfg.isBoss ? 2.55 : (cfg.role === 'bastion' ? 1.85 : cfg.role === 'hound' ? 1.15 : 1.35), alive: true,
   };
 }
 
-function spawnPhaseWave(phaseNum) {
-  mission.phase = phaseNum;
-  mission.state = 'active';
-  mission.transitionT = 0;
+function applyLabyrinthModulesToPlayer() {
+  if (!player || !player.loadout?.build) return;
+  const b = player.loadout.build;
+  const mods = lab.modules;
 
-  let enemyConfigs = [];
-  if (phaseNum === 1) {
-    // Phase 1: Outpost Vanguard Sweep (2 Shielded Scouts -> teaches Shield vs HP weapon triangle!)
-    enemyConfigs = settings.battleMode === '3v3'
-      ? [
-          { name: 'OBSIDIAN-01', loadout: ENEMY_GRUNT_LOADOUT_A, x: 18, y: 1.0, z: -12, yaw: -0.6, hp: 560, shield: 220, startMesa: null },
-          { name: 'VANGUARD-02', loadout: ENEMY_GRUNT_LOADOUT_B, x: -20, y: 1.0, z: -18, yaw: 0.5, hp: 600, shield: 240, startMesa: MESAS[0] },
-        ]
-      : [
-          { name: 'OBSIDIAN-01', loadout: ENEMY_GRUNT_LOADOUT_A, x: 6, y: 1.0, z: -12, yaw: -0.3, hp: 580, shield: 240, startMesa: null },
-        ];
-    setMissionBanner('PHASE 1 / 3 · 前哨清剿', '重炮 [2] 破蓝盾 · 步枪 [1] 削血条 · 太刀 [3] 双克并回推进', '#7ef4ff', 4.0);
-  } else if (phaseNum === 2) {
-    // Phase 2: Mesa High-Ground Elite Assault + Tactical Resupply Airdrop!
-    for (const m of mechs) if (m.team === 'player' && m.alive) m.hp = Math.min(m.maxHp, m.hp + 260);
-    resupplyPlayer(60, 4, 6, '📦 补给空投 +60步枪 +4重炮 +6导弹');
-    enemyConfigs = settings.battleMode === '3v3'
-      ? [
-          { name: 'AEGIS-01', loadout: ENEMY_GRUNT_LOADOUT_B, x: 0, y: 12, z: -4, yaw: 0.2, hp: 660, shield: 380, startMesa: MESAS[0] },
-          { name: 'OBSIDIAN-02', loadout: ENEMY_GRUNT_LOADOUT_A, x: 34, y: 12, z: -14, yaw: -0.8, hp: 620, shield: 340, startMesa: MESAS[2] },
-          { name: 'VANGUARD-03', loadout: ENEMY_GRUNT_LOADOUT_B, x: -32, y: 12, z: 10, yaw: 0.9, hp: 640, shield: 340, startMesa: MESAS[1] },
-        ]
-      : [
-          { name: 'AEGIS-01', loadout: ENEMY_GRUNT_LOADOUT_B, x: 0, y: 12, z: -4, yaw: 0.2, hp: 700, shield: 400, startMesa: MESAS[0] },
-        ];
-    setMissionBanner('PHASE 2 / 3 · 高地精英增援', '重装护盾小队夺取岩台！切重炮/太刀碎盾！', '#ffbe42', 3.6);
+  // 1. Weapon Module (Lv.0 -> Lv.4: visibly upgrades 3D rifles, cannons & sabers up to 6.4m Odachi!)
+  const wLv = clamp(mods.weapon, 0, 4);
+  const rSeq = ['rifle_01', 'rifle_02', 'rifle_03', 'rifle_04', 'rifle_04'];
+  const cSeq = ['cannon_01', 'cannon_02', 'cannon_03', 'cannon_04', 'cannon_04'];
+  const mSeq = ['saber_01', 'saber_02', 'saber_03', 'saber_04', 'long_saber'];
+  b.rifleId = rSeq[wLv];
+  b.cannonId = cSeq[wLv];
+  b.meleeId = mSeq[wLv];
+  if (player.heldSlot === 'rifle') { b.weapon = b.rifleId; player.activeWpnId = b.rifleId; }
+  else if (player.heldSlot === 'cannon') { b.weapon = b.cannonId; player.activeWpnId = b.cannonId; }
+  else { b.weapon = b.meleeId; player.activeWpnId = b.meleeId; }
+  hqRenderer.ensureWeaponLoaded(b.rifleId);
+  hqRenderer.ensureWeaponLoaded(b.cannonId);
+  hqRenderer.ensureWeaponLoaded(b.meleeId);
+
+  // 2. Propulsion Module (Lv.2 visibly equips Crimson Crystal Wings + Backpack!)
+  if (mods.propulsion >= 2) {
+    b.backpack = 'crimson';
+    b.wings = 'crimson';
+  }
+  // 3. Defense Module (Lv.2 visibly equips Crimson Arm Shield!)
+  if (mods.defense >= 2) {
+    b.shield = 'crimson';
+  }
+
+  // Recompute balanced stats (strictly controlled scaling — skill chips do the heavy lifting!)
+  const baseStats = computeLoadoutStats(b);
+  baseStats.meleeDmgMul *= (1 + wLv * 0.08);
+  baseStats.rangedDmgMul *= (1 + wLv * 0.08);
+  baseStats.cannonDmgMul *= (1 + wLv * 0.08);
+  baseStats.staggerMul *= (1 + wLv * 0.07);
+  player.stats = baseStats;
+
+  const newMaxBoost = Math.round(100 + mods.propulsion * 30);
+  player.maxBoost = newMaxBoost;
+  player.boost = Math.min(newMaxBoost, player.boost + 25);
+
+  const newMaxHp = Math.round((baseStats.maxHp || 1000) + mods.defense * 220);
+  const hpGain = Math.max(0, newMaxHp - player.maxHp);
+  player.maxHp = newMaxHp;
+  player.hp = Math.min(newMaxHp, player.hp + hpGain);
+
+  const ammoMul = 1 + (mods.firecontrol >= 1 ? 0.35 : 0);
+  player.maxMissiles = 12 + (mods.firecontrol >= 1 ? 6 : 0);
+  player.reserveAmmo = Math.min(Math.round(240 * ammoMul), Math.max(player.reserveAmmo, Math.round(150 * ammoMul)));
+  player.heReserve = Math.min(Math.round(20 * ammoMul), Math.max(player.heReserve, Math.round(12 * ammoMul)));
+}
+
+function spawnLabyrinthEnemy(ec) {
+  const diff = DIFFICULTY_PRESETS[lab.difficulty] || DIFFICULTY_PRESETS.N1;
+  const mesaObj = ec.onMesa !== undefined ? MESAS[ec.onMesa] : null;
+  const sx = ec.x;
+  const sz = ec.z;
+  const sy = mesaObj ? (mesaObj.height + 0.9) : 1.0;
+
+  let cfg;
+  if (ec.role === 'warlord_boss') {
+    cfg = {
+      name: 'WARLORD-BOSS', role: 'warlord_boss', isBoss: true,
+      loadout: ENEMY_CRIMSON_BOSS_LOADOUT,
+      x: sx, y: sy + 9, z: sz, yaw: 0.1,
+      hp: diff.bossHp, shield: diff.bossShield,
+      scale: 2.15, startMesa: mesaObj,
+    };
+  } else if (ec.role === 'bastion') {
+    cfg = {
+      name: 'BASTION-ELITE', role: 'bastion',
+      loadout: ENEMY_GRUNT_LOADOUT_B,
+      x: sx, y: sy + 5, z: sz, yaw: 0.2,
+      hp: Math.round((ec.hp || 820) * diff.enemyHpMul),
+      shield: Math.round((ec.shield || 480) * diff.enemyHpMul),
+      scale: 1.56, startMesa: mesaObj,
+    };
+  } else if (ec.role === 'samurai') {
+    cfg = {
+      name: 'SAMURAI-ELITE', role: 'samurai',
+      loadout: ENEMY_CRIMSON_BOSS_LOADOUT,
+      x: sx, y: sy + 5, z: sz, yaw: -0.3,
+      hp: Math.round((ec.hp || 740) * diff.enemyHpMul),
+      shield: Math.round((ec.shield || 300) * diff.enemyHpMul),
+      scale: 1.24, startMesa: mesaObj,
+    };
+  } else if (ec.role === 'hound') {
+    cfg = {
+      name: 'SKIRMISHER', role: 'hound',
+      loadout: ENEMY_GRUNT_LOADOUT_A,
+      x: sx, y: sy, z: sz, yaw: 0.4,
+      hp: Math.round((ec.hp || 310) * diff.enemyHpMul),
+      shield: 0,
+      scale: 0.95, startMesa: null,
+    };
   } else {
-    // Phase 3: CRIMSON SOVEREIGN BOSS DROP!
-    for (const m of mechs) if (m.team === 'player' && m.alive) m.hp = Math.min(m.maxHp, m.hp + 340);
-    resupplyPlayer(60, 5, 6, '📦 决战补给 +60步枪 +5重炮');
-    audio.warnBeep();
-    enemyConfigs = settings.battleMode === '3v3'
-      ? [
-          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.72, startMesa: MESAS[0] },
-          { name: 'ROYAL-GUARD', loadout: ENEMY_GRUNT_LOADOUT_B, x: 26, y: 12, z: -12, yaw: -0.6, hp: 520, shield: 240, startMesa: MESAS[2] },
-        ]
-      : [
-          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.72, startMesa: MESAS[0] },
-        ];
-    setMissionBanner('WARNING // 赤曜领主降临', '躲避红线狙击与跳斩预警圈 · 破盾破防后贴脸 [J] 处决！', '#ff5248', 4.4);
+    cfg = {
+      name: 'VANGUARD-GRUNT', role: 'grunt',
+      loadout: Math.random() < 0.5 ? ENEMY_GRUNT_LOADOUT_A : ENEMY_GRUNT_LOADOUT_B,
+      x: sx, y: sy + 3, z: sz, yaw: -0.4,
+      hp: Math.round((ec.hp || 480) * diff.enemyHpMul),
+      shield: Math.round((ec.shield || 200) * diff.enemyHpMul),
+      scale: 1.06, startMesa: mesaObj,
+    };
+  }
+  const nm = makeMech({ team: 'enemy', ...cfg });
+  mechs.push(nm);
+  spawnShockwave(sx, Math.max(0.8, sampleGroundHeight(sx, sz, sy) + 0.5), sz, cfg.isBoss ? 14 : 7, 0.018, [0.55, 1.9, 2.6], 0.30, false, 0.4, false);
+  return nm;
+}
+
+function detonateBarrel(b, attacker) {
+  if (!b || !b.alive) return;
+  b.alive = false;
+  spawnHardcoreExplosion(b.x, b.y + 0.8, b.z, true);
+  for (const m of mechs) {
+    if (!m.alive) continue;
+    const d = Math.hypot(m.x - b.x, m.z - b.z);
+    if (d <= 11.5 + m.radius) {
+      const falloff = 1 - (d / (12.5 + m.radius)) * 0.45;
+      const isFoe = m.team === 'enemy';
+      const dmg = Math.round((isFoe ? 280 : 65) * falloff);
+      damageMech(m, dmg, attacker || player, {
+        kx: ((m.x - b.x) / (d || 1)) * 28,
+        kz: ((m.z - b.z) / (d || 1)) * 28,
+        staggerDmg: isFoe ? Math.round(115 * falloff) : 15,
+        isHeavy: true, weaponKind: 'cannon', element: 'fire',
+        hitX: m.x, hitY: m.y + 1.2, hitZ: m.z,
+      });
+    }
+  }
+  // Chain-detonate any adjacent barrel within 10m!
+  for (const other of barrels) {
+    if (other.alive && other.id !== b.id && Math.hypot(other.x - b.x, other.z - b.z) < 10.5) {
+      setTimeout(() => detonateBarrel(other, attacker), 140);
+    }
+  }
+}
+
+function damagePylon(py, dmg, attacker) {
+  if (!py || !py.alive) return;
+  py.hp -= dmg;
+  spawnSparks(py.x, py.y + 2.2, py.z, 8, [0.42, 2.1, 2.8], 18, true);
+  if (py.hp <= 0) {
+    py.alive = false;
+    spawnHardcoreExplosion(py.x, py.y + 1.4, py.z, false);
+    spawnArmorDebris(py.x, py.y + 2.0, py.z, 10, [0.35, 0.85, 1.0], 0, 0, 18);
+    if (py.kind === 'shield_gen') {
+      // Breaking a Shield Generator Pylon shocks nearby shielded enemies!
+      for (const e of getEnemiesOf('player')) {
+        if (Math.hypot(e.x - py.x, e.z - py.z) < 34) {
+          e.shield = Math.max(0, e.shield - 140);
+          e.stagger = Math.min(e.maxStagger, e.stagger + 48);
+        }
+      }
+      if (attacker === player) audio.staggerBreak();
+    }
+  }
+}
+
+function loadLabyrinthRoom(roomId) {
+  const room = LABYRINTH_ROOMS[roomId] || LABYRINTH_ROOMS.room1_outpost;
+  const diff = DIFFICULTY_PRESETS[lab.difficulty] || DIFFICULTY_PRESETS.N1;
+  lab.roomId = room.id;
+  lab.roomNum = room.roomNum;
+  lab.roomName = room.name;
+  lab.exitOpen = false;
+  lab.exitHoldT = 0;
+  lab.exitX = room.exitPos ? room.exitPos[0] : 0;
+  lab.exitZ = room.exitPos ? room.exitPos[1] : -42;
+  lab.safeTimer = Math.max(10, Math.round(diff.safeTimeSec * 0.52)); // Overtime countdown once Exit opens!
+  lab.reinforceT = 9.5;
+  lab.greedyWaves = 0;
+  lab.bonusSp = 0;
+  lab.orbital = {
+    active: false, phase: 'cooldown', t: 2.2, strikeCount: 0,
+    tx: 0, tz: 0, beamLife: 0, beamMax: 0.48,
+    intervals: [7.0, 5.0, 3.5, 2.2, 1.3],
+  };
+  lab.hangarOpen = false;
+
+  engine.clearDecals();
+  projectiles = []; missiles = []; drones = []; slashes = []; swordWaves = [];
+  arcBolts = []; afterimages = []; bossBeams = []; echoStrikes = [];
+  smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = []; wreckages = [];
+
+  MESAS = room.mesas.map((m) => ({ ...m }));
+  barrels = (room.barrels || []).map((b) => ({
+    id: nextId++, x: b.x, y: sampleGroundHeight(b.x, b.z, 10), z: b.z, hp: 35, alive: true,
+  }));
+  pylons = (room.pylons || []).map((p) => ({
+    id: nextId++, x: p.x, y: sampleGroundHeight(p.x, p.z, 10), z: p.z,
+    kind: p.kind || 'shield_gen', hp: p.hp || 200, maxHp: p.hp || 200, alive: true,
+  }));
+
+  // Keep player & allies, clear previous room enemies
+  mechs = mechs.filter((m) => m.team === 'player');
+  if (player) {
+    player.alive = true;
+    player.x = -16; player.z = 26; player.y = 0.9;
+    player.vx = 0; player.vy = 0; player.vz = 0;
+    player.moveYaw = Math.PI * 0.92; player.aimYaw = Math.PI * 0.92;
+    player.boost = player.maxBoost;
+    if (room.healPct) player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * room.healPct));
+    player.ammo = player.maxAmmo;
+    player.heAmmo = player.maxHeAmmo;
+    player.missiles = player.maxMissiles;
+  }
+  for (const ally of mechs) {
+    if (ally.isPlayer) continue;
+    ally.alive = true;
+    ally.hp = Math.max(ally.hp, Math.round(ally.maxHp * 0.75));
+    ally.x = ally.name === 'WING-COBALT' ? -28 : 14;
+    ally.z = 24; ally.y = 0.9; ally.vx = 0; ally.vz = 0;
   }
 
-  for (const ec of enemyConfigs) {
-    const nm = makeMech({ team: 'enemy', ...ec });
-    mechs.push(nm);
-    spawnShockwave(ec.x, Math.max(0.8, sampleGroundHeight(ec.x, ec.z, ec.y) + 0.5), ec.z, ec.isBoss ? 15 : 9, 0.024, ec.isBoss ? [2.8, 0.45, 0.25] : [0.55, 1.9, 2.6], 0.38, ec.isBoss);
+  for (const ec of room.enemies) spawnLabyrinthEnemy(ec);
+  // Default FREE-AIM (un-locked! Press [Tab] anytime to hard-lock Boss/Elite/Pylon!)
+  lockedId = -1;
+  mission.phase = room.roomNum;
+  mission.maxPhase = 4;
+  mission.state = 'active';
+  setMissionBanner(room.name, room.sub, room.isBossRoom ? '#ff5248' : '#7ef4ff', 4.2);
+  if (room.isBossRoom) audio.warnBeep();
+  cam.x = player ? player.x : 0;
+  cam.z = player ? player.z : 0;
+}
+
+function spawnGreedyReinforcement() {
+  lab.greedyWaves++;
+  const edgeAng = Math.random() * Math.PI * 2;
+  const rx = clamp(Math.cos(edgeAng) * 32, -50, 50);
+  const rz = clamp(Math.sin(edgeAng) * 28, -40, 32);
+  if (lab.greedyWaves % 2 === 0) {
+    spawnLabyrinthEnemy({ role: 'samurai', x: rx, z: rz, hp: 620, shield: 260 });
+    spawnLabyrinthEnemy({ role: 'hound', x: rx + 6, z: rz - 4, hp: 300, shield: 0 });
+  } else {
+    spawnLabyrinthEnemy({ role: 'grunt', x: rx, z: rz, hp: 460, shield: 180 });
+    spawnLabyrinthEnemy({ role: 'hound', x: rx - 5, z: rz + 5, hp: 300, shield: 0 });
   }
-  const bossOrFirst = mechs.find((m) => m.team === 'enemy' && m.alive && m.isBoss) || mechs.find((m) => m.team === 'enemy' && m.alive);
-  if (bossOrFirst) lockedId = bossOrFirst.id;
+  lab.bonusSp++;
+  audio.warnBeep();
 }
 
 function initBattle(clearField = true, startPhase = 1) {
   hideMissionModal();
-  if (clearField) {
-    engine.clearDecals();
-    wreckages = [];
-  }
-  projectiles = []; missiles = []; drones = []; slashes = []; swordWaves = []; arcBolts = []; afterimages = []; bossBeams = [];
-  smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = [];
-  mechs = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
+  const hEl = document.getElementById('hangar-modal');
+  if (hEl) hEl.classList.remove('show');
+  lab.hangarOpen = false;
+  lab.sp = 0;
+  lab.bonusSp = 0;
+  lab.modules = { weapon: 0, propulsion: 0, defense: 0, firecontrol: 0 };
+  lab.chips = new Set();
 
-  mission.phase = startPhase;
-  mission.state = 'active';
-  mission.transitionT = 0;
+  mechs = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
   mission.elapsed = 0;
   mission.kills = 0;
   mission.executions = 0;
@@ -421,33 +648,40 @@ function initBattle(clearField = true, startPhase = 1) {
 
   elemVfx.clear();
   const latestSaved = loadSavedLoadout();
-  const pStats = computeLoadoutStats(latestSaved.build);
-  hqRenderer.ensureWeaponLoaded(latestSaved.build.rifleId);
-  hqRenderer.ensureWeaponLoaded(latestSaved.build.cannonId);
-  hqRenderer.ensureWeaponLoaded(latestSaved.build.meleeId);
-
+  // Start Room 1 with Tier-I weapons (upgrading live via SP in Field Hangar!) while preserving user's paint & element!
+  const runBuild = { ...latestSaved.build };
+  if (startPhase >= 3) {
+    // Quick Boss Test button gives Lv.3 weapons + Wings + Shield so Boss duel feels epic immediately!
+    lab.modules = { weapon: 4, propulsion: 2, defense: 2, firecontrol: 1 };
+    lab.chips.add('evade_iaido');
+    lab.chips.add('perfect_iaido');
+  } else {
+    runBuild.wings = 'none';
+    runBuild.shield = 'none';
+  }
+  const pStats = computeLoadoutStats(runBuild);
   player = makeMech({
     team: 'player', isPlayer: true, name: 'VANGUARD-01',
-    loadout: { build: latestSaved.build, colors: latestSaved.colors },
+    loadout: { build: runBuild, colors: latestSaved.colors },
     stats: pStats,
-    x: -18, y: 0.9, z: 22, yaw: Math.PI * 0.85,
-    hp: pStats.maxHp, maxBoost: pStats.maxBoost, empMaxCd: 4.5 * pStats.empCdMul,
+    x: -16, y: 0.9, z: 26, yaw: Math.PI * 0.92,
+    hp: pStats.maxHp, maxBoost: 100, empMaxCd: 4.5,
   });
   mechs.push(player);
+  applyLabyrinthModulesToPlayer();
 
   if (settings.battleMode === '3v3') {
     mechs.push(makeMech({
       team: 'player', name: 'WING-COBALT', loadout: ALLY_LOADOUT_A,
-      x: -30, y: 0.9, z: 10, yaw: Math.PI * 0.75, hp: 880,
+      x: -28, y: 0.9, z: 24, yaw: Math.PI * 0.85, hp: 880,
     }));
     mechs.push(makeMech({
       team: 'player', name: 'WING-SAGE', loadout: ALLY_LOADOUT_B,
-      x: 16, y: 0.9, z: 24, yaw: Math.PI * 1.15, hp: 880,
+      x: 14, y: 0.9, z: 24, yaw: Math.PI * 1.05, hp: 880,
     }));
   }
 
-  spawnPhaseWave(startPhase);
-  cam.x = player.x; cam.z = player.z;
+  loadLabyrinthRoom(startPhase >= 3 ? 'room4_boss' : 'room1_outpost');
 }
 
 // ─── AAA 5-BEAT VFX SPAWNERS (threejs-aaa-vfx-builder style!) ─────────────────
@@ -685,25 +919,156 @@ function spawnHardcoreExplosion(x, y, z, big = false) {
 // ─── COMBAT ACTIONS (ZERO-LOCK SIMULTANEOUS AC6 WARFARE!) ─────────────────────
 function getEnemiesOf(team) { return mechs.filter((m) => m.alive && m.team !== team); }
 
+// Default FREE-AIM (lockedId === -1): returns hard-locked enemy/pylon ONLY when explicitly locked via [Tab]!
 function getLockedTargetForPlayer() {
+  if (lockedId < 0) return null;
   const cur = mechs.find((m) => m.id === lockedId && m.alive && m.team === 'enemy');
   if (cur) return cur;
-  let best = null, bestD = 1e9;
+  const py = pylons.find((p) => p.id === lockedId && p.alive && p.kind === 'shield_gen');
+  if (py) return py;
+  lockedId = -1;
+  return null;
+}
+
+// Gentle ±16° forward-cone soft aim assist when in Free-Aim mode (keeps pure-keyboard 8-way effortless without pulling you off course!)
+function findSoftFacingTarget(shooter, maxDist = 48) {
+  const fx = Math.sin(shooter.aimYaw), fz = Math.cos(shooter.aimYaw);
+  let best = null, bestScore = 1e9;
   for (const m of mechs) {
-    if (!m.alive || m.team !== 'enemy') continue;
-    const d = Math.hypot(m.x - player.x, m.z - player.z);
-    if (d < bestD) { bestD = d; best = m; }
+    if (!m.alive || m.team === shooter.team) continue;
+    const dx = m.x - shooter.x, dz = m.z - shooter.z;
+    const d = Math.hypot(dx, dz);
+    if (d > maxDist || d < 0.1) continue;
+    const dot = (dx / d) * fx + (dz / d) * fz;
+    if (dot < 0.94) continue; // ~±19° forward cone only!
+    const sc = d * (1.25 - dot * 0.25);
+    if (sc < bestScore) { bestScore = sc; best = m; }
   }
-  lockedId = best ? best.id : -1;
   return best;
 }
 
 function cycleLockTarget() {
-  const list = getEnemiesOf('player');
-  if (!list.length) return;
-  const idx = list.findIndex((e) => e.id === lockedId);
-  lockedId = list[(idx + 1) % list.length].id;
+  const list = [
+    ...getEnemiesOf('player'),
+    ...pylons.filter((p) => p.alive && p.kind === 'shield_gen'),
+  ];
+  if (!list.length) { lockedId = -1; return; }
+  if (lockedId < 0 && player) {
+    // First press locks the highest-priority threat closest to current facing direction (Boss / Shield Pylon / Nearest!)
+    const fx = Math.sin(player.aimYaw), fz = Math.cos(player.aimYaw);
+    let best = list[0], bestScore = 1e9;
+    for (const item of list) {
+      const dx = item.x - player.x, dz = item.z - player.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const dot = (dx / d) * fx + (dz / d) * fz;
+      const prio = item.isBoss ? 0.65 : item.kind === 'shield_gen' ? 0.78 : 1.0;
+      const sc = d * prio * (1.4 - dot * 0.45);
+      if (sc < bestScore) { bestScore = sc; best = item; }
+    }
+    lockedId = best.id;
+  } else {
+    const idx = list.findIndex((e) => e.id === lockedId);
+    lockedId = list[(idx + 1) % list.length].id;
+  }
   audio.lockBeep();
+}
+
+function unlockTarget() {
+  if (lockedId >= 0) {
+    lockedId = -1;
+    audio.lockBeep();
+  }
+}
+
+// ── DUAL ZERO-EXTRA-KEY COUNTERPLAY: [Shift] JUST-EVADE & BLADE [J] JUST-PARRY! ──
+function tryTriggerJustEvade() {
+  if (!player || !player.alive) return false;
+  let threatened = false;
+  let threatSource = null;
+
+  // 1. Incoming enemy projectile or missile within 6.2m
+  for (const p of projectiles) {
+    if (p.team !== 'player' && Math.hypot(p.x - player.x, p.z - player.z) < 6.4) {
+      threatened = true; threatSource = p.owner; break;
+    }
+  }
+  if (!threatened) {
+    for (const ms of missiles) {
+      if (ms.team !== 'player' && Math.hypot(ms.x - player.x, ms.z - player.z) < 7.2) {
+        threatened = true; threatSource = ms.owner; break;
+      }
+    }
+  }
+  // 2. Boss/Elite telegraphed attack in final 0.35s OR golden parry swing
+  if (!threatened) {
+    for (const m of mechs) {
+      if (!m.alive || m.team === 'player') continue;
+      if (m.parryWinT > 0 && Math.hypot(m.x - player.x, m.z - player.z) < 11.5) {
+        threatened = true; threatSource = m; break;
+      }
+      if (m.bossAct && m.bossActT <= 0.38) {
+        threatened = true; threatSource = m; break;
+      }
+    }
+  }
+  // 3. Orbital Satellite Laser locked on player!
+  if (!threatened && lab.orbital.active && lab.orbital.phase === 'lock' && Math.hypot(player.x - lab.orbital.tx, player.z - lab.orbital.tz) < 6.2) {
+    threatened = true;
+  }
+
+  if (!threatened) return false;
+
+  // TRIGGER JUST-EVADE BULLET-TIME!
+  slowMo = Math.max(slowMo, 0.50);
+  player.boost = Math.min(player.maxBoost, player.boost + 45);
+  player.iframeT = Math.max(player.iframeT, 0.55);
+  player.evadeBuffT = 2.6;
+  player.iaidoCharge = 1.0; // Instant full iaido charge!
+  lab.evadeBadgeT = 1.15;
+  audio.newtypeEvade();
+  spawnAfterimage(player, [0.35, 1.85, 2.85], 0.42);
+  addPopup(player.x, player.y + 2.6, player.z, 'JUST EVADE!', '#5eeeff', true);
+
+  // Chip: evade_counter -> auto-fire 2 homing counter-missiles!
+  if (lab.chips.has('evade_counter') || lab.modules.propulsion >= 2) {
+    fireMissileSalvo(player, 2);
+  }
+  return true;
+}
+
+function tryTriggerJustParry() {
+  if (!player || !player.alive) return false;
+  const parryBonus = lab.modules.defense >= 1 ? 0.06 : 0;
+  for (const m of mechs) {
+    if (!m.alive || m.team === 'player') continue;
+    if (m.parryWinT > -parryBonus && m.parryWinT > 0 && Math.hypot(m.x - player.x, m.z - player.z) <= (m.isBoss ? 12.5 : 9.5)) {
+      // TRIGGER JUST-PARRY (叮! Golden metallic spark clash + huge stagger + interrupt!)
+      m.parryWinT = 0;
+      m.bossAct = null;
+      m.meleeT = 0;
+      const yaw = Math.atan2(m.x - player.x, m.z - player.z);
+      player.aimYaw = yaw; player.moveYaw = yaw;
+      player.iframeT = Math.max(player.iframeT, 0.48);
+      player.boost = Math.min(player.maxBoost, player.boost + 45);
+      lab.parryBadgeT = 1.15;
+      audio.justGuard();
+      audio.armorCrunch(true);
+      triggerHitstop(0.095, 1.1);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.45);
+      const midX = (player.x + m.x) * 0.5, midY = player.y + 1.5, midZ = (player.z + m.z) * 0.5;
+      spawnSparks(midX, midY, midZ, 26, [3.2, 2.45, 0.55], 32, true);
+      spawnArmorDebris(midX, midY, midZ, 6, [1.0, 0.85, 0.4], 0, 0, 18);
+      addPopup(midX, midY + 1.6, midZ, 'PARRY!', '#ffe45e', true);
+      damageMech(m, 145 * (player.stats?.meleeDmgMul || 1.0), player, {
+        kx: Math.sin(yaw) * 26, kz: Math.cos(yaw) * 26,
+        staggerDmg: 125, isMelee: true, isHeavy: true,
+        element: player.loadout?.build?.element || 'none',
+        hitX: midX, hitY: midY, hitZ: midZ,
+      });
+      return true;
+    }
+  }
+  return false;
 }
 
 function damageMech(target, dmg, attacker, opts = {}) {
@@ -721,7 +1086,10 @@ function damageMech(target, dmg, attacker, opts = {}) {
   // - Rifle:  Strong vs HP (1.38x), Weak vs Shield (0.45x)
   // - Cannon: Shreds Shield (2.35x), Moderate vs HP (0.85x)
   // - Melee:  Strong vs BOTH Shield (1.65x) AND HP (1.45x)!
-  const shieldMul = weaponKind === 'cannon' ? 2.35 : weaponKind === 'melee' ? 1.65 : weaponKind === 'rifle' ? 0.45 : 1.25;
+  // High-ground mesa advantage (+20% shield dmg when shooting from elevated mesa!) + Skill-Triggered Chips!
+  const attackerHighGround = attacker && attacker.y > 4.2 && attacker.y > target.y + 2.2;
+  const hgShieldBonus = attackerHighGround ? (lab.chips.has('highground_plunge') ? 1.55 : 1.20) : 1.0;
+  const shieldMul = (weaponKind === 'cannon' ? 2.35 : weaponKind === 'melee' ? 1.65 : weaponKind === 'rifle' ? 0.45 : 1.25) * hgShieldBonus;
   const hpMul     = weaponKind === 'rifle'  ? 1.38 : weaponKind === 'melee' ? 1.45 : weaponKind === 'cannon' ? 0.85 : 1.0;
 
   let hitShield = false;
@@ -806,6 +1174,9 @@ function damageMech(target, dmg, attacker, opts = {}) {
   if (shieldBroken) {
     mission.shieldBreaks++;
     effStagger += 60;
+    if (attacker === player && weaponKind === 'cannon') {
+      player.shieldBreakBuffT = 2.6; // Enables swap_shred chip!
+    }
     spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 10.5 : 7.5, 0.018, [0.40, 1.85, 2.35], 0.28, true, 0.50, false);
     addPopup(target.x, popY + 0.4, target.z, 'BREAK', '#64f0ff', true);
     if (attacker === player) {
@@ -853,6 +1224,13 @@ function damageMech(target, dmg, attacker, opts = {}) {
     addShake(1.2);
   }
 
+  if (attacker === player && isMelee && player.shieldBreakBuffT > 0 && lab.chips.has('swap_shred')) {
+    effStagger *= 2.0; // Chip: 重炮破盾后切太刀双倍削韧!
+  }
+  if (attacker === player && isExecution && lab.chips.has('exec_emp')) {
+    player.empCd = 0;
+    player.hp = Math.min(player.maxHp, player.hp + 180);
+  }
   // STAGGER / ACS OVERLOAD BREAK -> Opens High-Reward [J] Auto-Draw Execution Window!
   if (effStagger > 0 && target.staggeredT <= 0 && !isExecution) {
     target.stagger += effStagger;
@@ -1226,6 +1604,19 @@ function applyMeleeHitbox(shooter, opts) {
       });
     }
   }
+  // Also check interactive Energy Barrels & Shield Pylons inside melee arc!
+  for (const br of barrels) {
+    if (br.alive && Math.hypot(br.x - cx, br.z - cz) <= rad + 1.2) {
+      hitAny = true;
+      detonateBarrel(br, shooter);
+    }
+  }
+  for (const py of pylons) {
+    if (py.alive && Math.hypot(py.x - cx, py.z - cz) <= rad + 1.4) {
+      hitAny = true;
+      damagePylon(py, (opts.dmg ?? 96) * 1.4, shooter);
+    }
+  }
   for (let i = drones.length - 1; i >= 0; i--) {
     const dr = drones[i];
     if (dr.team !== shooter.team && Math.hypot(dr.x - cx, dr.z - cz) <= rad + 1.4 && Math.abs(dr.y - shooter.y) < 6.8) {
@@ -1302,17 +1693,23 @@ function triggerIaidoRelease(shooter, target, chargeAmt = 1.0) {
   });
   spawnElementalSlashFX(elId, 'arc', shooter.x + fx * 1.4, shooter.y + 1.35, shooter.z + fz * 1.4, yaw, (full ? 7.6 : 5.8) * reachMul, -1);
 
+  if (shooter.isPlayer && shooter.evadeBuffT > 0 && lab.chips.has('evade_iaido')) {
+    shooter.evadeBuffT = 0;
+  }
+  const evadeIaidoMul = (shooter.isPlayer && full && lab.chips.has('evade_iaido')) ? 1.55 : 1.0;
+
   spawnSwordWave(shooter, {
     kind: 'crescent',
     yaw,
     speed: full ? 56 : 44,
-    range: full ? 34 : 22,
-    width: full ? 12.2 : 8.2,
+    range: full ? (lab.chips.has('perfect_iaido') ? 44 : 34) : 22,
+    width: full ? (lab.chips.has('perfect_iaido') ? 14.5 : 12.2) : 8.2,
     height: 1.4,
-    dmg: full ? 215 : 138,
-    stagger: full ? 82 : 48,
+    dmg: Math.round((full ? 215 : 138) * evadeIaidoMul),
+    stagger: Math.round((full ? 82 : 48) * evadeIaidoMul),
     knock: full ? 30 : 18,
     col: elCfg.slashCol,
+    cleaveProjectiles: full && lab.chips.has('perfect_iaido'),
   });
 
   if (shooter.isPlayer) {
@@ -1915,43 +2312,55 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
 function stepPlayer(dt) {
   if (!player || !player.alive) return;
   const locked = getLockedTargetForPlayer();
-  let ix = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  let iz = (input.down ? 1 : 0) - (input.up ? 1 : 0);
-  const iLen = Math.hypot(ix, iz);
-  if (iLen > 0) { ix /= iLen; iz /= iLen; }
+  const softTarget = locked || findSoftFacingTarget(player, 46);
+  let rawX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  let rawZ = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+  const rawLen = Math.hypot(rawX, rawZ);
+  if (rawLen > 0) { rawX /= rawLen; rawZ /= rawLen; }
+
+  // Camera-relative WASD steering: works identically for fixed 44°/56° AND rotating EXVS behind-target camera!
+  let ix = rawX, iz = rawZ;
+  if (settings.cameraMode === 'exvs' && rawLen > 0) {
+    const rX = cam.right[0], rZ = cam.right[2];
+    const fX = -rZ, fZ = rX; // horizontal forward on screen
+    ix = rX * rawX - fX * rawZ;
+    iz = rZ * rawX - fZ * rawZ;
+    const il = Math.hypot(ix, iz) || 1;
+    ix /= il; iz /= il;
+  }
+  const iLen = rawLen;
 
   let targetYaw = player.aimYaw;
   if (locked) targetYaw = Math.atan2(locked.x - player.x, locked.z - player.z);
   else if (iLen > 0) targetYaw = Math.atan2(ix, iz);
   if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
-  // Dash Boost-Skate ([Shift]) — Detects Forward/Side Acceleration vs Reverse Backstep Dash!
+  // Dash Boost-Skate ([Shift]) — Detects Just-Evade Bullet-Time + EXVS Boost-Cancel!
   if (input.dashQueued) {
     input.dashQueued = false;
     if (player.dashCd <= 0 && player.boost >= 16) {
-      // EXVS / DMC Boost-Cancel: pressing [Shift] IMMEDIATELY cancels any melee recovery or iaido charge!
+      const didJustEvade = tryTriggerJustEvade();
       player.meleeT = 0;
       player.iaidoCharging = false;
-      player.iaidoCharge = 0;
+      player.iaidoCharge = didJustEvade ? 1.0 : 0;
       player.iaidoHoldT = 0;
       player.iaidoChimed = false;
       player.dashMeleeWindowT = 0.44;
-      player.boost -= 16; player.dashT = 0.30; player.dashCd = 0.52; player.iframeT = Math.max(player.iframeT, 0.24);
+      const cdMul = lab.modules.propulsion >= 1 ? 0.85 : 1.0;
+      player.boost -= didJustEvade ? 0 : 16;
+      player.dashT = 0.30; player.dashCd = 0.52 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
       const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
       const align = dx * Math.sin(player.aimYaw) + dz * Math.cos(player.aimYaw);
       player.boostDir = align < -0.35 ? -1 : 1;
-      player.vx = dx * 33; player.vz = dz * 33;
+      player.vx = dx * 34; player.vz = dz * 34;
       player.moveYaw = player.boostDir < 0 ? player.aimYaw : Math.atan2(dx, dz);
-      audio.boostDash();
+      if (!didJustEvade) audio.boostDash();
 
-      // Forward Mach Air-Cone Ring OR Reverse Retro-Brake Burst!
       if (player.boostDir < 0) {
         player.brakeT = 0.32;
-        spawnShockwave(player.x + Math.sin(player.aimYaw) * 1.1, player.y + 1.1, player.z + Math.cos(player.aimYaw) * 1.1, 5.2, 0.012, [2.1, 1.35, 0.55], 0.24, true);
-        spawnSparks(player.x + Math.sin(player.aimYaw) * 1.1, player.y + 1.2, player.z + Math.cos(player.aimYaw) * 1.1, 10, [2.4, 1.5, 0.55], 16);
+        spawnSparks(player.x + Math.sin(player.aimYaw) * 1.1, player.y + 1.2, player.z + Math.cos(player.aimYaw) * 1.1, 8, [2.4, 1.5, 0.55], 16);
       } else {
-        spawnShockwave(player.x - dx * 0.9, player.y + 1.0, player.z - dz * 0.9, 6.2, 0.016, [0.85, 1.85, 2.35], 0.26, true);
-        spawnSparks(player.x - dx * 1.1, player.y + 1.1, player.z - dz * 1.1, 8, [0.55, 1.85, 2.45], 14);
+        spawnSparks(player.x - dx * 1.1, player.y + 1.1, player.z - dz * 1.1, 6, [0.55, 1.85, 2.45], 14);
       }
       for (let i = 0; i < 4; i++) {
         pushSmoke(player.x - dx * 1.0, player.y + 0.3, player.z - dz * 1.0, -dx * 7 + (Math.random() - 0.5) * 3, 1.1, -dz * 7 + (Math.random() - 0.5) * 3, 1.5, 2.1, 0.44, 0.38, 0.30, 0.48, 0.78);
@@ -1972,12 +2381,14 @@ function stepPlayer(dt) {
     }
   }
 
-  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Zero-Latency 5-Hit Xianxia Combo + Shift Flash-Step + Air Plunge + Hold-J Iaido + Auto-Draw Execution!
-  const execReady = findStaggerExecutionTarget(player, locked);
+  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Just-Parry + Zero-Latency 5-Hit Xianxia Combo + Free-Aim/Hard-Lock!
+  const execReady = findStaggerExecutionTarget(player, softTarget);
   const curMeleeU = player.meleeT > 0 ? clamp(1 - player.meleeT / Math.max(0.01, player.meleeDur), 0, 1) : 1;
   const canChainMelee = player.meleeT <= 0.02 || curMeleeU >= (player.meleeCancelAt ?? 0.52);
 
-  if (input.attackQueued && execReady && canChainMelee) {
+  if (input.attackQueued && player.heldSlot === 'melee' && tryTriggerJustParry()) {
+    input.attackQueued = false;
+  } else if (input.attackQueued && execReady && canChainMelee) {
     input.attackQueued = false;
     player.iaidoCharging = false;
     player.iaidoCharge = 0;
@@ -1988,7 +2399,7 @@ function stepPlayer(dt) {
         input.attackQueued = false;
         player.iaidoCharging = false;
         player.iaidoCharge = 0;
-        triggerMelee(player, locked);
+        triggerMelee(player, softTarget);
       }
     }
     // Hold-[J] Iaido Sheath Charge: zero latency on initial tap; holding [J] >= 0.32s seamlessly coils into Iaijutsu Sheath Stance, releasing unleashes giant crescent wave!
@@ -2040,7 +2451,7 @@ function stepPlayer(dt) {
             player.heReloadT = player.heReloadDur;
             audio.reloadClick(false);
           }
-          fireHeavyCannon(player, locked);
+          fireHeavyCannon(player, softTarget);
         } else if (player.heReserve > 0) {
           player.heReloadT = player.heReloadDur;
           audio.reloadClick(false);
@@ -2063,7 +2474,7 @@ function stepPlayer(dt) {
           player.reloadT = player.reloadDur;
           audio.reloadClick(false);
         }
-        fireAutocannon(player, locked);
+        fireAutocannon(player, softTarget);
       } else if (player.reserveAmmo > 0) {
         player.reloadT = player.reloadDur;
         audio.reloadClick(false);
@@ -2077,8 +2488,16 @@ function stepPlayer(dt) {
   if (input.missileQueued) {
     input.missileQueued = false;
     if (player.missileCd <= 0 && player.missiles > 0) {
-      const salvo = Math.min(4, player.missiles);
-      if (fireMissileSalvo(player, salvo)) { player.missiles -= salvo; player.missileCd = 0.85; }
+      const baseSalvo = 4 + (lab.modules.firecontrol >= 1 ? 2 : 0);
+      const salvo = Math.min(baseSalvo, player.missiles);
+      if (fireMissileSalvo(player, salvo)) {
+        player.missiles -= salvo; player.missileCd = 0.85;
+        // Firecontrol Lv.2 Ultimate: Full Burst simultaneously launches support drones!
+        if (lab.modules.firecontrol >= 2 && player.droneCd <= 0) {
+          player.droneCd = 2.0;
+          deployInterceptDrones(player, 2);
+        }
+      }
     }
   }
   if (input.droneQueued) {
@@ -2139,7 +2558,24 @@ function stepAIMech(m, dt) {
           const yaw = m.bossActYaw;
           const fx = Math.sin(yaw), fz = Math.cos(yaw);
           const sx = m.x + fx * 1.6, sy = m.y + 1.45, sz = m.z + fz * 1.6;
-          const beamLen = 74;
+          let beamLen = 74;
+          // Destructible Cover Pillars block the Boss Sniper Laser & shatter on impact!
+          let hitPillar = null;
+          for (const py of pylons) {
+            if (!py.alive || py.kind !== 'cover_pillar') continue;
+            const rx = py.x - sx, rz = py.z - sz;
+            const proj = rx * fx + rz * fz;
+            if (proj > 0 && proj < beamLen) {
+              const perp = Math.abs(rx * fz - rz * fx);
+              if (perp < 2.2) {
+                beamLen = proj;
+                hitPillar = py;
+              }
+            }
+          }
+          if (hitPillar) {
+            damagePylon(hitPillar, 9999, m);
+          }
           bossBeams.push({
             x0: sx, y0: sy, z0: sz,
             x1: sx + fx * beamLen, y1: sy, z1: sz + fz * beamLen,
@@ -2158,6 +2594,33 @@ function stepAIMech(m, dt) {
               if (perp < f.radius + 1.85) {
                 damageMech(f, 185, m, { kx: fx * 30, kz: fz * 30, staggerDmg: 65, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
               }
+            }
+          }
+        }
+        stepMechPhysicsAndTracks(m, dt, false, 0, 0);
+        return;
+      } else if (m.bossAct === 'parry_cleave') {
+        m.aimYaw = m.bossActYaw;
+        m.moveYaw = m.bossActYaw;
+        if (u < 0.72) {
+          m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
+        } else {
+          const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
+          m.vx = fx * 26; m.vz = fz * 26;
+        }
+        if (m.bossActT <= 0) {
+          m.bossAct = null;
+          m.parryWinT = 0;
+          const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
+          slashes.push({
+            shape: 'arc', x: m.x + fx * 2.0, y: m.y + 1.8, z: m.z + fz * 2.0,
+            yaw: m.bossActYaw, sweepDir: 1, tilt: 0.14,
+            radius: 8.6, span: 3.4, col: [3.0, 0.35, 0.22], width: 1.8, coreW: 0.58, life: 0.32, maxLife: 0.32,
+          });
+          audio.saberSlash(2);
+          for (const f of foes) {
+            if (Math.hypot(f.x - (m.x + fx * 3.0), f.z - (m.z + fz * 3.0)) < 8.5 + f.radius) {
+              damageMech(f, 165, m, { kx: fx * 28, kz: fz * 28, staggerDmg: 75, isHeavy: true, weaponKind: 'melee', element: 'fire', hitX: f.x, hitY: f.y + 1.2, hitZ: f.z });
             }
           }
         }
@@ -2201,17 +2664,28 @@ function stepAIMech(m, dt) {
         const fastMul = m.bossPhase >= 2 ? 0.72 : 1.0;
         m.bossSpecCd = (5.8 + Math.random() * 2.4) * fastMul;
         audio.warnBeep();
-        if (distToP > 20 || Math.random() < 0.52) {
+        const diffCfg = DIFFICULTY_PRESETS[lab.difficulty] || DIFFICULTY_PRESETS.N1;
+        if (distToP < 16 && Math.random() < 0.42) {
+          // Golden-Glint Parryable Heavy Cleave! Player tapping [J] with blade triggers JUST PARRY!
+          m.bossAct = 'parry_cleave';
+          m.bossActDur = 0.62;
+          m.bossActT = m.bossActDur;
+          m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+          m.parryWinT = 0.56;
+          spawnSparks(m.x, m.y + 2.5, m.z, 10, [3.2, 2.5, 0.65], 16, true);
+        } else if (distToP > 20 || Math.random() < 0.52) {
           m.bossAct = 'sniper_charge';
-          m.bossActDur = 1.25 * (m.bossPhase >= 2 ? 0.88 : 1.0);
+          m.bossActDur = 1.25 * (m.bossPhase >= 2 ? 0.88 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
           m.bossActT = m.bossActDur;
           m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
         } else {
           m.bossAct = 'leap_slam';
-          m.bossActDur = 1.18 * (m.bossPhase >= 2 ? 0.90 : 1.0);
+          m.bossActDur = 1.18 * (m.bossPhase >= 2 ? 0.90 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
           m.bossActT = m.bossActDur;
           m.bossActTx = target.x;
           m.bossActTz = target.z;
+          // N2/N3 extra move: fire 3 tracking micro-missiles while leaping!
+          if (diffCfg.bossExtraMoves) fireMissileSalvo(m, 3);
         }
         return;
       }
@@ -2412,17 +2886,116 @@ function stepSimulation(dt) {
   }
   elemVfx.step(dt);
 
-  // 3-PHASE NIGHT RAID PROGRESSION (Phase 1 -> Phase 2 -> Phase 3 Boss -> Mission Complete!)
-  if (mission.state === 'active' && getEnemiesOf('player').length === 0) {
-    if (mission.phase < mission.maxPhase) {
-      mission.state = 'transition';
-      mission.transitionT = 2.0;
-      setMissionBanner(`PHASE ${mission.phase} CLEARED!`, '即将空投补给并进入下一阶段...', '#74ffaa', 2.0);
+  // ─── 《夜袭奇境 v1》LABYRINTH ROOM PROGRESSION, EXTRACTION GATE, GREEDY OVERTIME & ORBITAL LASER! ──
+  if (lab.evadeBadgeT > 0) lab.evadeBadgeT = Math.max(0, lab.evadeBadgeT - dt);
+  if (lab.parryBadgeT > 0) lab.parryBadgeT = Math.max(0, lab.parryBadgeT - dt);
+  for (const m of mechs) {
+    if (m.parryWinT > 0) m.parryWinT = Math.max(0, m.parryWinT - dt);
+    if (m.evadeBuffT > 0) m.evadeBuffT = Math.max(0, m.evadeBuffT - dt);
+    if (m.shieldBreakBuffT > 0) m.shieldBreakBuffT = Math.max(0, m.shieldBreakBuffT - dt);
+  }
+  // Shield Generator Pylons regenerate enemy shields within 36m until destroyed!
+  for (const py of pylons) {
+    if (!py.alive || py.kind !== 'shield_gen') continue;
+    for (const e of getEnemiesOf('player')) {
+      if (e.maxShield > 0 && e.shield < e.maxShield && Math.hypot(e.x - py.x, e.z - py.z) < 36) {
+        e.shield = Math.min(e.maxShield, e.shield + 42 * dt);
+      }
     }
-  } else if (mission.state === 'transition') {
-    mission.transitionT -= dt;
-    if (mission.transitionT <= 0) {
-      spawnPhaseWave(mission.phase + 1);
+  }
+
+  const curRoom = LABYRINTH_ROOMS[lab.roomId];
+  const foesAlive = getEnemiesOf('player').length;
+
+  if (mission.state === 'active' && curRoom && !curRoom.isBossRoom) {
+    // 1. Clearing the initial wave opens the Emerald-Green Extraction Portal!
+    if (!lab.exitOpen && foesAlive === 0) {
+      lab.exitOpen = true;
+      audio.staggerBreak();
+      setMissionBanner('撤退光门已开启！', '冲进绿色光门安全撤离 · 或留下贪刷增援赚额外 SP（超时触发即死轨道炮！）', '#52ffa8', 4.0);
+    }
+    if (lab.exitOpen) {
+      // 2. Check Player Extraction Hold (0.8s inside Emerald Portal -> opens Field Upgrade Hangar!)
+      if (player && player.alive && Math.hypot(player.x - lab.exitX, player.z - lab.exitZ) < 4.6) {
+        lab.exitHoldT += dt;
+        if (lab.exitHoldT >= lab.exitNeed) {
+          openFieldHangar();
+          return;
+        }
+      } else {
+        lab.exitHoldT = Math.max(0, lab.exitHoldT - dt * 1.8);
+      }
+
+      // 3. Greedy Overtime Reinforcements every 10s!
+      lab.reinforceT -= dt;
+      if (lab.reinforceT <= 0 && foesAlive < 5) {
+        lab.reinforceT = 10.0;
+        spawnGreedyReinforcement();
+      }
+
+      // 4. Safe Countdown -> Accelerating Instant-Kill Orbital Satellite Laser!
+      if (lab.safeTimer > 0) {
+        lab.safeTimer = Math.max(0, lab.safeTimer - dt);
+        if (lab.safeTimer <= 0) {
+          lab.orbital.active = true;
+          lab.orbital.phase = 'track';
+          lab.orbital.t = 0.90;
+          lab.orbital.tx = player ? player.x : 0;
+          lab.orbital.tz = player ? player.z : 0;
+          audio.warnBeep();
+          setMissionBanner('⚠ 轨道卫星激光炮锁定！', '限时已过！立刻 [Shift] 闪避红圈冲向绿色撤退门！（可借死光柱蒸发敌机）', '#ff4842', 3.4);
+        }
+      } else if (lab.orbital.active) {
+        const orb = lab.orbital;
+        if (orb.beamLife > 0) orb.beamLife = Math.max(0, orb.beamLife - dt);
+        orb.t -= dt;
+        if (orb.phase === 'cooldown') {
+          if (orb.t <= 0 && player && player.alive) {
+            orb.phase = 'track';
+            orb.t = 0.90;
+            orb.tx = player.x; orb.tz = player.z;
+            audio.warnBeep();
+          }
+        } else if (orb.phase === 'track') {
+          if (player && player.alive) {
+            orb.tx += (player.x - orb.tx) * Math.min(1, dt * 8.5);
+            orb.tz += (player.z - orb.tz) * Math.min(1, dt * 8.5);
+          }
+          if (orb.t <= 0) {
+            orb.phase = 'lock';
+            orb.t = 0.36;
+            audio.warnBeep();
+          }
+        } else if (orb.phase === 'lock') {
+          if (orb.t <= 0) {
+            // FIRE COLOSSAL VERTICAL SKY-TO-GROUND ORBITAL SATELLITE LASER!
+            orb.phase = 'cooldown';
+            const idx = Math.min(orb.intervals.length - 1, orb.strikeCount);
+            orb.t = orb.intervals[idx];
+            orb.strikeCount++;
+            orb.beamLife = orb.beamMax;
+            const gY = sampleGroundHeight(orb.tx, orb.tz, 10);
+            audio.megaBeam();
+            audio.explosion(true);
+            addShake(1.85);
+            screenFlash = Math.max(screenFlash, 0.16);
+            if (gY < 0.5) engine.stampScorchBlast(orb.tx, orb.tz, 5.2, 0.95);
+            spawnSparks(orb.tx, gY + 1.0, orb.tz, 26, [3.2, 0.55, 0.25], 32, true);
+            // Instant-Kill Player if inside 4.4m without iframeT — AND Vaporize ANY Enemy inside 5.4m ("借刀杀敌!")!
+            for (const m of mechs) {
+              if (!m.alive) continue;
+              const d = Math.hypot(m.x - orb.tx, m.z - orb.tz);
+              if (m.isPlayer) {
+                if (d < 4.4 && m.iframeT <= 0) {
+                  damageMech(m, 99999, null, { isHeavy: true, element: 'fire', hitX: m.x, hitY: m.y + 1.4, hitZ: m.z });
+                }
+              } else if (m.team === 'enemy' && d < 5.4 + m.radius) {
+                damageMech(m, 9999, player, { isHeavy: true, element: 'fire', hitX: m.x, hitY: m.y + 1.4, hitZ: m.z });
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -2456,6 +3029,25 @@ function stepSimulation(dt) {
       hit = true;
     }
 
+    // Check projectile hit against interactive Energy Barrels & Shield Pylons!
+    if (!hit) {
+      for (const br of barrels) {
+        if (br.alive && Math.hypot(br.x - p.x, br.z - p.z) < 1.35 && Math.abs(p.y - (br.y + 1.1)) < 2.0) {
+          detonateBarrel(br, p.owner);
+          hit = true;
+          break;
+        }
+      }
+    }
+    if (!hit) {
+      for (const py of pylons) {
+        if (py.alive && Math.hypot(py.x - p.x, py.z - p.z) < 1.55 && Math.abs(p.y - (py.y + 2.0)) < 3.6) {
+          damagePylon(py, p.dmg * (p.kind === 'he' ? 1.5 : 1.0), p.owner);
+          hit = true;
+          break;
+        }
+      }
+    }
     if (!hit) {
       // Allow player/enemy bullets & heavy shells to physically shoot down enemy floating drones mid-air!
       for (let j = drones.length - 1; j >= 0; j--) {
@@ -2468,7 +3060,6 @@ function stepSimulation(dt) {
         }
       }
     }
-
     if (!hit) {
       for (const t of getEnemiesOf(p.team)) {
         if (Math.hypot(t.x - p.x, t.z - p.z) <= t.radius + 0.75 && Math.abs(t.y + 1.05 - p.y) < 2.6) {
@@ -2762,6 +3353,33 @@ function stepSimulation(dt) {
           missiles.splice(j, 1);
         }
       }
+      if (sw.cleaveProjectiles) {
+        for (let j = projectiles.length - 1; j >= 0; j--) {
+          const pr = projectiles[j];
+          if (pr.team !== sw.team && Math.hypot(pr.x - sw.x, pr.z - sw.z) <= hitRad + 1.5) {
+            spawnSparks(pr.x, pr.y, pr.z, 5, sw.col, 15, true);
+            projectiles.splice(j, 1);
+          }
+        }
+      }
+    }
+  }
+  // Step Phantom Echo Delayed Slashes (phantom_echo chip)
+  for (let i = echoStrikes.length - 1; i >= 0; i--) {
+    const ec = echoStrikes[i];
+    ec.t -= dt;
+    if (ec.t <= 0) {
+      echoStrikes.splice(i, 1);
+      slashes.push({
+        shape: 'arc', x: ec.x, y: ec.y + 1.2, z: ec.z,
+        yaw: ec.yaw, sweepDir: 1, tilt: -0.25,
+        radius: 5.2, span: 2.8, col: [0.55, 2.35, 3.0], width: 1.05, coreW: 0.34, life: 0.24, maxLife: 0.24,
+      });
+      for (const e of getEnemiesOf('player')) {
+        if (Math.hypot(e.x - ec.x, e.z - ec.z) < 5.6 + e.radius) {
+          damageMech(e, ec.dmg, player, { staggerDmg: 22, isMelee: true, element: player?.loadout?.build?.element || 'none', hitX: e.x, hitY: e.y + 1.2, hitZ: e.z });
+        }
+      }
     }
   }
   for (let i = bossBeams.length - 1; i >= 0; i--) { bossBeams[i].life -= dt; if (bossBeams[i].life <= 0) bossBeams.splice(i, 1); }
@@ -2778,7 +3396,7 @@ function stepCamera(dt) {
   const locked = getLockedTargetForPlayer();
   let tx = player ? player.x : 0;
   let tz = player ? player.z : 0;
-  if (player && locked) {
+  if (player && locked && !lab.hangarOpen) {
     tx = player.x * 0.64 + locked.x * 0.36;
     tz = player.z * 0.64 + locked.z * 0.36;
   }
@@ -2795,21 +3413,56 @@ function stepCamera(dt) {
     cam.shakeMag *= Math.exp(-13 * dt);
   } else { cam.shakeX = 0; cam.shakeZ = 0; cam.shakeMag = 0; }
 
-  // 3-Way Elevated Camera Presets (Default 'side38' raised higher & wider so mechs & Bosses read crisply without VFX crowding!)
-  const camPreset = settings.cameraMode === 'close28'
-    ? { h: 17.5, b: 25.5, sx: 11.5, fov: 40 }
-    : settings.cameraMode === 'tactical56'
-      ? { h: 56.0, b: 38.0, sx: 16.0, fov: 39 }
-      : { h: 35.5, b: 37.5, sx: 16.5, fov: 40 }; // Default ~44° Elevated Wide Tactical-Heroic View!
+  let desiredPosX, desiredPosY, desiredPosZ, lookX, lookY, lookZ, fovDeg = 40;
+  if (lab.hangarOpen && player) {
+    // Live 3D Field Hangar Showcase Orbit! Offset look target along camera-right so mech sits dead-center in left 46% showcase window!
+    const orbAng = time * 0.35 + 0.55;
+    const dist = 10.8;
+    const camOffX = Math.sin(orbAng) * dist;
+    const camOffZ = Math.cos(orbAng) * dist;
+    // Camera-right vector for looking toward player from (camOffX, camOffZ):
+    const rX = Math.cos(orbAng), rZ = -Math.sin(orbAng);
+    const shiftRight = 2.35;
+    desiredPosX = player.x + camOffX + rX * shiftRight;
+    desiredPosY = player.y + 3.8;
+    desiredPosZ = player.z + camOffZ + rZ * shiftRight;
+    lookX = player.x + rX * shiftRight;
+    lookY = player.y + 1.35;
+    lookZ = player.z + rZ * shiftRight;
+    fovDeg = 36;
+  } else if (settings.cameraMode === 'exvs' && player) {
+    // EXVS Behind-Target Rotating Action Camera!
+    const refYaw = locked ? Math.atan2(locked.x - player.x, locked.z - player.z) : player.aimYaw;
+    const distBack = 18.8 * (1.0 - cam.zoomPunch * 0.16);
+    desiredPosX = player.x - Math.sin(refYaw) * distBack + cam.shakeX;
+    desiredPosY = player.y + 10.6;
+    desiredPosZ = player.z - Math.cos(refYaw) * distBack + cam.shakeZ;
+    lookX = (locked ? (player.x * 0.45 + locked.x * 0.55) : (player.x + Math.sin(refYaw) * 10)) + cam.shakeX * 0.35;
+    lookY = 2.0 + player.y * 0.35;
+    lookZ = (locked ? (player.z * 0.45 + locked.z * 0.55) : (player.z + Math.cos(refYaw) * 10)) + cam.shakeZ * 0.35;
+    fovDeg = 46;
+  } else {
+    // 3-Way Elevated Tactical Camera Presets + Automatic 14% Pull-Back during Boss / Orbital Laser / Extraction!
+    const hasBoss = mechs.some((m) => m.alive && m.isBoss);
+    const pullMul = (hasBoss || lab.orbital.active || lab.exitOpen) ? 1.12 : 1.0;
+    const camPreset = settings.cameraMode === 'close28'
+      ? { h: 17.5, b: 25.5, sx: 11.5, fov: 40 }
+      : settings.cameraMode === 'tactical56'
+        ? { h: 56.0, b: 38.0, sx: 16.0, fov: 39 }
+        : { h: 35.5, b: 37.5, sx: 16.5, fov: 40 }; // Default ~44° Elevated Wide Tactical View!
+    const zoomScale = (1.0 - cam.zoomPunch * 0.22) * pullMul;
+    desiredPosX = cam.x + camPreset.sx * zoomScale + cam.shakeX;
+    desiredPosY = camPreset.h * zoomScale + (player ? player.y * 0.45 : 0);
+    desiredPosZ = cam.z + camPreset.b * zoomScale + cam.shakeZ;
+    lookX = cam.x + cam.shakeX * 0.35;
+    lookY = 1.9 + (player ? player.y * 0.35 : 0);
+    lookZ = cam.z + cam.shakeZ * 0.35;
+    fovDeg = camPreset.fov;
+  }
 
-  const zoomScale = 1.0 - cam.zoomPunch * 0.22;
-  cam.pos[0] += (cam.x + camPreset.sx * zoomScale + cam.shakeX - cam.pos[0]) * Math.min(1, dt * 10);
-  cam.pos[1] += (camPreset.h * zoomScale + (player ? player.y * 0.45 : 0) - cam.pos[1]) * Math.min(1, dt * 8.5);
-  cam.pos[2] += (cam.z + camPreset.b * zoomScale + cam.shakeZ - cam.pos[2]) * Math.min(1, dt * 10);
-
-  const lookX = cam.x + cam.shakeX * 0.35;
-  const lookY = 1.9 + (player ? player.y * 0.35 : 0);
-  const lookZ = cam.z + cam.shakeZ * 0.35;
+  cam.pos[0] += (desiredPosX - cam.pos[0]) * Math.min(1, dt * 10);
+  cam.pos[1] += (desiredPosY - cam.pos[1]) * Math.min(1, dt * 8.5);
+  cam.pos[2] += (desiredPosZ - cam.pos[2]) * Math.min(1, dt * 10);
 
   // Compute exact orthonormal camera Right & Up vectors for true distortion-free volumetric billboards!
   let fx = lookX - cam.pos[0], fy = lookY - cam.pos[1], fz = lookZ - cam.pos[2];
@@ -2827,7 +3480,7 @@ function stepCamera(dt) {
   const aspect = viewW / Math.max(1, viewH);
   const near = 1.0, far = 380.0;
   engine.setCameraClip(near, far);
-  mat4Perspective(projMat, (camPreset.fov - cam.zoomPunch * 4.5) * Math.PI / 180, aspect, near, far);
+  mat4Perspective(projMat, (fovDeg - cam.zoomPunch * 4.5) * Math.PI / 180, aspect, near, far);
   mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], lookX, lookY, lookZ, 0, 1, 0);
   mat4Multiply(vpMat, projMat, viewMat);
 }
@@ -2861,10 +3514,20 @@ function collectLights() {
     }
   }
   // Smoldering wreckages emit localized warm ember glow
-  for (let i = 0; i < wreckages.length && lights.length < 20; i++) {
+  for (let i = 0; i < wreckages.length && lights.length < 18; i++) {
     const wk = wreckages[i];
     const fl = 0.78 + 0.22 * Math.sin(time * 12 + i * 2.3);
     addL(wk.x, wk.y + 1.0, wk.z, 9.0, 1.0, 0.34, 0.08, 0.78 * fl);
+  }
+  // Open Emerald Extraction Portal + Active Orbital Laser + Shield Pylons dynamic lights!
+  if (lab.exitOpen) {
+    addL(lab.exitX, 3.2, lab.exitZ, 22, 0.16, 1.0, 0.62, 1.35 + 0.2 * Math.sin(time * 6));
+  }
+  if (lab.orbital.active && (lab.orbital.phase !== 'cooldown' || lab.orbital.beamLife > 0)) {
+    addL(lab.orbital.tx, 4.5, lab.orbital.tz, 28, 1.0, 0.18, 0.14, lab.orbital.beamLife > 0 ? 2.4 : 1.1);
+  }
+  for (const py of pylons) {
+    if (py.alive && py.kind === 'shield_gen') addL(py.x, py.y + 2.6, py.z, 14, 0.18, 0.86, 1.0, 0.95);
   }
   engine.setLights(lights);
 }
@@ -3201,6 +3864,40 @@ function render() {
     mat4Identity(mWorld); mat4Translate(mWorld, mWorld, wk.x, wk.y, wk.z); mat4RotateY(mWorld, mWorld, wk.yaw);
     engine.drawMesh(worldMeshes.mechWreckage, mWorld, { outline: 0 });
   }
+  // Interactive Energy Barrels (explosive orange-red barrels!)
+  for (const br of barrels) {
+    if (!br.alive) continue;
+    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, br.x, br.y, br.z);
+    const pulse = 0.85 + 0.15 * Math.sin(time * 5.2 + br.x);
+    engine.drawMesh(worldMeshes.energyBarrel, mWorld, { tint: [1.15 * pulse, 0.85, 0.75], outline: 0.015 });
+  }
+  // Interactive Shield Generator Pylons & Destructible Boss Cover Pillars!
+  for (const py of pylons) {
+    if (!py.alive) continue;
+    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, py.x, py.y, py.z);
+    mat4RotateY(mWorld, mWorld, py.kind === 'shield_gen' ? time * 0.65 : 0);
+    const tint = py.kind === 'shield_gen' ? [0.75, 1.15, 1.3] : [0.85, 0.95, 1.05];
+    engine.drawMesh(worldMeshes.shieldPylon, mWorld, { tint, outline: 0.016 });
+  }
+  // Emerald-Green Extraction Portal Gate!
+  const curRoomRender = LABYRINTH_ROOMS[lab.roomId];
+  if (curRoomRender && !curRoomRender.isBossRoom) {
+    const egY = sampleGroundHeight(lab.exitX, lab.exitZ, 4);
+    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, lab.exitX, egY, lab.exitZ);
+    const eTint = lab.exitOpen ? [0.45, 1.55, 1.05] : [0.35, 0.42, 0.48];
+    engine.drawMesh(worldMeshes.extractionGate, mWorld, { tint: eTint, outline: 0.015 });
+  }
+  // Agile Mechanical Skirmisher Hounds (rendered via dedicated 3D quad-hound mesh!)
+  for (const m of mechs) {
+    if (!m.alive || !m.isHound) continue;
+    mat4Identity(mWorld);
+    mat4Translate(mWorld, mWorld, m.x, Math.max(0.05, m.y - 0.72), m.z);
+    mat4RotateY(mWorld, mWorld, m.moveYaw);
+    mat4RotateZ(mWorld, mWorld, m.bank);
+    mat4RotateX(mWorld, mWorld, m.pitch);
+    const hTint = m.flashT > 0 ? [1.6, 1.3, 1.2] : [1.0, 0.82, 0.82];
+    engine.drawMesh(worldMeshes.skirmisherHound, mWorld, { tint: hTint, outline: 0.018 });
+  }
   for (const dr of drones) {
     mat4Identity(mPart); mat4Translate(mPart, mPart, dr.x, dr.y, dr.z); mat4RotateY(mPart, mPart, time * 4.5);
     const col = dr.team === 'player' ? [0.45, 0.92, 1.15] : [1.15, 0.42, 0.32];
@@ -3220,7 +3917,7 @@ function render() {
     }
   }
   if (modularReady) {
-    for (const m of mechs) if (m.alive) drawMechGLB(m);
+    for (const m of mechs) if (m.alive && !m.isHound) drawMechGLB(m);
   }
 
   // 2. SNAPSHOT OPAQUE SCENE DEPTH (Zero-feedback-loop blit for AAA Depth-Softened Volumetric Smoke & Fire!)
@@ -3494,6 +4191,47 @@ function render() {
     const blink = Math.sin(time * 42) > 0 ? 0.92 : 0.42;
     pushBeamQuad(dr.x, dr.y, dr.z, dr.aimTx, dr.aimTy, dr.aimTz, 0.08, 3.0, 0.20, 0.16, blink);
   }
+  // Shield Generator Pylon Cyan Energy Tether Beams to Nearby Enemies!
+  for (const py of pylons) {
+    if (!py.alive || py.kind !== 'shield_gen') continue;
+    for (const e of getEnemiesOf('player')) {
+      if (e.maxShield > 0 && Math.hypot(e.x - py.x, e.z - py.z) < 36) {
+        pushBeamQuad(py.x, py.y + 3.4, py.z, e.x, e.y + 1.4, e.z, 0.14, 0.28, 2.2, 2.8, 0.62);
+      }
+    }
+  }
+  // COLOSSAL VERTICAL SKY-TO-GROUND ORBITAL SATELLITE LASER (Tracking Sight + Instant-Kill Plasma Column!)
+  if (lab.orbital.active) {
+    const orb = lab.orbital;
+    const ogY = sampleGroundHeight(orb.tx, orb.tz, 10);
+    if (orb.phase === 'track' || orb.phase === 'lock') {
+      const blink = orb.phase === 'lock' ? (Math.sin(time * 55) > 0 ? 1.0 : 0.45) : 0.80;
+      const wSky = orb.phase === 'lock' ? 0.42 : 0.16;
+      const rx = cam.right[0] * wSky, rz = cam.right[2] * wSky;
+      engine.fxQuad(
+        [orb.tx - rx, ogY, orb.tz - rz], [orb.tx + rx, ogY, orb.tz + rz],
+        [orb.tx + rx, ogY + 90, orb.tz + rz], [orb.tx - rx, ogY + 90, orb.tz - rz],
+        3.2, 0.22, 0.18, blink * 0.90
+      );
+    }
+    if (orb.beamLife > 0) {
+      const k = orb.beamLife / Math.max(0.01, orb.beamMax);
+      const wOuter = (2.8 + 2.0 * k);
+      const wCore = (1.1 + 0.9 * k);
+      const rxO = cam.right[0] * wOuter, rzO = cam.right[2] * wOuter;
+      const rxC = cam.right[0] * wCore, rzC = cam.right[2] * wCore;
+      engine.fxQuad(
+        [orb.tx - rxO, ogY, orb.tz - rzO], [orb.tx + rxO, ogY, orb.tz + rzO],
+        [orb.tx + rxO, ogY + 92, orb.tz + rzO], [orb.tx - rxO, ogY + 92, orb.tz - rzO],
+        3.2, 0.22, 0.18, k * 0.92
+      );
+      engine.fxQuad(
+        [orb.tx - rxC, ogY, orb.tz - rzC], [orb.tx + rxC, ogY, orb.tz + rzC],
+        [orb.tx + rxC, ogY + 92, orb.tz + rzC], [orb.tx - rxC, ogY + 92, orb.tz - rzC],
+        3.2, 2.8, 2.4, k
+      );
+    }
+  }
   engine.fxFlush(vpMat, 0, true);
 
   // 7. Crisp Missile Ignition Dots & Velocity-Stretched Metallic Ricochet Sparks!
@@ -3517,6 +4255,12 @@ function render() {
     const k = sp.life / sp.maxLife;
     pushCamBillboard(sp.x, sp.y, sp.z, sp.streak ? sp.size * 0.65 : sp.size, sp.r, sp.g, sp.b, k, -1);
   }
+  // Golden Parry-Glint Star above enemies in parryable melee windup!
+  for (const m of mechs) {
+    if (!m.alive || m.parryWinT <= 0) continue;
+    const gPulse = 1.6 + Math.sin(time * 45) * 0.5;
+    pushCamBillboard(m.x, m.y + (m.isBoss ? 4.4 : 2.6), m.z, gPulse, 3.4, 2.6, 0.62, 0.95, -1);
+  }
   engine.fxFlush(vpMat, 1, true);
 
   // 7.5 Live 3D Elemental Weapon Auras (Fire Flames / Ice Frost Mist & Shards / 3D Lightning Arcs!)
@@ -3538,6 +4282,21 @@ function render() {
     const pulse = 0.65 + 0.35 * Math.sin(time * 36);
     pushGroundQuad(m.bossActTx, gY, m.bossActTz, 10.5, 2.4, 0.18, 0.14, 0.78 * pulse);
     pushGroundQuad(m.bossActTx, gY + 0.04, m.bossActTz, 1.5 + u * 9.0, 2.6, 0.58, 0.22, 0.72);
+  }
+  // Emerald Extraction Portal Ground Zone Ring!
+  if (lab.exitOpen) {
+    const egY = sampleGroundHeight(lab.exitX, lab.exitZ, 4) + 0.12;
+    const holdRatio = clamp(lab.exitHoldT / lab.exitNeed, 0, 1);
+    pushGroundQuad(lab.exitX, egY, lab.exitZ, 4.6, 0.18, 2.4, 1.35, 0.68 + 0.22 * Math.sin(time * 8));
+    if (holdRatio > 0.01) pushGroundQuad(lab.exitX, egY + 0.04, lab.exitZ, 1.2 + holdRatio * 3.4, 0.65, 2.8, 1.85, 0.85);
+  }
+  // Orbital Satellite Laser 4.5m Ground Danger Ring!
+  if (lab.orbital.active && (lab.orbital.phase === 'track' || lab.orbital.phase === 'lock')) {
+    const ogY = sampleGroundHeight(lab.orbital.tx, lab.orbital.tz, 10) + 0.16;
+    const isLock = lab.orbital.phase === 'lock';
+    const pulse = isLock ? (0.75 + 0.25 * Math.sin(time * 48)) : 0.72;
+    pushGroundQuad(lab.orbital.tx, ogY, lab.orbital.tz, 4.5, 2.9, 0.16, 0.14, (isLock ? 0.92 : 0.65) * pulse);
+    pushGroundQuad(lab.orbital.tx, ogY + 0.04, lab.orbital.tz, isLock ? 4.2 : 2.2, 3.0, 0.62, 0.25, isLock ? 0.82 : 0.45);
   }
   engine.fxFlush(vpMat, 5, true);
 
@@ -3572,6 +4331,137 @@ function render() {
     bloomScale: settings.visualStyle === 'hardcore' ? 0.16 : 0.22,
     shockwaves: projShocks,
   });
+}
+
+// ─── 《夜袭奇境 v1》FIELD UPGRADE HANGAR ("战地整备台") ────────────────────────
+function openFieldHangar() {
+  const curRoom = LABYRINTH_ROOMS[lab.roomId];
+  lab.hangarOpen = true;
+  lab.exitOpen = false;
+  lab.orbital.active = false;
+  lab.sp += (curRoom?.baseSp || 3) + lab.bonusSp;
+  lab.bonusSp = 0;
+  lab.pickedChip = false;
+  // Offer 3 unowned skill-triggered tactical chips
+  const pool = TACTICAL_CHIPS.filter((c) => !lab.chips.has(c.id));
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  lab.pendingChips = shuffled.slice(0, 3);
+  // Refill player HP/Shield/Ammo slightly on safe extraction
+  if (player) {
+    player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * 0.35));
+    player.shield = player.maxShield;
+    player.reserveAmmo = Math.max(player.reserveAmmo, 160);
+    player.heReserve = Math.max(player.heReserve, 12);
+    player.missiles = Math.max(player.missiles, 10);
+    player.vx = 0; player.vy = 0; player.vz = 0;
+  }
+  audio.staggerBreak();
+  renderFieldHangarUI();
+}
+
+function upgradeLabyrinthModule(modId) {
+  const mod = MECHA_MODULES.find((m) => m.id === modId);
+  if (!mod) return;
+  const curLv = lab.modules[modId] || 0;
+  if (curLv >= mod.maxLv) return;
+  const cost = mod.costs[curLv] || 1;
+  if (lab.sp < cost) return;
+  lab.sp -= cost;
+  lab.modules[modId] = curLv + 1;
+  applyLabyrinthModulesToPlayer();
+  audio.weaponSwap('saber');
+  if (player) {
+    spawnSparks(player.x, player.y + 1.5, player.z, 18, [0.45, 2.5, 3.0], 16, true);
+  }
+  renderFieldHangarUI();
+}
+
+function pickLabyrinthChip(chipId) {
+  if (lab.pickedChip) return;
+  lab.chips.add(chipId);
+  lab.pickedChip = true;
+  audio.reloadClick(true);
+  renderFieldHangarUI();
+}
+
+function proceedToNextRoom(nextRoomId) {
+  const modal = document.getElementById('hangar-modal');
+  if (modal) modal.classList.remove('open');
+  lab.hangarOpen = false;
+  loadLabyrinthRoom(nextRoomId);
+}
+
+function renderFieldHangarUI() {
+  const modal = document.getElementById('hangar-modal');
+  if (!modal) return;
+  modal.classList.add('open');
+
+  const curRoom = LABYRINTH_ROOMS[lab.roomId];
+  const spEl = document.getElementById('hm-sp-val');
+  if (spEl) spEl.textContent = String(lab.sp);
+  const subEl = document.getElementById('hm-room-sub');
+  if (subEl) subEl.textContent = `已完成：${curRoom?.name || ''} · 剩余战备点数 ${lab.sp} SP（升级立刻替换左侧3D机体部件）`;
+
+  const modBox = document.getElementById('hm-modules');
+  if (modBox) {
+    modBox.innerHTML = '';
+    for (const mod of MECHA_MODULES) {
+      const lv = lab.modules[mod.id] || 0;
+      const maxed = lv >= mod.maxLv;
+      const cost = maxed ? 0 : mod.costs[lv];
+      const canBuy = !maxed && lab.sp >= cost;
+      const curTier = mod.tiers[lv] || mod.tiers[0];
+      const nextTier = !maxed ? mod.tiers[lv + 1] : null;
+      const btn = document.createElement('button');
+      btn.className = `hm-mod-card${canBuy ? ' can-buy' : ''}${maxed ? ' maxed' : ''}`;
+      btn.disabled = !canBuy;
+      btn.innerHTML = `
+        <div class="hm-mod-top">
+          <span class="hm-mod-name">${mod.icon} ${mod.name} · ${curTier.label}</span>
+          <span class="hm-mod-lv">Lv.${lv}/${mod.maxLv}</span>
+        </div>
+        <div class="hm-mod-desc">${curTier.desc}</div>
+        <div class="hm-mod-next">${maxed ? '✦ 已满阶' : `下一阶：${nextTier.label} · 花费 ${cost} SP`}</div>
+      `;
+      btn.onclick = () => upgradeLabyrinthModule(mod.id);
+      modBox.appendChild(btn);
+    }
+  }
+
+  const chipBox = document.getElementById('hm-chips');
+  if (chipBox) {
+    chipBox.innerHTML = '';
+    for (const ch of lab.pendingChips) {
+      const picked = lab.chips.has(ch.id);
+      const btn = document.createElement('button');
+      btn.className = `hm-chip-card${picked ? ' picked' : ''}`;
+      btn.disabled = lab.pickedChip && !picked;
+      btn.innerHTML = `
+        <div class="hm-chip-top">
+          <span class="hm-chip-tag">${ch.icon} ${ch.family}</span>
+          <span class="hm-chip-name">${ch.name}</span>
+        </div>
+        <div class="hm-chip-desc">${ch.desc}</div>
+      `;
+      btn.onclick = () => pickLabyrinthChip(ch.id);
+      chipBox.appendChild(btn);
+    }
+  }
+
+  const routeBox = document.getElementById('hm-routes');
+  if (routeBox) {
+    routeBox.innerHTML = '';
+    const routes = (curRoom?.nextChoices && curRoom.nextChoices.length)
+      ? curRoom.nextChoices
+      : [{ id: 'room4_boss', title: '最终决战 · 魔神巨岩祭坛', badge: '7.5m BOSS', desc: '7.5m 重装魔神 Boss 决战' }];
+    for (const rt of routes) {
+      const btn = document.createElement('button');
+      btn.className = 'hm-route-btn';
+      btn.innerHTML = `<div class="hm-rt-title">▸ ${rt.title} <span style="opacity:0.75;font-size:10px">[${rt.badge || ''}]</span></div><div class="hm-rt-desc">${rt.desc}</div>`;
+      btn.onclick = () => proceedToNextRoom(rt.id);
+      routeBox.appendChild(btn);
+    }
+  }
 }
 
 function renderHud() {
@@ -3645,11 +4535,39 @@ function renderHud() {
     if (p) enemyDroneMarkers.push({ x: p.x, y: p.y, hpRatio: dr.hp / Math.max(1, dr.maxHp), aiming: dr.aimT > 0 });
   }
 
+  const curRoomHud = LABYRINTH_ROOMS[lab.roomId];
+  const exitScreenPos = (lab.exitOpen && curRoomHud && !curRoomHud.isBossRoom)
+    ? projectPoint(vpMat, lab.exitX, sampleGroundHeight(lab.exitX, lab.exitZ, 4) + 3.2, lab.exitZ, viewW, viewH)
+    : null;
+
   drawCombatDemoHud(hudCtx, viewW, viewH, {
     locked, boss, enemyMarkers, allyMarkers, enemyDroneMarkers, popups: screenPopups, time,
     visualStyle: settings.visualStyle,
+    labyrinth: {
+      roomIndex: curRoomHud?.roomNum || 1,
+      roomName: curRoomHud?.name || '',
+      difficulty: lab.difficulty,
+      sp: lab.sp,
+      bonusSp: lab.bonusSp,
+      exitOpen: lab.exitOpen,
+      exitHoldRatio: clamp(lab.exitHoldT / lab.exitNeed, 0, 1),
+      exitScreenPos,
+      safeTimer: lab.safeTimer,
+      orbital: {
+        active: lab.orbital.active,
+        phase: lab.orbital.phase,
+        t: lab.orbital.t,
+        strikeCount: lab.orbital.strikeCount,
+        nextInterval: lab.orbital.intervals[Math.min(lab.orbital.intervals.length - 1, lab.orbital.strikeCount)],
+      },
+      lockedMode: lockedId >= 0,
+      parryBadgeT: lab.parryBadgeT,
+      evadeBadgeT: lab.evadeBadgeT,
+      chipCount: lab.chips.size,
+      hangarOpen: lab.hangarOpen,
+    },
     mission: {
-      phase: mission.phase, maxPhase: mission.maxPhase,
+      phase: curRoomHud?.roomNum || mission.phase, maxPhase: 4,
       enemiesLeft, elapsed: mission.elapsed,
       kills: mission.kills, executions: mission.executions,
       bannerText: mission.bannerT > 0 ? mission.bannerText : '',
@@ -3683,7 +4601,7 @@ function renderHud() {
     showTelemetry: !settings.minimalHud,
     telemetry: {
       fps: Math.round(fpsSmooth),
-      camLabel: settings.cameraMode === 'side38' ? '38°斜侧' : settings.cameraMode === 'close28' ? '28°近景' : '56°斜俯',
+      camLabel: settings.cameraMode === 'exvs' ? 'EXVS追尾' : settings.cameraMode === 'side38' ? '44°宽广' : settings.cameraMode === 'close28' ? '28°近景' : '56°斜俯',
       aaaVfx: settings.aaaVolumetricVfx,
       particles: smokes.length + fireballs.length + sparks.length + debris.length,
       wreckages: wreckages.length,
@@ -3714,6 +4632,7 @@ function setKey(code, down) {
   else if (down && (code === 'KeyL' || code === 'KeyH')) input.empQueued = true;
   else if (down && code === 'KeyR') input.reloadQueued = true;
   else if (down && (code === 'Tab' || code === 'KeyO')) cycleLockTarget();
+  else if (down && code === 'KeyN') unlockTarget();
   else if (down && code === 'KeyV') btnCamMode.click();
   else if (down && code === 'KeyT') toggleDrawer();
 }
@@ -3740,11 +4659,48 @@ function toggleDrawer() {
 btnToggleDrawer.onclick = toggleDrawer;
 
 btnCamMode.onclick = () => {
-  const order = ['side38', 'close28', 'tactical56'];
-  const labels = { side38: '44° 宽广高空视角', close28: '28° 近景模型视角', tactical56: '56° 高空俯瞰视角' };
+  const order = ['side38', 'tactical56', 'exvs', 'close28'];
+  const labels = {
+    side38: '44° 宽广高空视角',
+    tactical56: '56° 高空俯瞰视角',
+    exvs: 'EXVS 背后追尾视角',
+    close28: '28° 近景模型视角',
+  };
   settings.cameraMode = order[(order.indexOf(settings.cameraMode) + 1) % order.length];
   btnCamMode.textContent = labels[settings.cameraMode];
 };
+const btnDifficulty = document.getElementById('btn-difficulty');
+if (btnDifficulty) {
+  btnDifficulty.onclick = () => {
+    const order = ['N1', 'N2', 'N3'];
+    lab.difficulty = order[(order.indexOf(lab.difficulty) + 1) % order.length];
+    btnDifficulty.textContent = DIFFICULTY_PRESETS[lab.difficulty].label;
+    initBattle(true, 'room1_outpost');
+  };
+}
+const btnOpenHangar = document.getElementById('btn-open-hangar');
+if (btnOpenHangar) {
+  btnOpenHangar.onclick = () => {
+    audio.unlock();
+    lab.sp = Math.max(lab.sp, 4);
+    openFieldHangar();
+  };
+}
+const btnTestOrbital = document.getElementById('btn-test-orbital');
+if (btnTestOrbital) {
+  btnTestOrbital.onclick = () => {
+    audio.unlock();
+    lab.exitOpen = true;
+    lab.safeTimer = 0;
+    lab.orbital.active = true;
+    lab.orbital.phase = 'track';
+    lab.orbital.t = 0.90;
+    lab.orbital.tx = player ? player.x : 0;
+    lab.orbital.tz = player ? player.z : 0;
+    audio.warnBeep();
+    setMissionBanner('⚠ 轨道卫星激光炮锁定！', '限时已过！立刻 [Shift] 闪避红圈冲向绿色撤退门！', '#ff4842', 3.4);
+  };
+}
 btnAaaVfx.onclick = () => {
   settings.aaaVolumetricVfx = !settings.aaaVolumetricVfx;
   btnAaaVfx.textContent = settings.aaaVolumetricVfx ? 'ON' : 'OFF (旧版)';
@@ -3794,6 +4750,9 @@ const btnJumpBoss = document.getElementById('btn-jump-boss');
 if (btnJumpBoss) {
   btnJumpBoss.onclick = () => {
     audio.unlock();
+    const modal = document.getElementById('hangar-modal');
+    if (modal) modal.classList.remove('open');
+    lab.hangarOpen = false;
     initBattle(false, 3);
   };
 }
@@ -3820,10 +4779,10 @@ if (btnTestStagger) {
   };
 }
 const btnRetry = document.getElementById('mm-retry');
-if (btnRetry) btnRetry.onclick = () => { audio.unlock(); initBattle(true, 1); };
+if (btnRetry) btnRetry.onclick = () => { audio.unlock(); initBattle(true, 'room1_outpost'); };
 document.getElementById('btn-reset-arena').onclick = () => {
   audio.unlock();
-  initBattle(true, 1);
+  initBattle(true, 'room1_outpost');
 };
 
 // Resize & Main 60fps Loop
@@ -3864,7 +4823,7 @@ function frame(now) {
     time += dt;
     chroma = Math.max(0, chroma - rawDt * 2.2);
     screenFlash = Math.max(0, screenFlash - rawDt * 2.6);
-    stepSimulation(dt);
+    if (!lab.hangarOpen) stepSimulation(dt);
     stepCamera(rawDt);
   }
   render();

@@ -43,7 +43,7 @@ function drawWeaponIcon(ctx, kind, x, y, sc, col) {
 
 export function drawCombatDemoHud(ctx, w, h, hud) {
   ctx.clearRect(0, 0, w, h);
-  if (!hud) return;
+  if (!hud || hud.labyrinth?.hangarOpen) return;
   const s = Math.min(w / 1280, h / 720);
 
   // 1. Subtle Allied Wingman Chevrons
@@ -191,30 +191,102 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 3.4 Top-Left Compact Mission Objective Tracker (Hidden in Cold Hardcore Video Style for 95% naked screen!)
+  // 3.4 Top-Left Compact Night Raid Labyrinth Objective Tracker (Room X/4 + SP + Free-Aim/Locked Tag!)
   const isHardcore = hud.visualStyle === 'hardcore';
+  const lab = hud.labyrinth;
   if (hud.mission && !isHardcore) {
     const ms = hud.mission;
     const mins = Math.floor((ms.elapsed || 0) / 60);
     const secs = Math.floor((ms.elapsed || 0) % 60);
     const tStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-    const phaseName = ms.phase === 1 ? '前哨清剿' : ms.phase === 2 ? '高地精英强攻' : '决战赤曜领主';
+    const roomTitle = lab ? (lab.roomName || `ROOM ${lab.roomIndex}/4`) : `PHASE ${ms.phase}/${ms.maxPhase}`;
+    const aimTag = lab ? (lab.lockedMode ? 'LOCKED' : 'FREE AIM') : '';
     ctx.save();
-    ctx.fillStyle = 'rgba(7, 11, 18, 0.68)';
-    ctx.fillRect(14 * s, 14 * s, 218 * s, 46 * s);
-    ctx.fillStyle = ms.phase === 3 ? '#ff5248' : '#64efff';
-    ctx.fillRect(14 * s, 14 * s, 3 * s, 46 * s);
+    ctx.fillStyle = 'rgba(7, 11, 18, 0.72)';
+    ctx.fillRect(14 * s, 14 * s, 268 * s, 52 * s);
+    ctx.fillStyle = lab?.orbital?.active ? '#ff4842' : lab?.exitOpen ? '#52ffa8' : ms.phase >= 4 ? '#ff5248' : '#64efff';
+    ctx.fillRect(14 * s, 14 * s, 3 * s, 52 * s);
     ctx.strokeStyle = 'rgba(100, 239, 255, 0.25)';
     ctx.lineWidth = 1.0 * s;
-    ctx.strokeRect(14 * s, 14 * s, 218 * s, 46 * s);
+    ctx.strokeRect(14 * s, 14 * s, 268 * s, 52 * s);
 
     ctx.textAlign = 'left';
     ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
-    ctx.fillStyle = ms.phase === 3 ? '#ff7c72' : '#7ef4ff';
-    ctx.fillText(`PHASE ${ms.phase}/${ms.maxPhase} · ${phaseName}`, 24 * s, 31 * s);
+    ctx.fillStyle = lab?.orbital?.active ? '#ff7c72' : lab?.exitOpen ? '#6effb8' : '#7ef4ff';
+    ctx.fillText(`${roomTitle} [${lab?.difficulty || 'N1'}]`, 24 * s, 31 * s);
     ctx.font = `800 ${Math.round(10 * s)}px "SF Mono", "PingFang SC", sans-serif`;
     ctx.fillStyle = '#c8e0f0';
-    ctx.fillText(`剩余目标 ${ms.enemiesLeft}  ·  处决 ${ms.executions}  ·  ${tStr}`, 24 * s, 49 * s);
+    const spText = lab ? `SP ${lab.sp}${lab.bonusSp > 0 ? `+${lab.bonusSp}` : ''}` : '';
+    ctx.fillText(`剩余 ${ms.enemiesLeft} · ${spText} · ${aimTag} · ${tStr}`, 24 * s, 51 * s);
+    ctx.restore();
+  }
+
+  // 3.45 TOP-CENTER EXTRACTION SAFE COUNTDOWN / ACCELERATING ORBITAL SATELLITE LASER ALERT!
+  if (lab && (lab.exitOpen || lab.orbital?.active) && !hud.boss) {
+    const orb = lab.orbital;
+    const isOrb = orb && orb.active;
+    const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * (isOrb ? 22 : 8));
+    const pw = 360 * s, ph = 36 * s;
+    const px = (w - pw) * 0.5, py = 14 * s;
+    ctx.save();
+    ctx.fillStyle = isOrb ? `rgba(88, 12, 16, ${0.78 + pulse * 0.16})` : 'rgba(10, 32, 26, 0.80)';
+    ctx.fillRect(px, py, pw, ph);
+    ctx.strokeStyle = isOrb ? '#ff4a42' : '#52ffa8';
+    ctx.lineWidth = 1.6 * s;
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${Math.round(12 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+    if (isOrb) {
+      ctx.fillStyle = pulse > 0.45 ? '#fff2b0' : '#ff7a72';
+      ctx.fillText(`☄ 轨道即死激光已激活！间隔 ${orb.nextInterval.toFixed(1)}s · 冲进绿门撤离！`, w * 0.5, py + ph * 0.5);
+    } else {
+      const st = Math.ceil(lab.safeTimer || 0);
+      ctx.fillStyle = st <= 10 ? '#ffd86b' : '#7effc0';
+      ctx.fillText(`✦ 撤退光门已开 · 安全撤离倒计时 ${st}s（留场贪刷 +SP）`, w * 0.5, py + ph * 0.5);
+    }
+    ctx.restore();
+  }
+
+  // 3.46 PROJECTED EMERALD EXTRACTION PORTAL INDICATOR + 0.8s HOLD RING
+  if (lab?.exitOpen && lab.exitScreenPos) {
+    const ep = lab.exitScreenPos;
+    const r = 22 * s;
+    ctx.save();
+    ctx.translate(ep.x, ep.y);
+    ctx.strokeStyle = 'rgba(82, 255, 168, 0.88)';
+    ctx.lineWidth = 2.0 * s;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    if (lab.exitHoldRatio > 0.01) {
+      ctx.strokeStyle = '#d8ffec';
+      ctx.lineWidth = 4.0 * s;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 4 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * lab.exitHoldRatio);
+      ctx.stroke();
+    }
+    ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#7effc4';
+    ctx.fillText(lab.exitHoldRatio > 0.05 ? `撤离中 ${Math.round(lab.exitHoldRatio * 100)}%` : '▲ 撤退出口', 0, -r - 8 * s);
+    ctx.restore();
+  }
+
+  // 3.47 CRISP JUST-EVADE / JUST-PARRY MICRO BADGES
+  if (lab && (lab.evadeBadgeT > 0 || lab.parryBadgeT > 0)) {
+    const isParry = lab.parryBadgeT > 0;
+    const a = Math.min(1, (isParry ? lab.parryBadgeT : lab.evadeBadgeT) * 2.2);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.textAlign = 'center';
+    ctx.font = `900 italic ${Math.round(20 * s)}px "DIN Alternate", "SF Mono", sans-serif`;
+    ctx.lineWidth = 3.5 * s;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+    const msg = isParry ? '⚔ JUST PARRY! 完美弹反' : '⚡ JUST EVADE! 极限闪避';
+    ctx.strokeText(msg, w * 0.5, h * 0.28);
+    ctx.fillStyle = isParry ? '#ffe866' : '#72f4ff';
+    ctx.fillText(msg, w * 0.5, h * 0.28);
     ctx.restore();
   }
 
@@ -312,7 +384,7 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
   // 3.6 Center-Top Phase Transition / Warning Banner (suppressed in Cold Hardcore naked-screen style!)
   if (hud.mission && hud.mission.bannerText && !isHardcore) {
     const ms = hud.mission;
-    const by = hud.boss ? 112 * s : 52 * s;
+    const by = hud.boss ? 112 * s : (lab && (lab.exitOpen || lab.orbital?.active)) ? 76 * s : 52 * s;
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, ms.bannerAlpha));
     ctx.textAlign = 'center';

@@ -127,11 +127,106 @@
       background: linear-gradient(90deg, #d42b42, #f28220); border-color: #ffd88a; color: #fff;
       box-shadow: 0 0 20px rgba(255, 110, 40, 0.4);
     }
+
+    /* 《夜袭奇境 v1》FIELD UPGRADE HANGAR ("战地整备台") — Right-Side Panel leaves Left 46% open for Live 3D Mech Showcase! */
+    #hangar-modal {
+      position: fixed; inset: 0; z-index: 55;
+      display: none; justify-content: flex-end; align-items: stretch;
+      background: linear-gradient(90deg, rgba(4, 8, 14, 0.12) 0%, rgba(5, 10, 18, 0.52) 45%, rgba(6, 11, 20, 0.94) 56%);
+      pointer-events: auto;
+    }
+    #hangar-modal.open { display: flex; }
+    .hm-panel {
+      width: 580px; max-width: 56vw; height: 100%; overflow-y: auto;
+      padding: 20px 24px 26px;
+      border-left: 2px solid rgba(100, 239, 255, 0.42);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .hm-header {
+      display: flex; justify-content: space-between; align-items: flex-end;
+      border-bottom: 1px solid rgba(100, 239, 255, 0.25); padding-bottom: 10px;
+    }
+    .hm-title { font-size: 18px; font-weight: 900; letter-spacing: 1.5px; color: #7ef4ff; }
+    #hm-room-sub { font-size: 11px; color: #9ec0d6; margin-top: 3px; }
+    .hm-sp-pill {
+      padding: 6px 14px; background: rgba(74, 42, 10, 0.85);
+      border: 1px solid #ffbe42; color: #ffe88a; font-size: 13px; font-weight: 900;
+    }
+    .hm-sp-pill b { font-size: 20px; color: #fff4b8; margin-left: 4px; }
+    .hm-sec-title {
+      font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: #ffad58;
+      text-transform: uppercase; margin-bottom: 6px;
+    }
+    .hm-mod-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .hm-mod-card {
+      text-align: left; padding: 10px 12px; cursor: pointer; font-family: inherit;
+      background: rgba(12, 20, 32, 0.88); border: 1px solid rgba(120, 170, 200, 0.28);
+      color: #d8eefc; transition: border-color 0.15s, background 0.15s, transform 0.12s;
+    }
+    .hm-mod-card.can-buy { border-color: rgba(100, 239, 255, 0.65); }
+    .hm-mod-card.can-buy:hover { background: rgba(20, 44, 66, 0.95); border-color: #7ef4ff; transform: translateY(-1px); }
+    .hm-mod-card.maxed { border-color: #ffbe42; background: rgba(46, 30, 12, 0.72); }
+    .hm-mod-card:disabled:not(.maxed) { opacity: 0.52; cursor: not-allowed; }
+    .hm-mod-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .hm-mod-name { font-size: 12.5px; font-weight: 900; color: #eef8ff; }
+    .hm-mod-lv { font-size: 11px; font-weight: 900; color: #7ef4ff; }
+    .hm-mod-desc { font-size: 10.5px; color: #9fc2d8; line-height: 1.4; }
+    .hm-mod-next { font-size: 10.5px; font-weight: 900; color: #ffd478; margin-top: 6px; }
+    .hm-chip-list { display: flex; flex-direction: column; gap: 7px; }
+    .hm-chip-card {
+      text-align: left; padding: 9px 12px; cursor: pointer; font-family: inherit;
+      background: rgba(10, 18, 30, 0.86); border: 1px solid rgba(120, 170, 200, 0.30);
+      color: #dff4ff; transition: border-color 0.15s, background 0.15s;
+    }
+    .hm-chip-card:hover:not(:disabled) { border-color: #ffe45e; background: rgba(38, 34, 16, 0.90); }
+    .hm-chip-card.picked { border-color: #52ffa8; background: rgba(12, 52, 38, 0.90); }
+    .hm-chip-card:disabled:not(.picked) { opacity: 0.42; cursor: not-allowed; }
+    .hm-chip-top { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+    .hm-chip-tag {
+      font-size: 9.5px; font-weight: 900; padding: 1px 6px;
+      background: rgba(100, 239, 255, 0.18); border: 1px solid rgba(100, 239, 255, 0.45); color: #7ef4ff;
+    }
+    .hm-chip-name { font-size: 12px; font-weight: 900; color: #fff4c2; }
+    .hm-chip-desc { font-size: 10.5px; color: #b8d6e8; line-height: 1.4; }
+    .hm-route-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .hm-route-btn {
+      text-align: left; padding: 12px 14px; cursor: pointer; font-family: inherit;
+      background: linear-gradient(135deg, rgba(16, 36, 54, 0.94), rgba(10, 20, 34, 0.96));
+      border: 1px solid #52ffa8; color: #e8fff4;
+      transition: transform 0.12s, box-shadow 0.15s;
+    }
+    .hm-route-btn:hover { transform: translateY(-1px); box-shadow: 0 0 18px rgba(82, 255, 168, 0.35); }
+    .hm-rt-title { font-size: 12.5px; font-weight: 900; color: #6effb8; margin-bottom: 3px; }
+    .hm-rt-desc { font-size: 10.5px; color: #a8d4c4; line-height: 1.35; }
   </style>
 </head>
 <body>
   <canvas id="gl"></canvas>
   <canvas id="hud"></canvas>
+
+  <div id="hangar-modal">
+    <div class="hm-panel">
+      <div class="hm-header">
+        <div>
+          <div class="hm-title">FIELD HANGAR // 战地整备台</div>
+          <div id="hm-room-sub">安全撤离成功 · 消耗战备点数即时进化机体</div>
+        </div>
+        <div class="hm-sp-pill">SP <b id="hm-sp-val">4</b></div>
+      </div>
+      <div>
+        <div class="hm-sec-title">01 · 模块化机体进化（可同时升级多个部位 · 左侧 3D 实时换装）</div>
+        <div class="hm-mod-grid" id="hm-modules"></div>
+      </div>
+      <div>
+        <div class="hm-sec-title">02 · 战地操作芯片（三选一 · 仅奖励高操作触发）</div>
+        <div class="hm-chip-list" id="hm-chips"></div>
+      </div>
+      <div>
+        <div class="hm-sec-title">03 · 选择下一房战术路线（出击）</div>
+        <div class="hm-route-grid" id="hm-routes"></div>
+      </div>
+    </div>
+  </div>
 
   <div id="mission-modal">
     <div class="mm-card">
@@ -170,6 +265,10 @@
         <button class="t-btn on" id="btn-cam-mode">44° 宽广高空视角</button>
       </div>
       <div class="t-row">
+        <span>奇境难度阶梯</span>
+        <button class="t-btn warn" id="btn-difficulty">N1 · 标准奇境</button>
+      </div>
+      <div class="t-row">
         <span>AAA 体积烟火 &amp; 受光烟雾</span>
         <button class="t-btn on" id="btn-aaa-vfx">ON</button>
       </div>
@@ -190,18 +289,20 @@
         <button class="t-btn on" id="btn-hud-mode">极简裸屏</button>
       </div>
       <div class="btn-grid">
-        <button class="t-btn warn" id="btn-jump-boss" style="border-color:#ff6a5c;color:#ffd0ca;background:rgba(104,22,26,0.92);">☠ 直跳 Phase 3 Boss 战</button>
+        <button class="t-btn warn" id="btn-jump-boss" style="border-color:#ff6a5c;color:#ffd0ca;background:rgba(104,22,26,0.92);">☠ 直跳 Room 4 Boss祭坛</button>
+        <button class="t-btn on" id="btn-open-hangar" style="border-color:#52ffa8;color:#b8ffdc;background:rgba(12,56,42,0.92);">⚙ 打开战地整备台</button>
+        <button class="t-btn warn" id="btn-test-orbital" style="border-color:#ff4842;color:#ffb8b4;background:rgba(110,18,22,0.92);">☄ 触发即死轨道炮</button>
         <button class="t-btn warn" id="btn-test-stagger" style="border-color:#ffe45e;color:#fff298;background:rgba(128,54,10,0.92);">⚡ 一键 Boss 破防</button>
         <button class="t-btn warn" id="btn-test-emp">一键 EMP 冲击波</button>
         <button class="t-btn warn" id="btn-test-salvo">一键全员白烟导弹</button>
         <button class="t-btn" id="btn-jump-mesa">跃上中央巨岩高台</button>
-        <button class="t-btn" id="btn-reset-arena">重置关卡 (Phase 1)</button>
+        <button class="t-btn" id="btn-reset-arena">重置奇境 (Room 1)</button>
       </div>
       <div class="key-guide">
-        <b>WASD</b> 移动 · <b>Shift</b> 漂移闪避 · <b>Space</b> 跃上高台<br/>
-        <b>J</b> 主攻 · 近战 5 段剑仙连招 / 长按 <b>J</b> 居合斩 / <b>Shift+J</b> 一闪 / 空中 <b>J</b> 坠星劈<br/>
-        <b>K / Q</b> 切武器 · <b>1</b>步枪(削血) <b>2</b>重炮(破盾) <b>3</b>太刀(双克) · <b>R</b>换弹<br/>
-        <b>U</b> 导弹 · <b>I</b> 无人机 · <b>L/H</b> EMP · <b>Tab</b> 切锁 · <b>V</b> 切视角 · <b>T</b> 隐藏
+        <b>WASD</b> 移动 · <b>Shift</b> 极限闪避(子弹时间) · <b>Space</b> 跃上高台<br/>
+        <b>J</b> 攻击 / 金光瞬间拔刀<b>弹反</b> / 长按居合 / <b>Shift+J</b> 一闪<br/>
+        <b>K / Q</b> 切武器 · <b>1</b>步枪 <b>2</b>重炮 <b>3</b>太刀 · <b>R</b>换弹<br/>
+        <b>Tab/O</b> 锁敌 · <b>N</b> 解锁自由瞄准 · <b>V</b> 切视角(含EXVS) · <b>T</b> 隐藏
       </div>
       <a class="back-link" href="./customizer.html" style="border-color:rgba(255,190,66,0.55);color:#ffe48a;background:rgba(68,38,14,0.88);">← 返回机库换装与元素调色</a>
       <a class="back-link" href="./index.html">返回主标题大厅</a>
