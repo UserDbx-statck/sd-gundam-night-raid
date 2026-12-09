@@ -218,8 +218,27 @@ uniform float uAlpha;
 uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColInt[${MAX_LIGHTS}];
+uniform mat4 uLightVP;
+uniform sampler2D uShadowTex;
+uniform float uUseShadow;
 
 out vec4 fragColor;
+
+float samplePbrShadow(vec3 wp, vec3 N) {
+  if (uUseShadow < 0.5) return 1.0;
+  vec4 lp = uLightVP * vec4(wp + N * 0.24, 1.0);
+  vec3 sc = lp.xyz / max(0.0001, lp.w) * 0.5 + 0.5;
+  if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z > 0.99) return 1.0;
+  float texel = 1.0 / 1024.0;
+  float lit = 0.0;
+  for (int ox = -1; ox <= 1; ox += 2) {
+    for (int oy = -1; oy <= 1; oy += 2) {
+      float d = texture(uShadowTex, sc.xy + vec2(float(ox), float(oy)) * texel * 1.35).r;
+      lit += (sc.z - 0.0045 <= d) ? 1.0 : 0.0;
+    }
+  }
+  return mix(0.32, 1.0, lit * 0.25);
+}
 
 vec3 evalPBR(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 albedo, float met, float rough) {
   vec3 H = normalize(L + V);
@@ -271,13 +290,40 @@ void main() {
     }
   }
 
-  // Pure Solid Flat / Anime Cel Mode (纯色无光 / 二次元赛璐璐):
+  // Pure Solid Flat / Anime Cel Mode (纯色无光 / 二次元赛璐璐) + Basalt Env Rock Mode (uPbrOverride.z > 2.5)!
   // Zero specular, zero clearcoat, zero metallic sheen, zero rim glow, zero body emissive!
   if (isFlatSolid) {
-    vec3 Lkey = normalize(vec3(-0.35, 0.86, 0.44));
+    bool isEnvRock = uPbrOverride.z > 2.5;
+    vec3 Lkey = isEnvRock ? normalize(vec3(-0.42, 0.72, -0.52)) : normalize(vec3(-0.35, 0.86, 0.44));
     vec3 Lfill = normalize(vec3(0.55, 0.25, -0.68));
     bool isAnimeCel = uPbrOverride.x > 0.5;
     vec3 col;
+    if (isEnvRock) {
+      // Sculpted dark night basalt rock shading: deep charcoal mood matching night desert + crisp moonlight facets + real-time shadow map + combat lights!
+      float sh = samplePbrShadow(vWorldPos, N);
+      float ndl = max(0.0, dot(N, Lkey));
+      float celStep = isAnimeCel ? mix(0.20, 1.0, smoothstep(0.08, 0.24, ndl)) : (0.20 + 0.80 * ndl);
+      vec3 rockAmb = mix(vec3(0.075, 0.092, 0.125), vec3(0.145, 0.178, 0.235), N.y * 0.5 + 0.5);
+      // Darken top-facing flat mesa plateau slightly less than sheer cliff shadow faces so stratifications stay super legible without ever looking bright grey
+      vec3 moonKey = isAnimeCel ? vec3(0.36, 0.42, 0.52) : vec3(0.32, 0.37, 0.46);
+      col = albedo * (rockAmb * (0.55 + 0.45 * sh) + moonKey * celStep * sh);
+      for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+        if (i >= uLightCount) break;
+        vec3 lPos = uLightPosRad[i].xyz;
+        float lRad = uLightPosRad[i].w;
+        vec3 lVec = lPos - vWorldPos;
+        float dist = length(lVec);
+        if (dist < lRad) {
+          vec3 L = lVec / max(dist, 0.001);
+          float att = 1.0 - dist / lRad;
+          att = att * att * uLightColInt[i].a;
+          float pndl = max(0.12, dot(N, L) * 0.88 + 0.12);
+          col += albedo * uLightColInt[i].rgb * att * pndl * 0.72;
+        }
+      }
+      fragColor = vec4(col, 1.0);
+      return;
+    }
     if (isAnimeCel) {
       // Crisp 2-tone Japanese Mecha Anime Cel-Shading (SD Gundam / Guilty Gear style):
       // Razor-sharp light/shadow boundary, clean cool-tinted anime shadow, zero plastic highlight!
@@ -589,8 +635,27 @@ uniform sampler2D uDepthTex;
 uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}];
 uniform vec4 uLightColInt[${MAX_LIGHTS}];
+uniform mat4 uLightVP;
+uniform sampler2D uShadowTex;
+uniform float uUseShadow;
 
 out vec4 fragColor;
+
+float samplePbrShadow(vec3 wp, vec3 N) {
+  if (uUseShadow < 0.5) return 1.0;
+  vec4 lp = uLightVP * vec4(wp + N * 0.24, 1.0);
+  vec3 sc = lp.xyz / max(0.0001, lp.w) * 0.5 + 0.5;
+  if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z > 0.99) return 1.0;
+  float texel = 1.0 / 1024.0;
+  float lit = 0.0;
+  for (int ox = -1; ox <= 1; ox += 2) {
+    for (int oy = -1; oy <= 1; oy += 2) {
+      float d = texture(uShadowTex, sc.xy + vec2(float(ox), float(oy)) * texel * 1.35).r;
+      lit += (sc.z - 0.0045 <= d) ? 1.0 : 0.0;
+    }
+  }
+  return mix(0.32, 1.0, lit * 0.25);
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -1705,6 +1770,13 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.uniform1i(pbrProg.u.uLightCount, lightCount);
     gl.uniform4fv(pbrProg.u.uLightPosRad, lightPosRad);
     gl.uniform4fv(pbrProg.u.uLightColInt, lightColInt);
+    if (pbrProg.u.uLightVP !== undefined) gl.uniformMatrix4fv(pbrProg.u.uLightVP, false, curLightVP);
+    if (pbrProg.u.uUseShadow !== undefined) gl.uniform1f(pbrProg.u.uUseShadow, hasShadowMap ? 1.0 : 0.0);
+    if (pbrProg.u.uShadowTex !== undefined) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.uniform1i(pbrProg.u.uShadowTex, 3);
+    }
   }
 
   function drawPBRMesh(bucket, modelMat, opts = {}) {

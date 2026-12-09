@@ -16,6 +16,7 @@ import { createGLEngine } from './gl-engine.js';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js';
+import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js';
@@ -59,6 +60,11 @@ hqRenderer.ensureWeaponLoaded(playerSaved.build.weapon);
 let modularReady = false;
 hqRenderer.whenReady().then(() => { modularReady = true; }).catch(() => { modularReady = true; });
 
+// High-detail sculpted basalt environment .glb assets (fallback seamlessly to worldMeshes during <20ms load)
+const envGlb = { mesa: null, rock: null };
+loadGLB(gl, './assets/models/env/mesa_plateau.glb').then((m) => { envGlb.mesa = m.groups.all; }).catch(() => {});
+loadGLB(gl, './assets/models/env/cover_rock.glb').then((m) => { envGlb.rock = m.groups.all; }).catch(() => {});
+
 let lootToastTimer = null;
 function showLootToast(drop) {
   const el = document.getElementById('loot-toast');
@@ -75,8 +81,8 @@ function showLootToast(drop) {
 // ─── CLIMBABLE 3D MESA PLATEAUS & DESERT COVER PROPS ─────────────────────────
 const MESAS = [
   { id: 'center', x: 0,   z: -4,  baseR: 11.4, wallR: 9.8, topR: 8.2, height: 6.2, mesh: 'mesaPlateauL', yaw: 0.25 },
-  { id: 'west',   x: -36, z: 14,  baseR: 8.4,  wallR: 7.2, topR: 5.8, height: 4.8, mesh: 'mesaPlateauM', yaw: 1.4 },
-  { id: 'east',   x: 38,  z: -18, baseR: 8.4,  wallR: 7.2, topR: 5.8, height: 4.8, mesh: 'mesaPlateauM', yaw: 2.6 },
+  { id: 'west',   x: -36, z: 14,  baseR: 8.8,  wallR: 7.6, topR: 6.2, height: 4.8, mesh: 'mesaPlateauM', yaw: 1.4 },
+  { id: 'east',   x: 38,  z: -18, baseR: 8.8,  wallR: 7.6, topR: 6.2, height: 4.8, mesh: 'mesaPlateauM', yaw: 2.6 },
   { id: 'north',  x: -14, z: -38, baseR: 11.4, wallR: 9.8, topR: 8.2, height: 6.2, mesh: 'mesaPlateauL', yaw: 4.1 },
 ];
 
@@ -2428,11 +2434,23 @@ function render() {
     engine.beginShadowPass(lightVpMat);
     for (const ms of MESAS) {
       mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ms.x, 0, ms.z); mat4RotateY(mWorld, mWorld, ms.yaw);
-      engine.drawMesh(worldMeshes[ms.mesh], mWorld, { outline: 0 });
+      if (envGlb.mesa) {
+        const sc = ms.height / 6.2;
+        mat4Scale(mWorld, mWorld, sc, sc, sc);
+        engine.drawPBRMesh(envGlb.mesa, mWorld);
+      } else {
+        engine.drawMesh(worldMeshes[ms.mesh], mWorld, { outline: 0 });
+      }
     }
     for (const rk of ROCK_PROPS) {
       mat4Identity(mWorld); mat4Translate(mWorld, mWorld, rk.x, 0, rk.z); mat4RotateY(mWorld, mWorld, rk.yaw);
-      engine.drawMesh(worldMeshes[rk.mesh], mWorld, { outline: 0 });
+      if (envGlb.rock) {
+        const sc = rk.h / 4.8;
+        mat4Scale(mWorld, mWorld, sc, sc, sc);
+        engine.drawPBRMesh(envGlb.rock, mWorld);
+      } else {
+        engine.drawMesh(worldMeshes[rk.mesh], mWorld, { outline: 0 });
+      }
     }
     for (const wk of wreckages) {
       mat4Identity(mWorld); mat4Translate(mWorld, mWorld, wk.x, wk.y, wk.z); mat4RotateY(mWorld, mWorld, wk.yaw);
@@ -2448,14 +2466,40 @@ function render() {
   engine.drawTerrain(time);
 
   // 1. Opaque 3D Terrain Mesas, Cover Rocks, Persistent Smoldering Wreckages, Drones & Articulated .GLB Mechs
-  engine.beginMeshes();
-  for (const ms of MESAS) {
-    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ms.x, 0, ms.z); mat4RotateY(mWorld, mWorld, ms.yaw);
-    engine.drawMesh(worldMeshes[ms.mesh], mWorld, { outline: 0 });
+  const isAnime = settings.visualStyle === 'anime';
+  if (envGlb.mesa || envGlb.rock) {
+    engine.beginPBRMeshes();
+    const rockOpts = {
+      pbrOverride: isAnime ? [1.0, 1.0, 3.0] : [0.0, 1.0, 3.0],
+      outline: isAnime ? 0.022 : 0,
+    };
+    if (envGlb.mesa) {
+      for (const ms of MESAS) {
+        const sc = ms.height / 6.2;
+        mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ms.x, 0, ms.z); mat4RotateY(mWorld, mWorld, ms.yaw); mat4Scale(mWorld, mWorld, sc, sc, sc);
+        engine.drawPBRMesh(envGlb.mesa, mWorld, rockOpts);
+      }
+    }
+    if (envGlb.rock) {
+      for (const rk of ROCK_PROPS) {
+        const sc = rk.h / 4.8;
+        mat4Identity(mWorld); mat4Translate(mWorld, mWorld, rk.x, 0, rk.z); mat4RotateY(mWorld, mWorld, rk.yaw); mat4Scale(mWorld, mWorld, sc, sc, sc);
+        engine.drawPBRMesh(envGlb.rock, mWorld, rockOpts);
+      }
+    }
   }
-  for (const rk of ROCK_PROPS) {
-    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, rk.x, 0, rk.z); mat4RotateY(mWorld, mWorld, rk.yaw);
-    engine.drawMesh(worldMeshes[rk.mesh], mWorld, { outline: 0 });
+  engine.beginMeshes();
+  if (!envGlb.mesa) {
+    for (const ms of MESAS) {
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ms.x, 0, ms.z); mat4RotateY(mWorld, mWorld, ms.yaw);
+      engine.drawMesh(worldMeshes[ms.mesh], mWorld, { outline: 0 });
+    }
+  }
+  if (!envGlb.rock) {
+    for (const rk of ROCK_PROPS) {
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, rk.x, 0, rk.z); mat4RotateY(mWorld, mWorld, rk.yaw);
+      engine.drawMesh(worldMeshes[rk.mesh], mWorld, { outline: 0 });
+    }
   }
   for (const wk of wreckages) {
     mat4Identity(mWorld); mat4Translate(mWorld, mWorld, wk.x, wk.y, wk.z); mat4RotateY(mWorld, mWorld, wk.yaw);
