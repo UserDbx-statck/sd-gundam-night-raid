@@ -85,7 +85,7 @@ loadGLB(gl, './assets/models/labyrinth/energy_barrel.glb').then((m) => { labGlb.
 loadGLB(gl, './assets/models/labyrinth/shield_pylon.glb').then((m) => { labGlb.pylon = m; }).catch(() => {});
 loadGLB(gl, './assets/models/labyrinth/skirmisher_hound.glb').then((m) => { labGlb.hound = m; }).catch(() => {});
 loadGLB(gl, './assets/models/labyrinth/bastion_elite.glb', { classify: (_g, nm) => classifyLabMech(nm) }).then((m) => { labGlb.bastion = m; }).catch(() => {});
-loadGLB(gl, './assets/models/labyrinth/warlord_boss.glb', { classify: (_g, nm) => classifyLabMech(nm) }).then((m) => { labGlb.warlord = m; }).catch(() => {});
+// Keep Room 4 Boss using the user's finely-crafted modular HQ Crimson Sovereign (2.15x scale) instead of warlord_boss.glb!
 
 let lootToastTimer = null;
 function showLootToast(drop) {
