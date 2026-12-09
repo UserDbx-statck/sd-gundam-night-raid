@@ -591,6 +591,19 @@ function renderArmoryCard() {
       renderStats();
     };
   });
+
+  const dMode = state.build.droneMode || 'missile_pod';
+  const dDesc = document.getElementById('drone-desc');
+  if (dDesc) dDesc.textContent = dMode === 'missile_pod' ? '齐射多发锁敌导弹' : '拦截导弹+光束压制';
+  document.querySelectorAll('#drone-mode-btns .opt-btn').forEach((b) => {
+    b.classList.toggle('on', b.dataset.drone === dMode);
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      state.build.droneMode = b.dataset.drone;
+      persist();
+      renderArmoryCard();
+    };
+  });
 }
 
 function renderStats() {

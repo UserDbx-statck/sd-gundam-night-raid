@@ -62,22 +62,23 @@ export const DEFAULT_BUILD = {
   weapon: 'long_saber',     // Showcase preview weapon
   rifleId: 'rifle_03',      // Active [J] Rifle in Combat
   cannonId: 'cannon_03',    // Active [L] Heavy Cannon in Combat
-  meleeId: 'long_saber',    // Active [K] Melee Weapon in Combat (saber_01..04 | long_saber | crimson)
+  meleeId: 'long_saber',    // Active [J] Melee Weapon when Blade selected
   element: 'fire',          // Active Elemental Enchantment: none | fire | ice | lightning
+  droneMode: 'missile_pod', // [I] Floating Drone Weapon: 'intercept' (Beam/Anti-Missile) | 'missile_pod' (Multi-Missile Lock-On)
 };
 
 export const PURE_WHITE_BUILD = {
   head: 'white_sd', plumes: 'none', torso: 'white_sd', pelvis: 'white_sd',
   pauldrons: 'white_sd', arms: 'white_sd', legs: 'white_sd', boots: 'white_sd',
   backpack: 'none', wings: 'none', shield: 'none',
-  weapon: 'rifle_01', rifleId: 'rifle_01', cannonId: 'cannon_01', meleeId: 'saber_01', element: 'none',
+  weapon: 'rifle_01', rifleId: 'rifle_01', cannonId: 'cannon_01', meleeId: 'saber_01', element: 'none', droneMode: 'intercept',
 };
 
 export const FULL_CRIMSON_BUILD = {
   head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
   pauldrons: 'crimson', arms: 'crimson', legs: 'crimson', boots: 'crimson',
   backpack: 'crimson', wings: 'crimson', shield: 'crimson',
-  weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire',
+  weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire', droneMode: 'missile_pod',
 };
 
 // Unified Squad & Enemy Faction Loadouts (100% consistent Anime Cel + 3D Cartoon Black Outline art direction!)

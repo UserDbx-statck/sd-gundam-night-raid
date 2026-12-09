@@ -90,6 +90,23 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
+  // 2.5 Shootable Enemy Floating Drone Markers (Crisp Red Diamond + Mini HP)
+  for (const d of hud.enemyDroneMarkers || []) {
+    const r = 8 * s;
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.strokeStyle = d.aiming ? '#ffeb6b' : '#ff5648';
+    ctx.lineWidth = (d.aiming ? 2.0 : 1.3) * s;
+    ctx.beginPath();
+    ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0); ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 86, 72, 0.25)';
+    ctx.fillRect(-10 * s, r + 3 * s, 20 * s, 2.5 * s);
+    ctx.fillStyle = '#ff6858';
+    ctx.fillRect(-10 * s, r + 3 * s, 20 * s * Math.max(0, d.hpRatio), 2.5 * s);
+    ctx.restore();
+  }
+
   // 3. Primary Locked Target Reticle (Crisp HP Ring + Cyan Shield Ring + Inner Golden STAGGER Ring + Execution Callout!)
   if (hud.locked) {
     const lk = hud.locked;

@@ -879,45 +879,69 @@ function fireHeavyCannon(shooter, target) {
   if (shooter.isPlayer) { audio.heavyCannon(); addShake(0.42); }
 }
 
-// 3. Zero-Lock Shoulder Micro-Missile Salvo ([U]) — Bead-Trail Dense White Volumetric Smoke!
-function fireMissileSalvo(shooter, count = 4) {
+// 3. Zero-Lock Shoulder Micro-Missile Salvo ([U]) — Dodgeable Enemy Tracking (`3.4 rad/s`) vs Snappy Player Missiles!
+function fireMissileSalvo(shooter, count = 4, originOverride = null) {
   const targets = getEnemiesOf(shooter.team);
   if (!targets.length) return false;
-  if (shooter.isPlayer) audio.missileLaunch();
+  if (shooter.isPlayer && !originOverride) audio.missileLaunch();
+  const isEnemy = shooter.team === 'enemy';
   for (let i = 0; i < count; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const spreadAng = shooter.aimYaw + side * (1.05 + Math.floor(i / 2) * 0.36) + (Math.random() - 0.5) * 0.18;
+    const baseYaw = originOverride ? originOverride.yaw : shooter.aimYaw;
+    const spreadAng = baseYaw + side * (0.95 + Math.floor(i / 2) * 0.36) + (Math.random() - 0.5) * 0.18;
     const tgt = targets[i % targets.length];
     missiles.push({
       team: shooter.team, owner: shooter, target: tgt,
-      x: shooter.x + Math.cos(shooter.aimYaw) * side * 1.1,
-      y: shooter.y + 1.85,
-      z: shooter.z - Math.sin(shooter.aimYaw) * side * 1.1,
-      vx: Math.sin(spreadAng) * 26 + shooter.vx * 0.35,
-      vy: 8.5 + Math.random() * 6.5,
-      vz: Math.cos(spreadAng) * 26 + shooter.vz * 0.35,
-      maxSpd: 58, turnRate: 7.2,
-      dmg: shooter.isPlayer ? 52 : 24, stagger: 20, splashR: 5.2,
-      age: 0, life: 2.6, puffT: 0,
+      x: originOverride ? originOverride.x : (shooter.x + Math.cos(shooter.aimYaw) * side * 1.1),
+      y: originOverride ? originOverride.y : (shooter.y + 1.85),
+      z: originOverride ? originOverride.z : (shooter.z - Math.sin(shooter.aimYaw) * side * 1.1),
+      vx: Math.sin(spreadAng) * (isEnemy ? 22 : 26) + (originOverride ? 0 : shooter.vx * 0.35),
+      vy: 7.5 + Math.random() * 5.5,
+      vz: Math.cos(spreadAng) * (isEnemy ? 22 : 26) + (originOverride ? 0 : shooter.vz * 0.35),
+      maxSpd: isEnemy ? 46 : 58,
+      // Enemy missiles use fair 3.4 rad/s turn rate so a clean lateral [Shift] drift-dash shakes them off!
+      turnRate: isEnemy ? 3.4 : 6.8,
+      dmg: shooter.isPlayer ? 52 : 22, stagger: 20, splashR: isEnemy ? 3.8 : 5.2,
+      age: 0, life: isEnemy ? 2.3 : 2.6, puffT: 0,
       col: shooter.team === 'player' ? [0.58, 0.62, 0.66] : [0.56, 0.52, 0.48],
     });
   }
   return true;
 }
 
-// 4. Autonomous Orbiting Intercept Drones ([I]) — Video 00:06-00:18 Glowing Hovering Drones!
-function deployInterceptDrones(shooter, count = 3) {
+// 4. Autonomous Orbiting Drones ([I]) — Configurable Beam Intercept OR Multi-Missile Lock-On Pod (100% Destructible!)
+function destroyDrone(idx, killerTeam = 'player') {
+  const dr = drones[idx];
+  if (!dr) return;
+  spawnSparks(dr.x, dr.y, dr.z, 16, [3.0, 1.5, 0.38], 22, true);
+  spawnArmorDebris(dr.x, dr.y, dr.z, 5, dr.team === 'enemy' ? [0.85, 0.22, 0.22] : [0.45, 0.85, 1.0], 0, 0, 15);
+  pushSmoke(dr.x, dr.y, dr.z, 0, 1.4, 0, 1.9, 2.2, 0.35, 0.32, 0.30, 0.62, 0.75);
+  if (killerTeam === 'player' && dr.team === 'enemy') {
+    audio.armorCrunch(false);
+    addPopup(dr.x, dr.y + 0.9, dr.z, '💥 僚机击毁!', '#7ef4ff', false);
+  }
+  drones.splice(idx, 1);
+}
+
+function deployInterceptDrones(shooter, count = 2) {
   if (shooter.isPlayer) audio.funnelDeploy();
+  const isEnemy = shooter.team === 'enemy';
+  const mode = shooter.loadout?.build?.droneMode || (isEnemy ? 'intercept' : 'missile_pod');
   for (let i = 0; i < count; i++) {
     const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
     drones.push({
-      team: shooter.team, owner: shooter,
+      team: shooter.team, owner: shooter, mode,
+      hp: isEnemy ? 75 : 95, maxHp: isEnemy ? 75 : 95,
       x: shooter.x + Math.cos(ang) * 2.5,
       y: shooter.y + 2.4 + (i % 2) * 0.9,
       z: shooter.z + Math.sin(ang) * 2.5,
       vx: Math.cos(ang) * 18, vy: 2, vz: Math.sin(ang) * 18,
-      orbitAng: ang, orbitRad: 6.5 + (i % 2) * 2.2,
-      fireCd: 0.25 + i * 0.12, life: 9.5,
+      orbitAng: ang,
+      // Fair 12m orbit distance for enemy drones so shots & red laser telegraphs are cleanly readable!
+      orbitRad: isEnemy ? (12.0 + (i % 2) * 2.0) : (7.2 + (i % 2) * 2.0),
+      fireCd: isEnemy ? (1.1 + i * 0.35) : (0.35 + i * 0.18),
+      aimT: 0, aimDur: 0.45, aimTx: 0, aimTy: 0, aimTz: 0, aimTarget: null,
+      life: 10.5,
     });
   }
 }
@@ -1096,6 +1120,14 @@ function triggerMelee(shooter, target) {
       });
     }
   }
+  // Melee slashes can cleave enemy floating drones straight out of the air!
+  for (let i = drones.length - 1; i >= 0; i--) {
+    const dr = drones[i];
+    if (dr.team !== shooter.team && Math.hypot(dr.x - shooter.x, dr.z - shooter.z) <= (heavy ? 9.5 : 7.5) * reachMul && Math.abs(dr.y - shooter.y) < 6.5) {
+      hitAny = true;
+      destroyDrone(i, shooter.team);
+    }
+  }
   if (hitAny) {
     // Melee Reward Loop: Light slash refills +45% Boost; 3rd Finisher refills 100% Boost & salvages +15 Rifle rounds!
     if (heavy) {
@@ -1149,6 +1181,13 @@ function triggerEmpShockwave(shooter) {
     if (ms.team !== shooter.team && Math.hypot(ms.x - shooter.x, ms.z - shooter.z) < 16.0) {
       spawnSparks(ms.x, ms.y, ms.z, 8, [2.4, 2.5, 2.8], 20);
       missiles.splice(i, 1);
+    }
+  }
+  // EMP Shockwave instantly shatters all enemy floating drones within 17m radius!
+  for (let i = drones.length - 1; i >= 0; i--) {
+    const dr = drones[i];
+    if (dr.team !== shooter.team && Math.hypot(dr.x - shooter.x, dr.z - shooter.z) < 17.0) {
+      destroyDrone(i, shooter.team);
     }
   }
   for (const e of getEnemiesOf(shooter.team)) {
@@ -1617,9 +1656,7 @@ function stepAIMech(m, dt) {
       m.droneCd = 18.0 + Math.random() * 8.0;
       deployInterceptDrones(m, 1);
     }
-    if (m.empCd <= 0 && dist < 8.5 && Math.random() < 0.02) {
-      triggerEmpShockwave(m);
-    }
+    // Removed cheap zero-telegraph enemy instant EMP so all close-range damage is 100% fair & readable!
   }
 
   if (wantHover) m.boost = Math.max(0, m.boost - 16 * dt);
@@ -1754,6 +1791,19 @@ function stepSimulation(dt) {
     }
 
     if (!hit) {
+      // Allow player/enemy bullets & heavy shells to physically shoot down enemy floating drones mid-air!
+      for (let j = drones.length - 1; j >= 0; j--) {
+        const dr = drones[j];
+        if (dr.team !== p.team && Math.hypot(dr.x - p.x, dr.z - p.z) <= 1.75 && Math.abs(dr.y - p.y) < 2.2) {
+          dr.hp -= p.dmg;
+          spawnSparks(p.x, p.y, p.z, 8, [2.8, 1.8, 0.55], 16, true);
+          if (dr.hp <= 0) destroyDrone(j, p.team);
+          hit = true; break;
+        }
+      }
+    }
+
+    if (!hit) {
       for (const t of getEnemiesOf(p.team)) {
         if (Math.hypot(t.x - p.x, t.z - p.z) <= t.radius + 0.75 && Math.abs(t.y + 1.05 - p.y) < 2.6) {
           if (p.kind === 'he') {
@@ -1824,45 +1874,84 @@ function stepSimulation(dt) {
     }
   }
 
-  // Step Autonomous Orbiting Intercept Drones (Video 00:06-00:18!)
+  // Step Autonomous Orbiting Drones (Beam Intercept OR Multi-Missile Lock-On Pod — Fair 0.45s Red Laser Telegraph for Enemy Drones!)
   for (let i = drones.length - 1; i >= 0; i--) {
     const dr = drones[i];
     dr.life -= dt; dr.fireCd -= dt;
     if (dr.life <= 0 || !dr.owner || !dr.owner.alive) { drones.splice(i, 1); continue; }
     const foes = getEnemiesOf(dr.team);
     const anchor = foes.length ? foes[i % foes.length] : dr.owner;
-    dr.orbitAng += dt * 2.6;
+    dr.orbitAng += dt * (dr.team === 'enemy' ? 1.8 : 2.5);
     const tx = anchor.x + Math.cos(dr.orbitAng) * dr.orbitRad;
-    const ty = anchor.y + 3.2 + Math.sin(time * 4 + i) * 0.8;
+    const ty = anchor.y + 3.2 + Math.sin(time * 4 + i) * 0.7;
     const tz = anchor.z + Math.sin(dr.orbitAng) * dr.orbitRad;
-    dr.vx += (tx - dr.x) * 14 * dt; dr.vy += (ty - dr.y) * 10 * dt; dr.vz += (tz - dr.z) * 14 * dt;
+    dr.vx += (tx - dr.x) * 12 * dt; dr.vy += (ty - dr.y) * 9 * dt; dr.vz += (tz - dr.z) * 12 * dt;
     const dd = Math.exp(-3.8 * dt);
     dr.vx *= dd; dr.vy *= dd; dr.vz *= dd;
     dr.x += dr.vx * dt; dr.y += dr.vy * dt; dr.z += dr.vz * dt;
 
+    // Enemy drone 0.45s red aiming laser telegraph before firing!
+    if (dr.aimT > 0) {
+      dr.aimT -= dt;
+      if (dr.aimT <= 0) {
+        if (dr.mode === 'missile_pod') {
+          const yaw = Math.atan2(dr.aimTx - dr.x, dr.aimTz - dr.z);
+          fireMissileSalvo(dr.owner, 2, { x: dr.x, y: dr.y, z: dr.z, yaw });
+          dr.fireCd = 2.6;
+        } else {
+          const dx = dr.aimTx - dr.x, dy = dr.aimTy - dr.y, dz = dr.aimTz - dr.z;
+          const d = Math.hypot(dx, dy, dz) || 1;
+          // Readable 52 m/s bolt locked to telegraph endpoint -> cleanly dodgeable by stepping or dashing!
+          projectiles.push({
+            kind: 'tracer', team: dr.team, owner: dr.owner,
+            x: dr.x, y: dr.y, z: dr.z, vx: (dx / d) * 52, vy: (dy / d) * 52, vz: (dz / d) * 52,
+            len: 2.5, width: 0.11, dmg: 14, stagger: 4,
+            col: [2.2, 0.42, 0.28], life: 1.35,
+          });
+          dr.fireCd = 1.45;
+        }
+      }
+      continue;
+    }
+
     if (dr.fireCd <= 0) {
-      // First priority: intercept nearby enemy missiles mid-air!
+      // Intercept mode first priority: shoot down nearby enemy missiles mid-air!
       let intercepted = false;
-      for (let j = missiles.length - 1; j >= 0; j--) {
-        const ms = missiles[j];
-        if (ms.team !== dr.team && Math.hypot(ms.x - dr.x, ms.z - dr.z) < 16) {
-          spawnSparks(ms.x, ms.y, ms.z, 10, [0.45, 2.4, 2.8], 18);
-          pushSmoke(ms.x, ms.y, ms.z, 0, 1.2, 0, 1.8, 2.2, 0.9, 0.92, 0.96, 0.65, 0.65);
-          missiles.splice(j, 1);
-          dr.fireCd = 0.42; intercepted = true; break;
+      if (dr.mode === 'intercept') {
+        for (let j = missiles.length - 1; j >= 0; j--) {
+          const ms = missiles[j];
+          if (ms.team !== dr.team && Math.hypot(ms.x - dr.x, ms.z - dr.z) < 16) {
+            spawnSparks(ms.x, ms.y, ms.z, 10, [0.45, 2.4, 2.8], 18);
+            pushSmoke(ms.x, ms.y, ms.z, 0, 1.2, 0, 1.8, 2.2, 0.9, 0.92, 0.96, 0.65, 0.65);
+            missiles.splice(j, 1);
+            dr.fireCd = 0.52; intercepted = true; break;
+          }
         }
       }
       if (!intercepted && foes.length) {
-        const tgt = foes[0];
-        const dx = tgt.x - dr.x, dy = (tgt.y + 1.0) - dr.y, dz = tgt.z - dr.z;
-        const d = Math.hypot(dx, dy, dz) || 1;
-        projectiles.push({
-          kind: 'tracer', team: dr.team, owner: dr.owner,
-          x: dr.x, y: dr.y, z: dr.z, vx: (dx / d) * 92, vy: (dy / d) * 92, vz: (dz / d) * 92,
-          len: 2.2, width: 0.08, dmg: 14, stagger: 4,
-          col: dr.team === 'player' ? [0.42, 1.45, 1.85] : [1.85, 0.38, 0.30], life: 0.75,
-        });
-        dr.fireCd = 0.55;
+        const tgt = foes[i % foes.length];
+        if (dr.team === 'enemy') {
+          // Lock telegraph target position for 0.45s red warning sight before firing!
+          dr.aimT = dr.aimDur;
+          dr.aimTarget = tgt;
+          dr.aimTx = tgt.x; dr.aimTy = tgt.y + 1.05; dr.aimTz = tgt.z;
+        } else if (dr.mode === 'missile_pod') {
+          // Player Missile-Pod Drone: fires 3 lock-on white-smoke missiles automatically!
+          const yaw = Math.atan2(tgt.x - dr.x, tgt.z - dr.z);
+          fireMissileSalvo(dr.owner, 3, { x: dr.x, y: dr.y, z: dr.z, yaw });
+          dr.fireCd = 1.85;
+        } else {
+          // Player Beam Intercept Drone: rapid high-speed support beam
+          const dx = tgt.x - dr.x, dy = (tgt.y + 1.0) - dr.y, dz = tgt.z - dr.z;
+          const d = Math.hypot(dx, dy, dz) || 1;
+          projectiles.push({
+            kind: 'tracer', team: dr.team, owner: dr.owner,
+            x: dr.x, y: dr.y, z: dr.z, vx: (dx / d) * 92, vy: (dy / d) * 92, vz: (dz / d) * 92,
+            len: 2.2, width: 0.08, dmg: 16, stagger: 5,
+            col: [0.42, 1.45, 1.85], life: 0.85,
+          });
+          dr.fireCd = 0.55;
+        }
       }
     }
   }
@@ -2371,6 +2460,12 @@ function render() {
     pushBeamQuad(bm.x0, bm.y0, bm.z0, bm.x1, bm.y1, bm.z1, bm.width * (0.6 + 0.6 * k), 3.2, 0.32, 0.18, k * 0.95);
     pushBeamQuad(bm.x0, bm.y0 + 0.04, bm.z0, bm.x1, bm.y1 + 0.04, bm.z1, bm.width * 0.38 * k, 3.2, 2.7, 2.1, k);
   }
+  // Enemy Drone 0.45s Thin Red Laser Sight Telegraph!
+  for (const dr of drones) {
+    if (dr.team !== 'enemy' || dr.aimT <= 0) continue;
+    const blink = Math.sin(time * 42) > 0 ? 0.92 : 0.42;
+    pushBeamQuad(dr.x, dr.y, dr.z, dr.aimTx, dr.aimTy, dr.aimTz, 0.08, 3.0, 0.20, 0.16, blink);
+  }
   engine.fxFlush(vpMat, 0, true);
 
   // 7. Crisp Missile Ignition Dots & Velocity-Stretched Metallic Ricochet Sparks!
@@ -2513,8 +2608,15 @@ function renderHud() {
     if (p) screenPopups.push({ x: p.x, y: p.y, text: pop.text, color: pop.color, big: pop.big, alpha: Math.min(1, (pop.life / pop.maxLife) * 1.4) });
   }
 
+  const enemyDroneMarkers = [];
+  for (const dr of drones) {
+    if (dr.team !== 'enemy') continue;
+    const p = projectPoint(vpMat, dr.x, dr.y, dr.z, viewW, viewH);
+    if (p) enemyDroneMarkers.push({ x: p.x, y: p.y, hpRatio: dr.hp / Math.max(1, dr.maxHp), aiming: dr.aimT > 0 });
+  }
+
   drawCombatDemoHud(hudCtx, viewW, viewH, {
-    locked, boss, enemyMarkers, allyMarkers, popups: screenPopups, time,
+    locked, boss, enemyMarkers, allyMarkers, enemyDroneMarkers, popups: screenPopups, time,
     mission: {
       phase: mission.phase, maxPhase: mission.maxPhase,
       enemiesLeft, elapsed: mission.elapsed,
