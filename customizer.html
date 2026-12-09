@@ -125,10 +125,16 @@
     .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 10px; color: #9fc2d9; }
     .stats-grid b { color: #7ef4ff; font-weight: 900; float: right; }
 
+    .sortie-wrap {
+      position: sticky; bottom: -10px; z-index: 6;
+      margin: 4px -10px -10px -10px; padding: 8px 10px 10px 10px;
+      background: linear-gradient(180deg, rgba(8, 13, 21, 0.85) 0%, rgba(8, 13, 21, 0.99) 24%);
+      border-top: 1px solid rgba(100, 239, 255, 0.22);
+    }
     .sortie-btn {
       display: block; width: 100%; text-align: center; text-decoration: none;
       padding: 9px 10px; font-size: 11px; font-weight: 900; letter-spacing: 1px;
-      background: linear-gradient(90deg, rgba(210, 42, 62, 0.92), rgba(255, 130, 32, 0.92));
+      background: linear-gradient(90deg, rgba(210, 42, 62, 0.96), rgba(255, 130, 32, 0.96));
       border: 1px solid #ffd480; color: #ffffff; cursor: pointer;
       box-shadow: 0 0 18px rgba(255, 110, 40, 0.35);
       transition: transform 0.1s, box-shadow 0.12s;
@@ -233,12 +239,19 @@
     <div id="paint-channels" style="display:flex;flex-direction:column;gap:5px;"></div>
 
     <div class="paint-block">
-      <div class="sub-label"><span>当前部件表面材质质感</span><span id="finish-tag" style="color:#7ef4ff;">原厂</span></div>
+      <div class="sub-label">
+        <span>着色模式 (默认纯色无光)</span>
+        <span style="display:flex;align-items:center;gap:5px;">
+          <span id="finish-tag" style="color:#7ef4ff;">纯色无光</span>
+          <button class="reset-mini" id="btn-finish-all" title="将当前着色模式应用到全身所有部件">应用全身</button>
+        </span>
+      </div>
       <div class="pill-group" id="finish-pills">
-        <button class="pill on" data-finish="factory">原厂</button>
-        <button class="pill" data-finish="matte">哑光实战</button>
-        <button class="pill" data-finish="metallic">金属烤漆</button>
-        <button class="pill" data-finish="chrome">镜面电镀</button>
+        <button class="pill on" data-finish="flat">纯色无光</button>
+        <button class="pill" data-finish="factory">原厂</button>
+        <button class="pill" data-finish="matte">哑光</button>
+        <button class="pill" data-finish="metallic">金属</button>
+        <button class="pill" data-finish="chrome">电镀</button>
       </div>
     </div>
 
@@ -273,11 +286,13 @@
       <div class="stats-grid" id="stats-grid"></div>
     </div>
 
-    <a class="sortie-btn" href="./combat-demo.html" id="btn-sortie">携带当前配置出击 3v3 夜战 →</a>
-
     <div class="nav-links">
       <a href="./action-studio.html">动作检视台</a>
       <a href="./index.html">主大世界</a>
+    </div>
+
+    <div class="sortie-wrap">
+      <a class="sortie-btn" href="./combat-demo.html" id="btn-sortie">携带当前配置出击 3v3 夜战 →</a>
     </div>
   </div>
 

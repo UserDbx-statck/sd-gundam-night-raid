@@ -25,21 +25,22 @@ export const MODULAR_SLOTS = [
 export const CHANNEL_KEYS = ['primary', 'secondary', 'frame', 'glow'];
 
 export const FINISH_PRESETS = {
+  flat:     { label: '纯色无光', vec: [0, 1.0, 2.0] },
   factory:  { label: '原厂',     vec: [0, 0, 0] },
   matte:    { label: '哑光实战', vec: [0.14, 0.72, 1.0] },
   metallic: { label: '金属烤漆', vec: [0.76, 0.26, 1.0] },
   chrome:   { label: '镜面电镀', vec: [0.95, 0.12, 1.0] },
 };
 
-export function makeEmptyColors() {
+export function makeEmptyColors(defaultFinish = 'flat') {
   const c = {};
-  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'factory' };
+  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: defaultFinish };
   return c;
 }
 
 export function makeUniformColors(paintObj) {
   const c = {};
-  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'factory', ...paintObj };
+  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'flat', ...paintObj };
   return c;
 }
 
@@ -76,26 +77,26 @@ export const FULL_CRIMSON_BUILD = {
   weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire',
 };
 
-// Unified Squad & Enemy Faction Loadouts (100% consistent White-SD × Crimson art direction!)
+// Unified Squad & Enemy Faction Loadouts (100% consistent pure-solid flat matte White-SD × Crimson art direction!)
 export const ALLY_LOADOUT_A = {
   build: { ...PURE_WHITE_BUILD, weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'ice' },
-  colors: makeUniformColors({ primary: '#e4ecf5', secondary: '#2563eb', frame: '#1e293b', glow: '#22e4ff', finish: 'matte' }),
+  colors: makeUniformColors({ primary: '#e4ecf5', secondary: '#2563eb', frame: '#1e293b', glow: '#22e4ff', finish: 'flat' }),
 };
 export const ALLY_LOADOUT_B = {
   build: { ...PURE_WHITE_BUILD, weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'lightning' },
-  colors: makeUniformColors({ primary: '#dce3dc', secondary: '#059669', frame: '#1f2933', glow: '#10f59d', finish: 'matte' }),
+  colors: makeUniformColors({ primary: '#dce3dc', secondary: '#059669', frame: '#1f2933', glow: '#10f59d', finish: 'flat' }),
 };
 export const ENEMY_GRUNT_LOADOUT_A = {
   build: { ...PURE_WHITE_BUILD, weapon: 'rifle_01', rifleId: 'rifle_01', cannonId: 'cannon_01', meleeId: 'saber_01', element: 'none' },
-  colors: makeUniformColors({ primary: '#252b35', secondary: '#c2410c', frame: '#0d1016', glow: '#ff2a44', finish: 'matte' }),
+  colors: makeUniformColors({ primary: '#252b35', secondary: '#c2410c', frame: '#0d1016', glow: '#ff2a44', finish: 'flat' }),
 };
 export const ENEMY_GRUNT_LOADOUT_B = {
   build: { ...PURE_WHITE_BUILD, pauldrons: 'crimson', weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'none' },
-  colors: makeUniformColors({ primary: '#31382e', secondary: '#b45309', frame: '#111418', glow: '#ff4824', finish: 'matte' }),
+  colors: makeUniformColors({ primary: '#31382e', secondary: '#b45309', frame: '#111418', glow: '#ff4824', finish: 'flat' }),
 };
 export const ENEMY_CRIMSON_BOSS_LOADOUT = {
   build: { ...FULL_CRIMSON_BUILD, element: 'fire' },
-  colors: makeEmptyColors(),
+  colors: makeEmptyColors('flat'),
 };
 
 export function loadSavedLoadout() {
@@ -103,23 +104,29 @@ export function loadSavedLoadout() {
     const raw = localStorage.getItem(LOADOUT_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      const colors = makeEmptyColors();
+      const colors = makeEmptyColors('flat');
+      const needsFlatMigration = !parsed.flatV1Migrated;
       if (parsed.colors) {
         for (const s of MODULAR_SLOTS) {
-          if (parsed.colors[s.id]) colors[s.id] = { ...colors[s.id], ...parsed.colors[s.id] };
+          if (parsed.colors[s.id]) {
+            colors[s.id] = { ...colors[s.id], ...parsed.colors[s.id] };
+            if (needsFlatMigration) colors[s.id].finish = 'flat';
+          }
         }
       }
-      return {
+      const loaded = {
         build: { ...DEFAULT_BUILD, ...(parsed.build || {}) },
         colors,
         unlockedCrimson: Array.isArray(parsed.unlockedCrimson) ? parsed.unlockedCrimson : ['pauldrons', 'backpack'],
         freeShowcaseMode: parsed.freeShowcaseMode !== false,
       };
+      if (needsFlatMigration) saveLoadout(loaded);
+      return loaded;
     }
   } catch (_) {}
   return {
     build: { ...DEFAULT_BUILD },
-    colors: makeEmptyColors(),
+    colors: makeEmptyColors('flat'),
     unlockedCrimson: ['pauldrons', 'backpack'],
     freeShowcaseMode: true,
   };
@@ -132,6 +139,7 @@ export function saveLoadout(data) {
       colors: data.colors,
       unlockedCrimson: data.unlockedCrimson || [],
       freeShowcaseMode: data.freeShowcaseMode !== false,
+      flatV1Migrated: true,
     }));
   } catch (_) {}
 }
@@ -328,8 +336,10 @@ export function createHQMechaRenderer(gl) {
 
   function drawBucketGroup(engine, groupMap, prefix, slotId, mat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
     if (!groupMap) return;
-    const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'factory' };
-    const fin = (FINISH_PRESETS[colCfg.finish || 'factory'] || FINISH_PRESETS.factory).vec;
+    const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'flat' };
+    const finishKey = colCfg.finish || 'flat';
+    const isFlat = finishKey === 'flat';
+    const fin = (FINISH_PRESETS[finishKey] || FINISH_PRESETS.flat).vec;
     const flash = Math.max(hitFlash, slotFlash);
     const el = (slotId === 'weapon' && elementId && elementId !== 'none') ? WEAPON_ELEMENTS[elementId] : null;
     const pulse = el ? (0.82 + 0.24 * Math.sin(timeSec * (elementId === 'lightning' ? 28 : elementId === 'fire' ? 11 : 4.5))) : 0;
@@ -339,7 +349,8 @@ export function createHQMechaRenderer(gl) {
       if (!bucket) continue;
 
       let colorReplace = [0, 0, 0, 0];
-      let pbrOverride = ch === 'glow' ? [0, 0, 0] : fin;
+      // In Pure Solid Flat mode, ALL channels (including body `glow`/optics/vents) render as pure flat non-glowing solid color!
+      let pbrOverride = (ch === 'glow' && !isFlat) ? [0, 0, 0] : fin;
       let emissiveBoost = 0;
 
       if (ch === 'glow' && el && el.glowLinear) {
@@ -353,14 +364,14 @@ export function createHQMechaRenderer(gl) {
           emissiveBoost = el.emissiveBase * 0.22 * pulse;
         } else if (colCfg.secondary) {
           const rgb = hexToLinearRgb(colCfg.secondary);
-          colorReplace = [rgb[0], rgb[1], rgb[2], 0.85];
+          colorReplace = [rgb[0], rgb[1], rgb[2], isFlat ? 1.0 : 0.85];
         }
       } else {
         const hex = colCfg[ch];
         if (hex) {
           const rgb = hexToLinearRgb(hex);
           colorReplace = [rgb[0], rgb[1], rgb[2], 1.0];
-          if (ch === 'glow' && slotId === 'weapon') emissiveBoost = 1.25;
+          if (ch === 'glow' && slotId === 'weapon' && !isFlat) emissiveBoost = 1.25;
         }
       }
 

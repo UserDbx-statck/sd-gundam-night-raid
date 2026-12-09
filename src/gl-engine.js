@@ -205,21 +205,64 @@ void main() {
   }
 
   vec3 albedo = vCol * uTint; // Linear RGB directly from glTF 2.0
+  bool isFlatSolid = uPbrOverride.z > 1.5;
   if (uColorReplace.a > 0.001) {
-    // Preserve subtle panel-to-panel shade variation (e.g. ruby vs red, ivory vs white) while replacing base color!
-    float origLum = dot(vCol, vec3(0.299, 0.587, 0.114));
-    float shadeMod = clamp(0.74 + origLum * 0.42, 0.72, 1.14);
-    albedo = mix(albedo, uColorReplace.rgb * shadeMod, uColorReplace.a);
+    if (isFlatSolid) {
+      // Pure solid color replacement: exact chosen color with zero texture/luminance mottling!
+      albedo = mix(albedo, uColorReplace.rgb, uColorReplace.a);
+    } else {
+      // Preserve subtle panel-to-panel shade variation (e.g. ruby vs red, ivory vs white) while replacing base color!
+      float origLum = dot(vCol, vec3(0.299, 0.587, 0.114));
+      float shadeMod = clamp(0.74 + origLum * 0.42, 0.72, 1.14);
+      albedo = mix(albedo, uColorReplace.rgb * shadeMod, uColorReplace.a);
+    }
   }
-  float met = mix(vPbr.x, uPbrOverride.x, uPbrOverride.z);
-  float rough = clamp(mix(vPbr.y, uPbrOverride.y, uPbrOverride.z), 0.08, 0.95);
+
+  // Pure Solid Flat Mode (纯色无光): zero specular, zero clearcoat, zero metallic sheen, zero rim glow, zero body emissive!
+  if (isFlatSolid) {
+    vec3 Lkey = normalize(vec3(-0.35, 0.86, 0.44));
+    vec3 Lfill = normalize(vec3(0.55, 0.25, -0.68));
+    float key = dot(N, Lkey) * 0.5 + 0.5;
+    float fill = max(dot(N, Lfill), 0.0);
+    // Clean neutral soft-diffuse ramp [0.50 .. 0.86] -> crisp readable 3D geometry in pure flat color, strictly below HDR bloom threshold!
+    float shade = 0.50 + key * 0.32 + fill * 0.04;
+    vec3 col = albedo * shade;
+    // Very subtle neutral combat diffuse bounce so mechs sit naturally in night combat without ever glowing or shining
+    vec3 ptDiff = vec3(0.0);
+    for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+      if (i >= uLightCount) break;
+      vec3 lPos = uLightPosRad[i].xyz;
+      float lRad = uLightPosRad[i].w;
+      vec3 lVec = lPos - vWorldPos;
+      float dist = length(lVec);
+      if (dist < lRad) {
+        vec3 L = lVec / max(dist, 0.001);
+        float att = 1.0 - dist / lRad;
+        att = att * att * uLightColInt[i].a;
+        float ndl = max(dot(N, L), 0.0);
+        ptDiff += albedo * uLightColInt[i].rgb * att * ndl * 0.12;
+      }
+    }
+    col = min(col + ptDiff, vec3(0.88)); // Hard-capped below bloom threshold (0.92) -> ZERO body bloom!
+    // Only allow explicit weapon elemental ignition (uEmissiveBoost > 0), ignore GLB body emissive completely!
+    if (uEmissiveBoost > 0.01) {
+      col += albedo * uEmissiveBoost * 2.4;
+    }
+    col = mix(col, vec3(2.4, 2.3, 2.2), uFlash);
+    fragColor = vec4(col, 1.0);
+    return;
+  }
+
+  float met = mix(vPbr.x, uPbrOverride.x, clamp(uPbrOverride.z, 0.0, 1.0));
+  float rough = clamp(mix(vPbr.y, uPbrOverride.y, clamp(uPbrOverride.z, 0.0, 1.0)), 0.08, 0.95);
   float em = vPbr.z;
 
   // Dramatic night hemisphere + metallic clearcoat reflection band
   vec3 hemi = mix(vec3(0.032, 0.044, 0.068), vec3(0.11, 0.16, 0.27), N.y * 0.5 + 0.5);
   vec3 R = reflect(-V, N);
   float envBand = smoothstep(0.08, 0.65, R.y) * 0.20 + smoothstep(-0.12, 0.14, R.y) * smoothstep(0.38, 0.12, R.y) * 0.25;
-  vec3 col = albedo * hemi * (1.0 - met * 0.38) + mix(vec3(0.55, 0.72, 1.0), albedo * 1.45, met) * envBand * 0.92;
+  float glossMul = clamp(1.15 - rough * 0.95, 0.15, 1.0);
+  vec3 col = albedo * hemi * (1.0 - met * 0.38) + mix(vec3(0.55, 0.72, 1.0), albedo * 1.45, met) * envBand * 0.92 * glossMul;
 
   // Cold night moonlight key + warm horizon counter-rim
   col += evalPBR(N, V, normalize(vec3(-0.38, 0.84, 0.42)), vec3(1.12, 1.22, 1.48), albedo, met, rough);
