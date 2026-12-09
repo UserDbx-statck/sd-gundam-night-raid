@@ -157,8 +157,11 @@ void main() {
     }
   }
 
-  // Hit-flash white-hot metallic impact
+  // Hit-flash white-hot metallic impact + Midnight Atmospheric Distance Fog (seamless EXVS horizon!)
   col = mix(col, vec3(2.8, 2.7, 2.5), uFlash);
+  float fogD = length(uCamPos - vWorldPos);
+  float fogF = smoothstep(76.0, 175.0, fogD);
+  col = mix(col, vec3(0.025, 0.036, 0.056), fogF * 0.92);
   fragColor = vec4(col, uAlpha);
 }
 `;
@@ -361,6 +364,8 @@ void main() {
       col += albedo * uEmissiveBoost * 2.4;
     }
     col = mix(col, vec3(2.4, 2.3, 2.2), uFlash);
+    float fogD0 = length(uCamPos - vWorldPos);
+    col = mix(col, vec3(0.025, 0.036, 0.056), smoothstep(82.0, 180.0, fogD0) * 0.88);
     fragColor = vec4(col, 1.0);
     return;
   }
@@ -584,16 +589,18 @@ void main() {
     }
   }
 
-  // Only show arena border hazard stripe in finite small-arena mode (never in infinite world!)
+  // Soft holographic tactical arena boundary + Seamless Midnight Atmospheric Horizon Fog!
   if (uOpenWorld < 0.5) {
     float edge = min(uArenaHalf.x - abs(vWorldPos.x), uArenaHalf.y - abs(vWorldPos.z));
     if (edge < 2.2) {
       float stripe = step(0.5, fract((vWorldPos.x + vWorldPos.z) * 0.35));
-      float line = smoothstep(0.6, 0.0, abs(edge - 0.8));
-      col += vec3(0.95, 0.38, 0.14) * line * (0.4 + 0.6 * stripe);
-      col *= smoothstep(-2.0, 1.2, edge) * 0.6 + 0.4;
+      float line = smoothstep(0.55, 0.0, abs(edge - 0.8));
+      col += vec3(0.32, 0.72, 0.92) * line * (0.18 + 0.28 * stripe);
     }
   }
+  float tFogD = length(uCamPos - vWorldPos);
+  float tFogF = smoothstep(62.0, 148.0, tFogD);
+  col = mix(col, vec3(0.025, 0.036, 0.056), tFogF);
 
   fragColor = vec4(col, 1.0);
 }
@@ -1631,7 +1638,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
     gl.viewport(0, 0, viewW, viewH);
-    gl.clearColor(0.025, 0.035, 0.055, 1.0);
+    gl.clearColor(0.025, 0.036, 0.056, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);

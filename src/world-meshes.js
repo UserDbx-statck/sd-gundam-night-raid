@@ -330,6 +330,31 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
+  // 14. 360° Distant Basalt Mountain & Ruined Wasteland Silhouette Ring (eliminates flat board horizon in EXVS camera!)
+  function buildHorizonRing() {
+    const mb = new MeshBuilder();
+    const rockDark = [0.035, 0.045, 0.064];
+    const rockMid = [0.050, 0.064, 0.088];
+    const ruinCol = [0.042, 0.052, 0.072];
+    const n = 32;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const rad = 118 + Math.sin(i * 3.7) * 14 + Math.cos(i * 1.9) * 8;
+      const x = Math.cos(a) * rad;
+      const z = Math.sin(a) * rad;
+      const h = 16 + Math.abs(Math.sin(i * 2.3 + 0.5)) * 26;
+      const w = 18 + Math.abs(Math.cos(i * 1.7)) * 16;
+      mb.addFrustum(x, h * 0.48 - 1.5, z, w, w * 0.85, w * 0.36, w * 0.32, h, i % 2 === 0 ? rockDark : rockMid);
+      if (i % 4 === 1) {
+        // Distant slanted ruined colony pylon silhouette
+        const rx = Math.cos(a + 0.08) * (rad - 12);
+        const rz = Math.sin(a + 0.08) * (rad - 12);
+        mb.addBox(rx, 11, rz, 4.5, 24, 4.5, ruinCol, 0, 0.14, a, -0.08);
+      }
+    }
+    return mb.upload(gl);
+  }
+
   return {
     playerHelipad: buildHelipad(true),
     rivalHelipad: buildHelipad(false),
@@ -362,5 +387,6 @@ export function createWorldMeshes(gl) {
     shieldPylon: buildShieldPylon(),
     extractionGate: buildExtractionGate(),
     skirmisherHound: buildSkirmisherHound(),
+    horizonRing: buildHorizonRing(),
   };
 }

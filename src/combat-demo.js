@@ -15,7 +15,7 @@ import {
 import { createGLEngine } from './gl-engine.js';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
-import { createWorldMeshes } from './world-meshes.js?v=lab1';
+import { createWorldMeshes } from './world-meshes.js?v=exvs1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
@@ -42,7 +42,7 @@ const elemVfx = createElementalWeaponVFX();
 
 // ─── LIVE FEATURE TOGGLE SETTINGS (Controlled by [T] Drawer!) ────────────────
 const settings = {
-  cameraMode: 'side38',
+  cameraMode: 'exvs', // Default EXVS Behind-The-Back Action Camera (Heroic Shoulder Framing + Always-On Auto-Lock!)
   aaaVolumetricVfx: true,
   shockwaveDistortion: true,
   battleMode: 'solo', // Pure Solo Hardcore (ZERO AI wingmen by default!)
@@ -178,6 +178,7 @@ const mWorld = mat4Create();
 
 const cam = {
   x: 0, y: 0, z: 0,
+  orbitYaw: 0,
   pos: [0, 68, 42],
   right: [1, 0, 0],
   up: [0, 1, 0],
@@ -386,6 +387,7 @@ function makeMech(cfg) {
     iaidoHoldT: 0, iaidoCharging: false, iaidoCharge: 0, iaidoChimed: false,
     dashMeleeWindowT: 0,
     muzzleT: 0, muzzleCol: [2.6, 1.9, 0.75], recoilT: 0, flashT: 0,
+    flinchT: 0, flinchDur: 0.20, flinchPitch: 0, flinchRoll: 0,
     trackT: 0, dustT: 0, thrusterTrail: [],
     // AI High-Mobility Tactical Brain + Boss Telegraph State Machine
     aiStateT: 0.5 + Math.random() * 1.4,
@@ -949,13 +951,24 @@ function spawnHardcoreExplosion(x, y, z, big = false) {
 // ─── COMBAT ACTIONS (ZERO-LOCK SIMULTANEOUS AC6 WARFARE!) ─────────────────────
 function getEnemiesOf(team) { return mechs.filter((m) => m.alive && m.team !== team); }
 
-// Default FREE-AIM (lockedId === -1): returns hard-locked enemy/pylon ONLY when explicitly locked via [Tab]!
+// ALWAYS-ON AUTO-LOCK (EXVS / AC6 Style): automatically locks the highest-priority living threat so A/D orbits smoothly around the target!
 function getLockedTargetForPlayer() {
-  if (lockedId < 0) return null;
-  const cur = mechs.find((m) => m.id === lockedId && m.alive && m.team === 'enemy');
-  if (cur) return cur;
-  const py = pylons.find((p) => p.id === lockedId && p.alive && p.kind === 'shield_gen');
-  if (py) return py;
+  if (lockedId >= 0) {
+    const cur = mechs.find((m) => m.id === lockedId && m.alive && m.team === 'enemy');
+    if (cur) return cur;
+    const py = pylons.find((p) => p.id === lockedId && p.alive && p.kind === 'shield_gen');
+    if (py) return py;
+  }
+  const foes = getEnemiesOf('player');
+  if (foes.length && player) {
+    let best = foes[0], bestD = 1e9;
+    for (const f of foes) {
+      const d = Math.hypot(f.x - player.x, f.z - player.z) * (f.isBoss ? 0.65 : 1.0);
+      if (d < bestD) { bestD = d; best = f; }
+    }
+    lockedId = best.id;
+    return best;
+  }
   lockedId = -1;
   return null;
 }
@@ -1148,6 +1161,18 @@ function damageMech(target, dmg, attacker, opts = {}) {
 
   target.hpTrailDelay = 0.28;
   target.flashT = isExecution ? 0.09 : isMelee || isHeavy ? 0.065 : 0.042;
+  // PHYSICAL HIT-FLINCH & AERIAL LAUNCHER REACTION (Visible body language on every hit!)
+  if (!opts.isBurnDot && target.hp > 0) {
+    const heavyHit = isHeavy || isMelee || isExecution;
+    target.flinchDur = heavyHit ? 0.26 : 0.13;
+    target.flinchT = target.flinchDur;
+    target.flinchPitch = heavyHit ? -0.46 : -0.18;
+    target.flinchRoll = ((Math.random() < 0.5 ? -1 : 1) * (heavyHit ? 0.34 : 0.12));
+    // Heavy Cannon or Melee Launchers physically knock non-Boss (or staggered) foes into the air for EXVS air-juggle chases!
+    if ((isHeavy || (isMelee && opts.launch)) && (!target.isBoss || target.staggeredT > 0)) {
+      target.vy = Math.max(target.vy, isMelee ? 12.5 : 8.5);
+    }
+  }
   target.vx += kx; target.vz += kz;
 
   const kLen = Math.hypot(kx, kz) || 1;
@@ -1659,7 +1684,7 @@ function applyMeleeHitbox(shooter, opts) {
         kx: fx * (opts.knock ?? (heavy ? 32 : 14)),
         kz: fz * (opts.knock ?? (heavy ? 32 : 14)),
         staggerDmg: (opts.stagger ?? (heavy ? 82 : 42)) * sMul,
-        isMelee: true, isHeavy: heavy, isExecution: !!opts.isExecution, element: elId,
+        isMelee: true, isHeavy: heavy, isExecution: !!opts.isExecution, launch: !!opts.launch, element: elId,
         hitX: e.x - fx * 0.6, hitY: e.y + 1.25, hitZ: e.z - fz * 0.6,
       });
     }
@@ -1896,6 +1921,11 @@ function triggerMelee(shooter, target, forcedMove = null) {
   shooter.aimYaw = yaw;
   shooter.moveYaw = yaw;
 
+  // 3D EXVS Magnetic Homing Dash-Chase: match target's 3D altitude so you can intercept & air-juggle launched enemies!
+  if (shooter.isPlayer && target && target.alive && dist <= 22) {
+    const dy = (target.y + 0.2) - shooter.y;
+    if (Math.abs(dy) > 0.6) shooter.vy = clamp(dy * 5.2, -16, 18);
+  }
   // ── DISPATCH MOVE-SPECIFIC KINETICS, 3D SLASH GEOMETRY & IMMEDIATE HITBOX ──
   if (moveId === 'dash_flash') {
     // 身法 · 一闪穿身突刺 (Supersonic pierce right THROUGH the enemy with 3D holographic afterimages!)
@@ -1953,7 +1983,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
     });
     spawnElementalSlashFX(elId, 'arc', shooter.x + fx * 1.4, shooter.y + 1.55, shooter.z + fz * 1.4, yaw, 5.2 * reachMul, -1);
     if (shooter.isPlayer) { audio.saberSlash(1); addShake(0.38); }
-    applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.6, dmg: 86, stagger: 36, knock: 14, boostGain: 0.08 });
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.6, dmg: 86, stagger: 36, knock: 14, boostGain: 0.08, launch: true });
   } else if (moveId === 'combo_3') {
     // 三式 · 御风十字双斩 (Aerial X-Cross Twin Slash: Cut A now, Cut B at u >= 0.42!)
     const rush = Math.min(46, 20 + dist * 1.15);
@@ -1983,7 +2013,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
     });
     spawnElementalSlashFX(elId, 'arc', shooter.x, shooter.y + 1.60, shooter.z, yaw, 6.4 * reachMul, 1);
     if (shooter.isPlayer) { audio.saberSlash(2); addShake(0.62); }
-    applyMeleeHitbox(shooter, { yaw, forwardOff: 0, radius: 8.2, dmg: 105, stagger: 44, knock: 20, boostGain: 0.10 });
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 0, radius: 8.2, dmg: 105, stagger: 44, knock: 20, boostGain: 0.10, launch: true });
   } else if (moveId === 'combo_5') {
     // 终式 · 天坠开山纵劈 (Rocket leap overhead -> vertical mountain-splitter slam + elemental fissure wave at u >= 0.46!)
     const rush = Math.min(48, 22 + dist * 1.1);
@@ -2983,6 +3013,7 @@ function stepSimulation(dt) {
   if (lab.evadeBadgeT > 0) lab.evadeBadgeT = Math.max(0, lab.evadeBadgeT - dt);
   if (lab.parryBadgeT > 0) lab.parryBadgeT = Math.max(0, lab.parryBadgeT - dt);
   for (const m of mechs) {
+    if (m.flinchT > 0) m.flinchT = Math.max(0, m.flinchT - dt);
     if (m.parryWinT > 0) m.parryWinT = Math.max(0, m.parryWinT - dt);
     if (m.evadeBuffT > 0) m.evadeBuffT = Math.max(0, m.evadeBuffT - dt);
     if (m.shieldBreakBuffT > 0) m.shieldBreakBuffT = Math.max(0, m.shieldBreakBuffT - dt);
@@ -3529,15 +3560,22 @@ function stepCamera(dt) {
     lookZ = player.z + rZ * shiftRight;
     fovDeg = 36;
   } else if (settings.cameraMode === 'exvs' && player) {
-    // EXVS Behind-Target Rotating Action Camera!
-    const refYaw = locked ? Math.atan2(locked.x - player.x, locked.z - player.z) : player.aimYaw;
-    const distBack = 18.8 * (1.0 - cam.zoomPunch * 0.16);
-    desiredPosX = player.x - Math.sin(refYaw) * distBack + cam.shakeX;
-    desiredPosY = player.y + 10.6;
-    desiredPosZ = player.z - Math.cos(refYaw) * distBack + cam.shakeZ;
-    lookX = (locked ? (player.x * 0.45 + locked.x * 0.55) : (player.x + Math.sin(refYaw) * 10)) + cam.shakeX * 0.35;
-    lookY = 2.0 + player.y * 0.35;
-    lookZ = (locked ? (player.z * 0.45 + locked.z * 0.55) : (player.z + Math.cos(refYaw) * 10)) + cam.shakeZ * 0.35;
+    // TRUE CINEMATIC EXVS OVER-THE-SHOULDER ACTION CAMERA!
+    // Keeps your SD Mech crisp in lower-left foreground & locked enemy/Boss framed in center-upper sightline!
+    const targetYaw = locked ? Math.atan2(locked.x - player.x, locked.z - player.z) : player.aimYaw;
+    cam.orbitYaw = wrapAngle(cam.orbitYaw + wrapAngle(targetYaw - cam.orbitYaw) * Math.min(1, dt * 6.8));
+    const isBossLock = locked && locked.isBoss;
+    const distBack = (isBossLock ? 16.4 : 13.6) * (1.0 - cam.zoomPunch * 0.20);
+    const camH = isBossLock ? 6.6 : 5.4;
+    const shoulderOff = 1.65; // Right-shoulder offset puts player mech cleanly left-of-center!
+    const fX = Math.sin(cam.orbitYaw), fZ = Math.cos(cam.orbitYaw);
+    const rX = Math.cos(cam.orbitYaw), rZ = -Math.sin(cam.orbitYaw);
+    desiredPosX = player.x - fX * distBack + rX * shoulderOff + cam.shakeX;
+    desiredPosY = Math.max(2.6, player.y + camH);
+    desiredPosZ = player.z - fZ * distBack + rZ * shoulderOff + cam.shakeZ;
+    lookX = (locked ? (player.x * 0.32 + locked.x * 0.68) : (player.x + fX * 14)) + cam.shakeX * 0.35;
+    lookY = (locked ? (player.y * 0.35 + (locked.y + (isBossLock ? 2.6 : 1.4)) * 0.65) : (player.y + 1.8));
+    lookZ = (locked ? (player.z * 0.32 + locked.z * 0.68) : (player.z + fZ * 14)) + cam.shakeZ * 0.35;
     fovDeg = 46;
   } else {
     // 3-Way Elevated Tactical Camera Presets + Automatic 14% Pull-Back during Boss / Orbital Laser / Extraction!
@@ -3691,11 +3729,12 @@ function drawLabArticulatedGLB(m, pack, scale, waistY, shPivotR, shPivotL, shado
   const minY = pack.bounds?.min?.[1] ?? 0;
   const spd = Math.hypot(m.vx, m.vz);
   const hoverBob = spd > 1.8 ? Math.sin(time * 4.2 + (m.id || 0)) * 0.08 : Math.sin(time * 2.2 + (m.id || 0)) * 0.04;
+  const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
   mat4Identity(mRoot);
   mat4Translate(mRoot, mRoot, m.x, Math.max(0.02, m.y - 0.85) - minY * scale + hoverBob, m.z);
   mat4RotateY(mRoot, mRoot, m.moveYaw);
-  mat4RotateZ(mRoot, mRoot, m.bank * 0.65);
-  mat4RotateX(mRoot, mRoot, m.pitch * 0.65);
+  mat4RotateZ(mRoot, mRoot, m.bank * 0.65 + (m.flinchRoll || 0) * flinchK * 0.75);
+  mat4RotateX(mRoot, mRoot, m.pitch * 0.65 + (m.flinchPitch || 0) * flinchK * 0.75);
   mat4Scale(mRoot, mRoot, scale, scale, scale);
 
   const isAnime = settings.visualStyle === 'anime';
@@ -3764,8 +3803,9 @@ function drawMechGLB(m) {
       : null;
   const sq = clamp(m.squat || 0, 0, 1.15);
   const squatDrop = -sq * 0.32;
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15;
-  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0);
+  const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK;
+  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK;
 
   mat4Identity(mRoot);
   mat4Translate(mRoot, mRoot, m.x, Math.max(0.04, m.y - 0.72 + squatDrop + (meleePose ? meleePose.yOff : 0)) + hoverFloat, m.z);
@@ -4086,6 +4126,11 @@ function render() {
   }
 
   engine.beginMeshes();
+  // 360° Distant Midnight Basalt Mountain & Ruined Wasteland Horizon Ring (eliminates flat board edge!)
+  if (worldMeshes.horizonRing) {
+    mat4Identity(mWorld);
+    engine.drawMesh(worldMeshes.horizonRing, mWorld, { outline: 0 });
+  }
   if (!envGlb.mesa) {
     for (const ms of MESAS) {
       mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ms.x, 0, ms.z); mat4RotateY(mWorld, mWorld, ms.yaw);
