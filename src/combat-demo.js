@@ -454,7 +454,14 @@ function initBattle(clearField = true, startPhase = 1) {
 function addShake(mag) { cam.shakeMag = Math.min(3.2, cam.shakeMag + mag); }
 
 function addPopup(x, y, z, text, color = '#fff', big = false) {
-  popups.push({ x, y, z, text, color, big, life: big ? 0.95 : 0.65, maxLife: big ? 0.95 : 0.65 });
+  let yOff = 0;
+  for (let i = popups.length - 1; i >= 0 && i >= popups.length - 6; i--) {
+    const p = popups[i];
+    if (Math.hypot(p.x - x, p.z - z) < 4.5 && Math.abs((y + yOff) - p.y) < 0.72) {
+      yOff += 0.82;
+    }
+  }
+  popups.push({ x, y: y + yOff, z, text, color, big, life: big ? 0.95 : 0.65, maxLife: big ? 0.95 : 0.65 });
 }
 
 function pushSmoke(x, y, z, vx, vy, vz, size, grow, r, g, b, alpha, life) {
@@ -2734,13 +2741,33 @@ function pushBeamQuad(x0, y0, z0, x1, y1, z1, width, r, g, b, a) {
   engine.fxQuad([x0 - nx, y0, z0 - nz], [x1 - nx, y1, z1 - nz], [x1 + nx, y1, z1 + nz], [x0 + nx, y0, z0 + nz], r, g, b, a);
 }
 
-function pushRibbon(points, r, g, b, baseAlpha, baseWidth) {
-  if (points.length < 2) return;
-  for (let i = 1; i < points.length; i++) {
-    const p0 = points[i - 1], p1 = points[i], dx = p1.x - p0.x, dz = p1.z - p0.z, l = Math.hypot(dx, dz) || 1;
-    const nx = -dz / l, nz = dx / l, t0 = (i - 1) / (points.length - 1), t1 = i / (points.length - 1);
-    const w0 = (p0.w ?? baseWidth) * t0, w1 = (p1.w ?? baseWidth) * t1;
-    engine.fxQuad([p0.x - nx * w0, p0.y, p0.z - nz * w0], [p1.x - nx * w1, p1.y, p1.z - nz * w1], [p1.x + nx * w1, p1.y, p1.z + nz * w1], [p0.x + nx * w0, p0.y, p0.z + nz * w0], r, g, b, baseAlpha * t1);
+function pushRibbon(points, r, g, b, baseAlpha, baseWidth, symmetric = false) {
+  const n = points.length;
+  if (n < 2) return;
+  // Compute smooth averaged tangent normals at every vertex so curved ribbons have ZERO segment gaps or creases!
+  const nxs = new Float32Array(n);
+  const nzs = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(n - 1, i + 1)];
+    const dx = next.x - prev.x, dz = next.z - prev.z;
+    const l = Math.hypot(dx, dz) || 1;
+    nxs[i] = -dz / l;
+    nzs[i] = dx / l;
+  }
+  for (let i = 1; i < n; i++) {
+    const p0 = points[i - 1], p1 = points[i];
+    const t0 = (i - 1) / (n - 1), t1 = i / (n - 1);
+    const w0 = symmetric ? (p0.w ?? baseWidth) : (p0.w ?? baseWidth) * t0;
+    const w1 = symmetric ? (p1.w ?? baseWidth) : (p1.w ?? baseWidth) * t1;
+    const segAlpha = symmetric ? baseAlpha : baseAlpha * (0.25 + 0.75 * t1);
+    engine.fxQuad(
+      [p0.x - nxs[i - 1] * w0, p0.y, p0.z - nzs[i - 1] * w0],
+      [p1.x - nxs[i] * w1,     p1.y, p1.z - nzs[i] * w1],
+      [p1.x + nxs[i] * w1,     p1.y, p1.z + nzs[i] * w1],
+      [p0.x + nxs[i - 1] * w0, p0.y, p0.z + nzs[i - 1] * w0],
+      r, g, b, segAlpha
+    );
   }
 }
 
@@ -3165,31 +3192,44 @@ function render() {
         pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back - rx * spread, s.y + 0.05, cz - fz * back - rz * spread, s.width * 0.34, s.col[0], s.col[1], s.col[2], alpha * 0.85);
       }
     } else if (s.shape === 'vertical') {
-      // True 3D Vertical Overhead Crescent Sword-Curtain (⑤ 天坠开山纵劈 & 坠星下劈 & 处决终斩!)
+      // True 3D Seamless Vertical Overhead Crescent Sword-Curtain (vUV.y = 0 inner -> 1 outer edge -> ZERO accordion stripes!)
       const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-      const segs = 20;
+      const segs = 28;
       const rad = s.radius * (0.82 + 0.28 * u);
-      const a0 = -0.35, a1 = 1.72; // Overhead arc slamming straight into ground ahead
+      const a0 = -0.35, a1 = 1.66;
       const ptsO = [], ptsI = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const ang = a0 + (a1 - a0) * t;
         const sinA = Math.sin(ang), cosA = Math.cos(ang);
-        const taper = Math.sin(t * Math.PI);
-        const w = s.width * taper;
-        const rIn = Math.max(0.4, rad - w);
-        const rMid = Math.max(0.4, rad - s.coreW * taper);
+        const taper = Math.pow(Math.sin(t * Math.PI), 0.78);
+        const w = s.width * 1.15 * taper;
+        const rIn = Math.max(0.35, rad - w);
+        const rMid = Math.max(0.35, rad - s.coreW * 0.85 * taper);
         ptsO.push([s.x + fx * sinA * rad, Math.max(0.18, s.y + cosA * rad), s.z + fz * sinA * rad]);
         ptsI.push([s.x + fx * sinA * rIn, Math.max(0.18, s.y + cosA * rIn), s.z + fz * sinA * rIn]);
         ptsC.push([s.x + fx * sinA * rMid, Math.max(0.22, s.y + cosA * rMid), s.z + fz * sinA * rMid]);
       }
       for (let i = 1; i <= segs; i++) {
-        const tA = Math.sin((i / segs) * Math.PI);
-        engine.fxQuad(ptsI[i - 1], ptsO[i - 1], ptsO[i], ptsI[i], s.col[0], s.col[1], s.col[2], alpha * (0.45 + 0.55 * tA));
-        engine.fxQuad(ptsC[i - 1], ptsO[i - 1], ptsO[i], ptsC[i], 3.1, 3.0, 3.0, alpha * (0.5 + 0.5 * tA));
+        const tA = Math.sin(((i - 0.5) / segs) * Math.PI);
+        // Correct ribbon UV orientation: p0->p1 = inner edge (v=0), p3->p2 = outer razor edge (v=1)!
+        engine.fxQuad(ptsI[i - 1], ptsI[i], ptsO[i], ptsO[i - 1], s.col[0], s.col[1], s.col[2], alpha * (0.35 + 0.65 * tA));
+        engine.fxQuad(ptsC[i - 1], ptsC[i], ptsO[i], ptsO[i - 1], 3.1, 3.0, 3.0, alpha * (0.45 + 0.55 * tA));
       }
-      // Glowing ground fissure line directly beneath the vertical cleave!
-      pushBeamQuad(s.x, Math.max(0.22, s.y - 0.9), s.z, s.x + fx * rad * 1.18, Math.max(0.22, s.y - 0.9), s.z + fz * rad * 1.18, s.width * 0.72, s.col[0], s.col[1], s.col[2], alpha * 0.85);
+      // Razor-tapered elemental ground fissure crack (sharp tips at both ends — NO flat square plank!)
+      const fy = Math.max(0.22, s.y - 0.92);
+      const crackPts = [], crackCore = [];
+      const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12;
+        const dist = (t - 0.08) * rad * 1.25;
+        const jag = (i > 0 && i < 12) ? Math.sin(i * 2.5 + s.yaw) * 0.15 : 0;
+        const taper = Math.pow(Math.sin(t * Math.PI), 0.85);
+        crackPts.push({ x: s.x + fx * dist + rx * jag, y: fy, z: s.z + fz * dist + rz * jag, w: 0.68 * taper });
+        crackCore.push({ x: s.x + fx * dist + rx * jag, y: fy + 0.04, z: s.z + fz * dist + rz * jag, w: 0.20 * taper });
+      }
+      pushRibbon(crackPts, s.col[0], s.col[1], s.col[2], alpha * 0.85, 0.68, true);
+      pushRibbon(crackCore, 3.2, 3.1, 3.0, alpha * 0.92, 0.20, true);
     } else {
       const segs = s.span > 5 ? 30 : 18;
       const a0 = s.yaw - s.span * 0.5 * s.sweepDir, a1 = s.yaw + s.span * 0.5 * s.sweepDir, rad = s.radius * (0.85 + 0.22 * u);
@@ -3211,8 +3251,8 @@ function render() {
     const alpha = Math.min(1, k * 2.2) * 0.96;
     const fx = Math.sin(sw.yaw), fz = Math.cos(sw.yaw);
     if (sw.kind === 'fissure') {
-      // Travelling vertical crescent blade crest slicing along the terrain!
-      const segs = 12;
+      // Seamless travelling vertical crescent blade crest slicing along the terrain!
+      const segs = 20;
       const h = sw.height * (0.75 + 0.35 * (1 - k));
       const ptsO = [], ptsI = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
@@ -3220,36 +3260,47 @@ function render() {
         const ang = -0.30 + t * 1.90;
         const forwardOff = Math.sin(ang) * h * 0.95;
         const yPos = Math.max(0.18, sw.y - 0.95 + Math.cos(ang - 0.35) * h);
-        const thick = 1.65 * Math.sin(t * Math.PI);
+        const thick = 1.55 * Math.pow(Math.sin(t * Math.PI), 0.78);
         ptsO.push([sw.x + fx * forwardOff, yPos, sw.z + fz * forwardOff]);
         ptsI.push([sw.x + fx * (forwardOff - thick), Math.max(0.18, yPos - thick * 0.3), sw.z + fz * (forwardOff - thick)]);
-        ptsC.push([sw.x + fx * (forwardOff - thick * 0.38), yPos, sw.z + fz * (forwardOff - thick * 0.38)]);
+        ptsC.push([sw.x + fx * (forwardOff - thick * 0.35), yPos, sw.z + fz * (forwardOff - thick * 0.35)]);
       }
       for (let i = 1; i <= segs; i++) {
-        engine.fxQuad(ptsI[i - 1], ptsO[i - 1], ptsO[i], ptsI[i], sw.col[0], sw.col[1], sw.col[2], alpha);
-        engine.fxQuad(ptsC[i - 1], ptsO[i - 1], ptsO[i], ptsC[i], 3.1, 3.0, 3.0, alpha);
+        const tA = Math.sin(((i - 0.5) / segs) * Math.PI);
+        engine.fxQuad(ptsI[i - 1], ptsI[i], ptsO[i], ptsO[i - 1], sw.col[0], sw.col[1], sw.col[2], alpha * (0.35 + 0.65 * tA));
+        engine.fxQuad(ptsC[i - 1], ptsC[i], ptsO[i], ptsO[i - 1], 3.1, 3.0, 3.0, alpha * (0.45 + 0.55 * tA));
       }
-      // Glowing ground energy wake trail behind fissure crest
-      pushBeamQuad(sw.x - fx * 4.5, Math.max(0.20, sw.y - 0.92), sw.z - fz * 4.5, sw.x + fx * 1.2, Math.max(0.20, sw.y - 0.92), sw.z + fz * 1.2, sw.width * 0.55, sw.col[0], sw.col[1], sw.col[2], alpha * 0.80);
+      // Razor-tapered ground fissure wake behind crest (NO blunt rectangle!)
+      const wy = Math.max(0.20, sw.y - 0.92);
+      const wakeO = [], wakeC = [];
+      for (let i = 0; i <= 10; i++) {
+        const t = i / 10;
+        const dOff = -5.4 + t * 7.0;
+        const tap = Math.pow(Math.sin(t * Math.PI), 0.85);
+        wakeO.push({ x: sw.x + fx * dOff, y: wy, z: sw.z + fz * dOff, w: 0.64 * tap });
+        wakeC.push({ x: sw.x + fx * dOff, y: wy + 0.04, z: sw.z + fz * dOff, w: 0.18 * tap });
+      }
+      pushRibbon(wakeO, sw.col[0], sw.col[1], sw.col[2], alpha * 0.85, 0.64, true);
+      pushRibbon(wakeC, 3.2, 3.1, 3.0, alpha * 0.92, 0.18, true);
     } else {
-      // Giant Horizontal Flying Crescent Moon Wave (奥义 · 居合拔刀斩!)
-      const segs = 16;
+      // Giant Symmetric Horizontal Flying Crescent Moon Wave (奥义 · 居合拔刀斩!)
+      const segs = 22;
       const rx = Math.cos(sw.yaw), rz = -Math.sin(sw.yaw);
       const halfW = sw.width * 0.5 * (0.88 + 0.24 * (1 - k));
       const bow = halfW * 0.42;
       const ptsO = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
-        const sPos = (t - 0.5) * 2; // -1 .. +1
+        const sPos = (t - 0.5) * 2;
         const curve = (1 - sPos * sPos) * bow;
-        const taper = Math.sin(t * Math.PI);
+        const taper = Math.pow(Math.sin(t * Math.PI), 0.82);
         const px = sw.x + rx * sPos * halfW + fx * curve;
         const pz = sw.z + rz * sPos * halfW + fz * curve;
-        ptsO.push({ x: px, y: sw.y, z: pz, w: 1.55 * taper });
-        ptsC.push({ x: px, y: sw.y + 0.08, z: pz, w: 0.52 * taper });
+        ptsO.push({ x: px, y: sw.y, z: pz, w: 1.45 * taper });
+        ptsC.push({ x: px, y: sw.y + 0.08, z: pz, w: 0.46 * taper });
       }
-      pushRibbon(ptsO, sw.col[0], sw.col[1], sw.col[2], alpha, 1.55);
-      pushRibbon(ptsC, 3.2, 3.1, 3.0, alpha, 0.52);
+      pushRibbon(ptsO, sw.col[0], sw.col[1], sw.col[2], alpha, 1.45, true);
+      pushRibbon(ptsC, 3.2, 3.1, 3.0, alpha, 0.46, true);
     }
   }
   // BOSS TELEGRAPH RED LASER SIGHT & ACTIVE MEGA PARTICLE BEAMS!
