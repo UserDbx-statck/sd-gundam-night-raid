@@ -177,6 +177,7 @@ let sparks = [];       // Bright metallic ricochets & velocity-stretched blast s
 let debris = [];       // 3D tumbling physical armor plate shards with ground bounce!
 let rings = [];        // Ground/air EMP & shockwave rings
 let shockwaves = [];   // Optical screen-space refraction rings passed to COMPOSITE_FS
+let bossBeams = [];    // Active Boss mega sniper beams & ground warning zones
 let wreckages = [];    // Persistent destroyed mech hulks emitting rising black smoke!
 let popups = [];
 let lights = [];
@@ -193,6 +194,84 @@ let killCount = 0;
 let waveRespawnT = 0;
 let fpsSmooth = 60;
 let viewW = 1280, viewH = 720;
+
+const mission = {
+  phase: 1,
+  maxPhase: 3,
+  state: 'active', // 'active' | 'transition' | 'victory' | 'defeat'
+  transitionT: 0,
+  elapsed: 0,
+  kills: 0,
+  executions: 0,
+  shieldBreaks: 0,
+  bannerText: '',
+  bannerSub: '',
+  bannerT: 0,
+  bannerCol: '#7ef4ff',
+  lastDrop: null,
+};
+
+function setMissionBanner(text, sub = '', col = '#7ef4ff', dur = 3.2) {
+  mission.bannerText = text;
+  mission.bannerSub = sub;
+  mission.bannerCol = col;
+  mission.bannerT = dur;
+}
+
+function resupplyPlayer(rifleAdd = 0, heAdd = 0, misAdd = 0, label = '') {
+  if (!player || !player.alive) return;
+  if (rifleAdd > 0) player.reserveAmmo = Math.min(240, player.reserveAmmo + rifleAdd);
+  if (heAdd > 0) player.heReserve = Math.min(20, player.heReserve + heAdd);
+  if (misAdd > 0) player.missiles = Math.min(player.maxMissiles, player.missiles + misAdd);
+  if (label) addPopup(player.x, player.y + 2.5, player.z, label, '#74ffaa', false);
+}
+
+function hideMissionModal() {
+  const m = document.getElementById('mission-modal');
+  if (m) m.classList.remove('show');
+}
+
+function showMissionModal(victory, drop = null) {
+  const m = document.getElementById('mission-modal');
+  if (!m) return;
+  const hpPct = player ? Math.max(0, player.hp / Math.max(1, player.maxHp)) : 0;
+  let rank = 'B';
+  if (victory) {
+    if (mission.elapsed < 125 && hpPct >= 0.45) rank = 'S';
+    else if (mission.elapsed < 200) rank = 'A';
+  } else {
+    rank = 'F';
+  }
+  const mins = Math.floor(mission.elapsed / 60);
+  const secs = Math.floor(mission.elapsed % 60);
+  const timeStr = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  document.getElementById('mm-title').textContent = victory ? 'MISSION COMPLETE // 高地攻坚制压成功' : 'MISSION FAILED // 机体大破';
+  document.getElementById('mm-title').style.color = victory ? '#7ef4ff' : '#ff5a4a';
+  const rkEl = document.getElementById('mm-rank');
+  rkEl.textContent = rank;
+  rkEl.style.color = rank === 'S' ? '#ffe45e' : rank === 'A' ? '#7ef4ff' : rank === 'B' ? '#b8d8ee' : '#ff5a4a';
+
+  document.getElementById('mm-stats').innerHTML = `
+    <div>作战用时 <b>${timeStr}</b></div>
+    <div>剩余装甲 <b>${Math.round(hpPct * 100)}%</b></div>
+    <div>击毁敌机 <b>${mission.kills}</b></div>
+    <div>能量破盾 <b>${mission.shieldBreaks}</b></div>
+    <div>破防处决 <b>${mission.executions}</b></div>
+    <div>剩余备弹 <b>${player ? player.ammo + player.reserveAmmo : 0} / ${player ? player.heAmmo + player.heReserve : 0}</b></div>
+  `;
+
+  const lootBox = document.getElementById('mm-loot');
+  if (victory && drop) {
+    lootBox.style.display = 'block';
+    lootBox.innerHTML = drop.alreadyComplete
+      ? `🏆 全套赤曜核心部件已集齐！可回机库自由搭配涂色。`
+      : `🏆 战利品解锁：【<b>${drop.label}</b>】 (${drop.unlockedCount}/${drop.totalCount})`;
+  } else {
+    lootBox.style.display = 'none';
+  }
+  m.classList.add('show');
+}
 
 // ─── ENTITY FACTORIES ────────────────────────────────────────────────────────
 function makeMech(cfg) {
@@ -220,36 +299,108 @@ function makeMech(cfg) {
     })(),
     activeWpnId: cfg.loadout?.build?.weapon || cfg.loadout?.build?.rifleId || 'rifle_01',
     swapT: 0, swapDur: 0.26, swapToKind: 'rifle', swapFromWpn: null, swapLatched: true,
-    hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
-    stagger: 0, maxStagger: cfg.isBoss ? 220 : 140, staggeredT: 0, staggerMaxT: 3.5, staggerSparkT: 0, chillT: 0,
+    hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000, hpTrail: cfg.hp ?? 1000, hpTrailDelay: 0,
+    shield: cfg.shield ?? 0, maxShield: cfg.maxShield ?? cfg.shield ?? 0,
+    stagger: 0, maxStagger: cfg.isBoss ? 240 : 135, staggeredT: 0, staggerMaxT: 3.6, staggerSparkT: 0, chillT: 0,
     boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
-    ammo: 30, maxAmmo: 30, reserveAmmo: 360, reloadT: 0, reloadDur: 1.25,
-    heAmmo: 4, maxHeAmmo: 4, heReserve: 24, heCd: 0, heReloadT: 0, heReloadDur: 1.85,
-    missiles: 16, maxMissiles: 16, missileCd: 0, missileRegenT: 0,
+    // Finite tactical ammo (resupplied via melee kills, stagger executions, and phase airdrops!)
+    ammo: 30, maxAmmo: 30, reserveAmmo: 150, reloadT: 0, reloadDur: 1.25,
+    heAmmo: 4, maxHeAmmo: 4, heReserve: 12, heCd: 0, heReloadT: 0, heReloadDur: 1.85,
+    missiles: 12, maxMissiles: 12, missileCd: 0, missileRegenT: 0,
     droneEnergy: 40, maxDroneEnergy: 40, droneCd: 0,
     empCd: 0, empMaxCd: cfg.empMaxCd ?? 4.5,
     fireCd: 0, dashT: 0, dashCd: 0, iframeT: 0,
     meleeT: 0, meleeDur: 0.24, meleeStep: 0, meleeWindowT: 0,
     muzzleT: 0, muzzleCol: [2.6, 1.9, 0.75], recoilT: 0, flashT: 0,
     trackT: 0, dustT: 0, thrusterTrail: [],
-    // AI High-Mobility Tactical Brain
+    // AI High-Mobility Tactical Brain + Boss Telegraph State Machine
     aiStateT: 0.5 + Math.random() * 1.4,
     aiStrafe: Math.random() < 0.5 ? 1 : -1,
     aiTargetMesa: cfg.startMesa || null,
     aiWantHighGround: Math.random() < 0.55,
     aiBurstLeft: 0, aiBurstGap: 0.6 + Math.random() * 0.9,
-    scale: cfg.scale ?? 1.06, radius: 1.35, alive: true,
+    bossPhase: 1,
+    bossAct: null, // null | 'sniper_charge' | 'leap_slam'
+    bossActT: 0, bossActDur: 1.15, bossActYaw: 0, bossActTx: 0, bossActTz: 0, bossSpecCd: 3.4,
+    dryClickT: 0,
+    scale: cfg.scale ?? 1.06, radius: cfg.isBoss ? 1.55 : 1.35, alive: true,
   };
 }
 
-function initBattle(clearField = true) {
+function spawnPhaseWave(phaseNum) {
+  mission.phase = phaseNum;
+  mission.state = 'active';
+  mission.transitionT = 0;
+
+  let enemyConfigs = [];
+  if (phaseNum === 1) {
+    // Phase 1: Outpost Vanguard Sweep (2 Shielded Scouts -> teaches Shield vs HP weapon triangle!)
+    enemyConfigs = settings.battleMode === '3v3'
+      ? [
+          { name: 'OBSIDIAN-01', loadout: ENEMY_GRUNT_LOADOUT_A, x: 18, y: 1.0, z: -12, yaw: -0.6, hp: 560, shield: 220, startMesa: null },
+          { name: 'VANGUARD-02', loadout: ENEMY_GRUNT_LOADOUT_B, x: -20, y: 1.0, z: -18, yaw: 0.5, hp: 600, shield: 240, startMesa: MESAS[0] },
+        ]
+      : [
+          { name: 'OBSIDIAN-01', loadout: ENEMY_GRUNT_LOADOUT_A, x: 6, y: 1.0, z: -12, yaw: -0.3, hp: 580, shield: 240, startMesa: null },
+        ];
+    setMissionBanner('PHASE 1 / 3 · 前哨清剿', '重炮 [2] 破蓝盾 · 步枪 [1] 削血条 · 太刀 [3] 双克并回推进', '#7ef4ff', 4.0);
+  } else if (phaseNum === 2) {
+    // Phase 2: Mesa High-Ground Elite Assault + Tactical Resupply Airdrop!
+    for (const m of mechs) if (m.team === 'player' && m.alive) m.hp = Math.min(m.maxHp, m.hp + 260);
+    resupplyPlayer(60, 4, 6, '📦 补给空投 +60步枪 +4重炮 +6导弹');
+    enemyConfigs = settings.battleMode === '3v3'
+      ? [
+          { name: 'AEGIS-01', loadout: ENEMY_GRUNT_LOADOUT_B, x: 0, y: 12, z: -4, yaw: 0.2, hp: 660, shield: 380, startMesa: MESAS[0] },
+          { name: 'OBSIDIAN-02', loadout: ENEMY_GRUNT_LOADOUT_A, x: 34, y: 12, z: -14, yaw: -0.8, hp: 620, shield: 340, startMesa: MESAS[2] },
+          { name: 'VANGUARD-03', loadout: ENEMY_GRUNT_LOADOUT_B, x: -32, y: 12, z: 10, yaw: 0.9, hp: 640, shield: 340, startMesa: MESAS[1] },
+        ]
+      : [
+          { name: 'AEGIS-01', loadout: ENEMY_GRUNT_LOADOUT_B, x: 0, y: 12, z: -4, yaw: 0.2, hp: 700, shield: 400, startMesa: MESAS[0] },
+        ];
+    setMissionBanner('PHASE 2 / 3 · 高地精英增援', '重装护盾小队夺取岩台！切重炮/太刀碎盾！', '#ffbe42', 3.6);
+  } else {
+    // Phase 3: CRIMSON SOVEREIGN BOSS DROP!
+    for (const m of mechs) if (m.team === 'player' && m.alive) m.hp = Math.min(m.maxHp, m.hp + 340);
+    resupplyPlayer(60, 5, 6, '📦 决战补给 +60步枪 +5重炮');
+    audio.warnBeep();
+    enemyConfigs = settings.battleMode === '3v3'
+      ? [
+          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.24, startMesa: MESAS[0] },
+          { name: 'ROYAL-GUARD', loadout: ENEMY_GRUNT_LOADOUT_B, x: 26, y: 12, z: -12, yaw: -0.6, hp: 520, shield: 240, startMesa: MESAS[2] },
+        ]
+      : [
+          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.24, startMesa: MESAS[0] },
+        ];
+    setMissionBanner('WARNING // 赤曜领主降临', '躲避红线狙击与跳斩预警圈 · 破盾破防后贴脸 [J] 处决！', '#ff5248', 4.4);
+  }
+
+  for (const ec of enemyConfigs) {
+    const nm = makeMech({ team: 'enemy', ...ec });
+    mechs.push(nm);
+    spawnShockwave(ec.x, Math.max(0.8, sampleGroundHeight(ec.x, ec.z, ec.y) + 0.5), ec.z, ec.isBoss ? 15 : 9, 0.024, ec.isBoss ? [2.8, 0.45, 0.25] : [0.55, 1.9, 2.6], 0.38, ec.isBoss);
+  }
+  const bossOrFirst = mechs.find((m) => m.team === 'enemy' && m.alive && m.isBoss) || mechs.find((m) => m.team === 'enemy' && m.alive);
+  if (bossOrFirst) lockedId = bossOrFirst.id;
+}
+
+function initBattle(clearField = true, startPhase = 1) {
+  hideMissionModal();
   if (clearField) {
     engine.clearDecals();
     wreckages = [];
   }
-  projectiles = []; missiles = []; drones = []; slashes = [];
+  projectiles = []; missiles = []; drones = []; slashes = []; bossBeams = [];
   smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = [];
   mechs = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
+
+  mission.phase = startPhase;
+  mission.state = 'active';
+  mission.transitionT = 0;
+  mission.elapsed = 0;
+  mission.kills = 0;
+  mission.executions = 0;
+  mission.shieldBreaks = 0;
+  mission.lastDrop = null;
 
   elemVfx.clear();
   const latestSaved = loadSavedLoadout();
@@ -270,31 +421,15 @@ function initBattle(clearField = true) {
   if (settings.battleMode === '3v3') {
     mechs.push(makeMech({
       team: 'player', name: 'WING-COBALT', loadout: ALLY_LOADOUT_A,
-      x: -30, y: 0.9, z: 10, yaw: Math.PI * 0.75, hp: 820,
+      x: -30, y: 0.9, z: 10, yaw: Math.PI * 0.75, hp: 880,
     }));
     mechs.push(makeMech({
       team: 'player', name: 'WING-SAGE', loadout: ALLY_LOADOUT_B,
-      x: 16, y: 0.9, z: 24, yaw: Math.PI * 1.15, hp: 820,
+      x: 16, y: 0.9, z: 24, yaw: Math.PI * 1.15, hp: 880,
     }));
   }
 
-  // Unified Enemy Squad: Crimson Boss seizes Central Mesa High Ground + Obsidian White-SD Troopers!
-  const enemyConfigs = settings.battleMode === '3v3'
-    ? [
-        { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 7.1, z: -4, yaw: 0.2, hp: 1120, scale: 1.15, startMesa: MESAS[0] },
-        { name: 'OBSIDIAN-02', loadout: ENEMY_GRUNT_LOADOUT_A, x: 24, y: 0.9, z: -12, yaw: -0.5, hp: 720, startMesa: null },
-        { name: 'VANGUARD-03', loadout: ENEMY_GRUNT_LOADOUT_B, x: -22, y: 0.9, z: -20, yaw: 0.6, hp: 760, startMesa: null },
-      ]
-    : [
-        { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 7.1, z: -4, yaw: 0.2, hp: 1180, scale: 1.15, startMesa: MESAS[0] },
-      ];
-
-  for (const ec of enemyConfigs) {
-    mechs.push(makeMech({ team: 'enemy', ...ec }));
-  }
-
-  const firstEnemy = mechs.find((m) => m.team === 'enemy' && m.alive);
-  lockedId = firstEnemy ? firstEnemy.id : -1;
+  spawnPhaseWave(startPhase);
   cam.x = player.x; cam.z = player.z;
 }
 
@@ -456,24 +591,58 @@ function damageMech(target, dmg, attacker, opts = {}) {
   if (!target || !target.alive || target.iframeT > 0) return 0;
   const {
     kx = 0, kz = 0, staggerDmg = 0, isMelee = false, isHeavy = false, isExecution = false,
+    weaponKind = isMelee ? 'melee' : isHeavy ? 'cannon' : 'rifle',
     element = 'none', hitX = target.x, hitY = target.y + 1.1, hitZ = target.z,
   } = opts;
   const mit = target.stats ? (target.stats.armorMit || 0) : 0;
   const isDirectHit = !isExecution && target.staggeredT > 0;
-  const mult = isDirectHit ? 1.5 : 1.0;
-  const effDmg = Math.round(dmg * mult * (1 - mit));
-  target.hp -= effDmg;
+  const directMul = isDirectHit ? 1.5 : 1.0;
+
+  // WEAPON EFFECTIVENESS TRIANGLE:
+  // - Rifle:  Strong vs HP (1.38x), Weak vs Shield (0.45x)
+  // - Cannon: Shreds Shield (2.35x), Moderate vs HP (0.85x)
+  // - Melee:  Strong vs BOTH Shield (1.65x) AND HP (1.45x)!
+  const shieldMul = weaponKind === 'cannon' ? 2.35 : weaponKind === 'melee' ? 1.65 : weaponKind === 'rifle' ? 0.45 : 1.25;
+  const hpMul     = weaponKind === 'rifle'  ? 1.38 : weaponKind === 'melee' ? 1.45 : weaponKind === 'cannon' ? 0.85 : 1.0;
+
+  let hitShield = false;
+  let shieldBroken = false;
+  let effDmg = 0;
+
+  if (target.shield > 0) {
+    hitShield = true;
+    const rawShieldDmg = Math.round(dmg * directMul * shieldMul);
+    if (rawShieldDmg >= target.shield) {
+      const overflowFrac = (rawShieldDmg - target.shield) / Math.max(1, rawShieldDmg);
+      effDmg = Math.round(target.shield);
+      target.shield = 0;
+      shieldBroken = true;
+      const spillHp = Math.round(dmg * overflowFrac * directMul * hpMul * (1 - mit));
+      target.hp -= spillHp;
+      effDmg += spillHp;
+    } else {
+      target.shield -= rawShieldDmg;
+      effDmg = rawShieldDmg;
+    }
+  } else {
+    effDmg = Math.round(dmg * directMul * hpMul * (1 - mit));
+    target.hp -= effDmg;
+  }
+
+  target.hpTrailDelay = 0.28;
   target.flashT = isExecution ? 0.16 : isMelee || isHeavy ? 0.11 : 0.075;
   target.vx += kx; target.vz += kz;
 
   const kLen = Math.hypot(kx, kz) || 1;
   const dirX = kx / kLen, dirZ = kz / kLen;
 
-  // Elemental Impact Feedback (Fire burn / Ice slow / Lightning high stagger!)
-  let sparkCol = isExecution ? [3.2, 2.35, 0.55] : isMelee ? [0.65, 2.35, 3.0] : [2.9, 2.05, 0.85];
-  let effStagger = staggerDmg;
+  // Elemental & Shield Impact Feedback
+  let sparkCol = hitShield
+    ? [0.42, 2.35, 3.2]
+    : (isExecution ? [3.2, 2.35, 0.55] : isMelee ? [0.65, 2.35, 3.0] : [2.9, 2.05, 0.85]);
+  let effStagger = staggerDmg * (hitShield && weaponKind === 'rifle' ? 0.45 : hitShield && weaponKind === 'cannon' ? 1.35 : 1.0);
   if (element === 'fire') {
-    sparkCol = [3.1, 1.05, 0.20];
+    if (!hitShield) sparkCol = [3.1, 1.05, 0.20];
     if (Math.random() < 0.42 || isExecution) pushFireball(hitX, hitY, hitZ, 0, 1.5, 0, isExecution ? 2.2 : 1.0, 1.6, 0.72, 0.55, 0.35, 0.28);
   } else if (element === 'ice') {
     sparkCol = [0.45, 2.45, 3.2];
@@ -484,17 +653,38 @@ function damageMech(target, dmg, attacker, opts = {}) {
   }
 
   // Directional Velocity-Stretched Ricochet Sparks + 3D Tumbling Armor Plate Shards!
-  const sparkCount = isExecution ? 34 : isMelee ? 18 : isHeavy ? 14 : 6;
+  const sparkCount = isExecution ? 34 : shieldBroken ? 28 : isMelee ? 18 : isHeavy ? 14 : 6;
   spawnSparks(hitX, hitY, hitZ, sparkCount, sparkCol, isExecution ? 34 : isMelee ? 26 : 19, true, dirX, dirZ);
 
-  const shardCount = isExecution ? 18 : isMelee ? 6 : isHeavy ? 6 : (Math.random() < 0.32 ? 2 : 0);
+  const shardCount = hitShield && !shieldBroken ? (isHeavy || isMelee ? 3 : 0) : (isExecution ? 18 : isMelee ? 6 : isHeavy ? 6 : (Math.random() < 0.32 ? 2 : 0));
   if (shardCount > 0) {
-    spawnArmorDebris(hitX, hitY, hitZ, shardCount, getArmorDebrisTint(target), dirX, dirZ, isExecution ? 24 : isMelee || isHeavy ? 17 : 12);
+    spawnArmorDebris(hitX, hitY, hitZ, shardCount, hitShield ? [0.35, 0.85, 1.0] : getArmorDebrisTint(target), dirX, dirZ, isExecution ? 24 : isMelee || isHeavy ? 17 : 12);
+  }
+
+  // SHIELD BREAK! Huge cyan shockwave + bonus stagger + hitstop!
+  if (shieldBroken) {
+    mission.shieldBreaks++;
+    effStagger += 60;
+    spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.0 : 9.5, 0.026, [0.45, 2.55, 3.2], 0.40, true);
+    addPopup(target.x, target.y + 2.3, target.z, '⚡ SHIELD BREAK!', '#64f0ff', true);
+    if (attacker === player) {
+      audio.staggerBreak();
+      triggerHitstop(0.075, 0.85);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.35);
+      chroma = Math.max(chroma, 0.36);
+    }
   }
 
   if (attacker === player) {
     if (isExecution) {
+      mission.executions++;
       addPopup(hitX, hitY + 1.4, hitZ, `⚡ EXECUTION! -${effDmg}`, '#ffe658', true);
+    } else if (hitShield && !shieldBroken) {
+      if (weaponKind === 'cannon' || weaponKind === 'melee') {
+        addPopup(hitX, hitY + 0.9, hitZ, `破盾 -${effDmg}`, '#64f0ff', weaponKind === 'cannon');
+      } else if (Math.random() < 0.32) {
+        addPopup(hitX, hitY + 0.8, hitZ, `护盾减伤 -${effDmg}`, '#88c6e0', false);
+      }
     } else if (isDirectHit && (isMelee || isHeavy || Math.random() < 0.45)) {
       addPopup(hitX, hitY + 0.9, hitZ, `DIRECT -${effDmg}`, '#ffd85e', isMelee || isHeavy);
     } else if (isMelee || isHeavy) {
@@ -512,7 +702,20 @@ function damageMech(target, dmg, attacker, opts = {}) {
     }
   }
 
-  // STAGGER / ACS OVERLOAD BREAK -> Opens High-Reward [K] Execution Window!
+  // BOSS PHASE 2 OVERDRIVE at <= 50% HP: Regenerates energy shield + roars shockwave!
+  if (target.isBoss && target.bossPhase === 1 && target.hp > 0 && target.hp <= target.maxHp * 0.50) {
+    target.bossPhase = 2;
+    target.shield = Math.round(target.maxShield * 0.65);
+    target.bossAct = null;
+    target.bossSpecCd = 1.6;
+    spawnShockwave(target.x, target.y + 1.3, target.z, 17.0, 0.032, [3.0, 0.42, 0.30], 0.48, true);
+    addPopup(target.x, target.y + 2.9, target.z, '🔥 BOSS OVERDRIVE · 护盾再生！', '#ff5442', true);
+    setMissionBanner('OVERDRIVE // 赤曜领主狂暴二阶段', '能量护盾再生！切重炮 [2] 或太刀 [3] 碎盾！', '#ff5442', 3.2);
+    audio.spaBurst();
+    addShake(1.2);
+  }
+
+  // STAGGER / ACS OVERLOAD BREAK -> Opens High-Reward [J] Auto-Draw Execution Window!
   if (effStagger > 0 && target.staggeredT <= 0 && !isExecution) {
     target.stagger += effStagger;
     if (target.stagger >= target.maxStagger) {
@@ -520,6 +723,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       target.staggerMaxT = target.isBoss ? 4.4 : 3.2;
       target.staggeredT = target.staggerMaxT;
       target.staggerSparkT = 0;
+      target.bossAct = null; // Interrupts Boss telegraphed super attack!
       target.vx *= 0.25; target.vz *= 0.25;
       spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.5 : 10.5, 0.028, [3.0, 2.2, 0.45], 0.42, true);
       spawnSparks(target.x, target.y + 1.4, target.z, 24, [3.2, 2.3, 0.45], 28, true);
@@ -543,9 +747,11 @@ function damageMech(target, dmg, attacker, opts = {}) {
 
   if (target.hp <= 0) {
     target.hp = 0;
+    target.shield = 0;
     target.alive = false;
+    target.bossAct = null;
     spawnHardcoreExplosion(target.x, target.y + 0.8, target.z, true);
-    spawnArmorDebris(target.x, target.y + 1.2, target.z, target.isBoss ? 24 : 14, getArmorDebrisTint(target), dirX, dirZ, 24);
+    spawnArmorDebris(target.x, target.y + 1.2, target.z, target.isBoss ? 26 : 14, getArmorDebrisTint(target), dirX, dirZ, 24);
     const gY = sampleGroundHeight(target.x, target.z, target.y);
     wreckages.push({
       x: target.x, y: gY, z: target.z, yaw: target.moveYaw + (Math.random() - 0.5) * 0.8,
@@ -555,17 +761,26 @@ function damageMech(target, dmg, attacker, opts = {}) {
 
     if (target.team === 'enemy') {
       killCount++;
+      mission.kills++;
+      // Finite-Ammo Combat Loop: Every kill resupplies precious tactical ammo!
+      resupplyPlayer(30, 2, 4, '+30步枪 +2重炮');
       if (target.isBoss) {
         const drop = unlockRandomCrimsonPart();
-        addPopup(target.x, target.y + 2.8, target.z, drop.alreadyComplete ? 'CRIMSON BOSS CLEARED' : `DROP: ${drop.label}`, '#ffe45e', true);
+        mission.lastDrop = drop;
+        mission.state = 'victory';
+        addPopup(target.x, target.y + 2.8, target.z, 'CRIMSON BOSS DESTROYED!', '#ffe45e', true);
         showLootToast(drop);
+        triggerHitstop(0.14, 1.3);
+        slowMo = 0.65;
+        setTimeout(() => { if (mission.state === 'victory') showMissionModal(true, drop); }, 1350);
       } else {
         addPopup(target.x, target.y + 2.4, target.z, 'DESTROYED', '#ff8c42', true);
+        if (attacker === player) { triggerHitstop(0.085, 0.95); slowMo = Math.max(slowMo, 0.22); }
       }
-      if (attacker === player) { triggerHitstop(0.095, 1.0); slowMo = Math.max(slowMo, 0.28); }
     } else if (target.isPlayer) {
-      addPopup(target.x, target.y + 2.4, target.z, 'UNIT DOWN // REDEPLOYING', '#ff4a38', true);
-      setTimeout(() => { if (!player.alive) initBattle(false); }, 1800);
+      mission.state = 'defeat';
+      addPopup(target.x, target.y + 2.4, target.z, 'UNIT DOWN // 机体大破', '#ff4a38', true);
+      setTimeout(() => { if (mission.state === 'defeat') showMissionModal(false, null); }, 1200);
     }
   }
   return effDmg;
@@ -819,13 +1034,16 @@ function triggerMelee(shooter, target) {
       hitX: execTarget.x, hitY: execTarget.y + 1.4, hitZ: execTarget.z,
     });
 
-    // Full Combat Loop Reward: 100% Boost Refill + Instant Mag Reload + +2 HE Shells!
+    // Full Combat Loop Reward: 100% Boost Refill + Tactical Ammo Resupply (+45 Rifle / +3 HE)!
     shooter.boost = shooter.maxBoost;
-    shooter.ammo = shooter.maxAmmo;
     shooter.reloadT = 0;
-    shooter.heAmmo = Math.min(shooter.maxHeAmmo, shooter.heAmmo + 2);
     shooter.heReloadT = 0;
-    addPopup(shooter.x, shooter.y + 2.4, shooter.z, 'BOOST MAX · FAST RELOAD!', '#7ef4ff', true);
+    const needR = shooter.maxAmmo - shooter.ammo;
+    shooter.ammo = shooter.maxAmmo;
+    shooter.reserveAmmo = Math.min(240, shooter.reserveAmmo + Math.max(15, 45 - needR));
+    shooter.heAmmo = Math.min(shooter.maxHeAmmo, shooter.heAmmo + 2);
+    shooter.heReserve = Math.min(20, shooter.heReserve + 2);
+    addPopup(shooter.x, shooter.y + 2.4, shooter.z, 'BOOST MAX · 弹药补给!', '#7ef4ff', true);
 
     // Visceral Cinema Crunch: 125ms Hitstop + SlowMo + Zoom Punch + Optical Shockwave!
     audio.executionFinish();
@@ -879,15 +1097,19 @@ function triggerMelee(shooter, target) {
     }
   }
   if (hitAny) {
-    // Melee Reward Loop: Light slash refills +45% Boost; 3rd Finisher refills 100% Boost & completes active Rifle Reload!
+    // Melee Reward Loop: Light slash refills +45% Boost; 3rd Finisher refills 100% Boost & salvages +15 Rifle rounds!
     if (heavy) {
       shooter.boost = shooter.maxBoost;
-      if (shooter.reloadT > 0 || shooter.ammo < shooter.maxAmmo) {
-        shooter.reloadT = 0;
-        shooter.ammo = shooter.maxAmmo;
-        if (shooter.isPlayer) { audio.reloadClick(true); addPopup(shooter.x, shooter.y + 2.3, shooter.z, 'BOOST MAX · RELOAD!', '#7ef4ff', false); }
-      } else if (shooter.isPlayer) {
-        addPopup(shooter.x, shooter.y + 2.2, shooter.z, 'BOOST MAX!', '#7ef4ff', false);
+      if (shooter.isPlayer) {
+        shooter.reserveAmmo = Math.min(240, shooter.reserveAmmo + 15);
+        if (shooter.ammo < shooter.maxAmmo && shooter.reserveAmmo > 0) {
+          const take = Math.min(shooter.maxAmmo - shooter.ammo, shooter.reserveAmmo);
+          shooter.ammo += take;
+          shooter.reserveAmmo -= take;
+          shooter.reloadT = 0;
+          audio.reloadClick(true);
+        }
+        addPopup(shooter.x, shooter.y + 2.3, shooter.z, 'BOOST MAX · +15弹药', '#7ef4ff', false);
       }
     } else {
       shooter.boost = Math.min(shooter.maxBoost, shooter.boost + Math.round(shooter.maxBoost * 0.45));
@@ -1110,15 +1332,16 @@ function stepPlayer(dt) {
     }
   }
 
-  // Manual Tactical Reload ([R])
+  // Manual Tactical Reload ([R]) — Strictly respects Finite Reserve Ammo!
   if (input.reloadQueued) {
     input.reloadQueued = false;
-    if (player.reloadT <= 0 && player.ammo < player.maxAmmo) {
+    if (player.reloadT <= 0 && player.ammo < player.maxAmmo && player.reserveAmmo > 0) {
       player.reloadT = player.reloadDur;
       audio.reloadClick(false);
     }
-    if (player.heReloadT <= 0 && player.heAmmo < player.maxHeAmmo) {
+    if (player.heReloadT <= 0 && player.heAmmo < player.maxHeAmmo && player.heReserve > 0) {
       player.heReloadT = player.heReloadDur;
+      audio.reloadClick(false);
     }
   }
 
@@ -1135,27 +1358,47 @@ function stepPlayer(dt) {
     }
   } else if (player.heldSlot === 'cannon') {
     if (input.attackQueued || input.attackHeld) {
+      const wasClick = input.attackQueued;
       input.attackQueued = false;
-      if (player.heCd <= 0 && player.heReloadT <= 0 && player.heAmmo > 0) {
-        player.heCd = 0.58; player.heAmmo--;
-        if (player.heAmmo <= 0) {
+      if (player.heCd <= 0 && player.heReloadT <= 0) {
+        if (player.heAmmo > 0) {
+          player.heCd = 0.58; player.heAmmo--;
+          if (player.heAmmo <= 0 && player.heReserve > 0) {
+            player.heReloadT = player.heReloadDur;
+            audio.reloadClick(false);
+          }
+          fireHeavyCannon(player, locked);
+        } else if (player.heReserve > 0) {
           player.heReloadT = player.heReloadDur;
           audio.reloadClick(false);
+        } else if (wasClick && player.dryClickT <= 0) {
+          player.dryClickT = 0.7;
+          audio.reloadClick(false);
+          addPopup(player.x, player.y + 2.2, player.z, '重炮弹尽 · 切太刀 [3] 近战补给!', '#ff8452', false);
         }
-        fireHeavyCannon(player, locked);
       }
     }
   } else {
-    // Held Rifle: Rapid Autocannon Suppression
+    // Held Rifle: Rapid Autocannon Suppression (Strictly Finite Reserve Ammo!)
+    const wasClick = input.attackQueued;
     if (input.attackQueued) input.attackQueued = false;
-    if (input.attackHeld && player.fireCd <= 0 && player.reloadT <= 0 && player.ammo > 0) {
-      player.fireCd = 0.125;
-      player.ammo--;
-      if (player.ammo <= 0) {
+    if (input.attackHeld && player.fireCd <= 0 && player.reloadT <= 0) {
+      if (player.ammo > 0) {
+        player.fireCd = 0.125;
+        player.ammo--;
+        if (player.ammo <= 0 && player.reserveAmmo > 0) {
+          player.reloadT = player.reloadDur;
+          audio.reloadClick(false);
+        }
+        fireAutocannon(player, locked);
+      } else if (player.reserveAmmo > 0) {
         player.reloadT = player.reloadDur;
         audio.reloadClick(false);
+      } else if ((wasClick || player.dryClickT <= 0)) {
+        player.dryClickT = 0.8;
+        audio.reloadClick(false);
+        addPopup(player.x, player.y + 2.2, player.z, '步枪弹尽 · 切太刀 [3] 近战补给!', '#ff8452', false);
       }
-      fireAutocannon(player, locked);
     }
   }
   if (input.missileQueued) {
@@ -1201,6 +1444,106 @@ function stepAIMech(m, dt) {
   for (const f of foes) {
     const d = Math.hypot(f.x - m.x, f.z - m.z);
     if (d < bestD) { bestD = d; target = f; }
+  }
+
+  // BOSS SIGNATURE TELEGRAPHED SUPER ATTACKS (Red-Line Sniper Beam & High-Altitude Leap Slam!)
+  if (m.isBoss && m.staggeredT <= 0) {
+    if (m.bossAct) {
+      m.bossActT -= dt;
+      const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+      if (m.bossAct === 'sniper_charge') {
+        m.vx *= Math.exp(-7 * dt); m.vz *= Math.exp(-7 * dt);
+        // Track target during first 65% of charge, then LOCK direction cleanly so [Shift] dash dodges!
+        if (target && u < 0.65) {
+          const desired = Math.atan2(target.x - m.x, target.z - m.z);
+          m.bossActYaw = wrapAngle(m.bossActYaw + wrapAngle(desired - m.bossActYaw) * Math.min(1, dt * 6.0));
+        }
+        m.aimYaw = m.bossActYaw;
+        m.fireAimT = 0.5;
+        if (m.bossActT <= 0) {
+          m.bossAct = null;
+          const yaw = m.bossActYaw;
+          const fx = Math.sin(yaw), fz = Math.cos(yaw);
+          const sx = m.x + fx * 1.6, sy = m.y + 1.45, sz = m.z + fz * 1.6;
+          const beamLen = 74;
+          bossBeams.push({
+            x0: sx, y0: sy, z0: sz,
+            x1: sx + fx * beamLen, y1: sy, z1: sz + fz * beamLen,
+            width: 1.55, life: 0.42, maxLife: 0.42,
+          });
+          audio.megaBeam();
+          addShake(1.15);
+          chroma = Math.max(chroma, 0.35);
+          spawnShockwave(sx, sy, sz, 11.0, 0.022, [3.0, 0.45, 0.25], 0.32, true);
+          // Line-segment hit check against enemy team (player & allies)
+          for (const f of foes) {
+            const rx = f.x - sx, rz = f.z - sz;
+            const proj = rx * fx + rz * fz;
+            if (proj > 0 && proj < beamLen && Math.abs(f.y + 1.0 - sy) < 4.5) {
+              const perp = Math.abs(rx * fz - rz * fx);
+              if (perp < f.radius + 1.85) {
+                damageMech(f, 185, m, { kx: fx * 30, kz: fz * 30, staggerDmg: 65, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
+              }
+            }
+          }
+        }
+        stepMechPhysicsAndTracks(m, dt, false, 0, 0);
+        return;
+      } else if (m.bossAct === 'leap_slam') {
+        // Rise high into the night sky (first 58%), then dive-bomb directly onto the red danger ring!
+        const gTargetY = sampleGroundHeight(m.bossActTx, m.bossActTz, 12);
+        if (u < 0.60) {
+          m.x += (m.bossActTx - m.x) * Math.min(1, dt * 3.8);
+          m.z += (m.bossActTz - m.z) * Math.min(1, dt * 3.8);
+          m.y += (gTargetY + 13.5 - m.y) * Math.min(1, dt * 7.5);
+          m.vx = 0; m.vy = 0; m.vz = 0;
+        } else {
+          const diveU = (u - 0.60) / 0.40;
+          m.x += (m.bossActTx - m.x) * Math.min(1, dt * 14);
+          m.z += (m.bossActTz - m.z) * Math.min(1, dt * 14);
+          m.y = Math.max(gTargetY + 0.85, (gTargetY + 13.5) * (1 - diveU) + (gTargetY + 0.85) * diveU);
+          m.pitch = 0.62;
+        }
+        if (m.bossActT <= 0) {
+          m.bossAct = null;
+          m.y = gTargetY + 0.85;
+          spawnHardcoreExplosion(m.x, gTargetY + 0.6, m.z, true);
+          spawnShockwave(m.x, gTargetY + 0.5, m.z, 13.5, 0.032, [3.0, 0.55, 0.22], 0.44, true);
+          for (const f of foes) {
+            const dx = f.x - m.x, dz = f.z - m.z, d = Math.hypot(dx, dz) || 1;
+            const altAboveSlam = f.y - (gTargetY + 0.85);
+            // Grounded targets inside 10.5m danger ring take heavy shockwave hit — jumping with [Space] dodges cleanly!
+            if (d < 10.5 && altAboveSlam < 3.0) {
+              damageMech(f, 205, m, { kx: (dx / d) * 36, kz: (dz / d) * 36, staggerDmg: 80, isHeavy: true, weaponKind: 'melee', element: 'fire', hitX: f.x, hitY: f.y + 1.0, hitZ: f.z });
+            }
+          }
+        }
+        return;
+      }
+    } else if (target) {
+      m.bossSpecCd -= dt;
+      if (m.bossSpecCd <= 0) {
+        const distToP = Math.hypot(target.x - m.x, target.z - m.z);
+        const fastMul = m.bossPhase >= 2 ? 0.72 : 1.0;
+        m.bossSpecCd = (5.8 + Math.random() * 2.4) * fastMul;
+        audio.warnBeep();
+        if (distToP > 20 || Math.random() < 0.52) {
+          m.bossAct = 'sniper_charge';
+          m.bossActDur = 1.25 * (m.bossPhase >= 2 ? 0.88 : 1.0);
+          m.bossActT = m.bossActDur;
+          m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+          addPopup(m.x, m.y + 2.8, m.z, '⚠ 红线狙击预警 · [Shift] 闪避!', '#ff5648', true);
+        } else {
+          m.bossAct = 'leap_slam';
+          m.bossActDur = 1.18 * (m.bossPhase >= 2 ? 0.90 : 1.0);
+          m.bossActT = m.bossActDur;
+          m.bossActTx = target.x;
+          m.bossActTz = target.z;
+          addPopup(m.x, m.y + 2.8, m.z, '⚠ 跳斩震地预警 · [Space] 起跳!', '#ff5648', true);
+        }
+        return;
+      }
+    }
   }
 
   let wantHover = false;
@@ -1288,6 +1631,9 @@ function stepAIMech(m, dt) {
 }
 
 function stepSimulation(dt) {
+  if (mission.state === 'active' || mission.state === 'transition') mission.elapsed += dt;
+  if (mission.bannerT > 0) mission.bannerT = Math.max(0, mission.bannerT - dt);
+
   for (const m of mechs) {
     if (!m.alive) continue;
     if (m.fireCd > 0) m.fireCd -= dt;
@@ -1300,12 +1646,16 @@ function stepSimulation(dt) {
     if (m.iframeT > 0) m.iframeT -= dt;
     if (m.meleeT > 0) m.meleeT -= dt;
     if (m.meleeWindowT > 0) m.meleeWindowT -= dt;
+    if (m.dryClickT > 0) m.dryClickT -= dt;
     if (m.swapT > 0) m.swapT = Math.max(0, m.swapT - dt);
     if (m.muzzleT > 0) m.muzzleT = Math.max(0, m.muzzleT - dt);
     if (m.recoilT > 0) m.recoilT = Math.max(0, m.recoilT - dt);
     if (m.fireAimT > 0) m.fireAimT = Math.max(0, m.fireAimT - dt);
     if (m.recoilKick > 0) m.recoilKick = Math.max(0, m.recoilKick - dt * 5.8);
     if (m.flashT > 0) m.flashT = Math.max(0, m.flashT - dt);
+    // Smooth delayed white damage trail on Boss/mech HP bars!
+    if (m.hpTrailDelay > 0) m.hpTrailDelay -= dt;
+    else if (m.hpTrail > m.hp) m.hpTrail = Math.max(m.hp, m.hpTrail - m.maxHp * 0.42 * dt);
     if (m.staggeredT > 0) {
       m.staggeredT = Math.max(0, m.staggeredT - dt);
       // Staggered mechs slump forward & emit crackling golden short-circuit sparks!
@@ -1323,15 +1673,16 @@ function stepSimulation(dt) {
       m.vx *= Math.exp(-2.8 * dt); m.vz *= Math.exp(-2.8 * dt);
     }
 
-    // Passive shoulder pod, rifle/cannon mag reload & drone battery recharge
+    // Strict Finite Ammo Reload + Drone Energy Recharge (Missiles no longer regenerate infinitely!)
     if (m.isPlayer) {
       if (m.reloadT > 0) {
         m.reloadT -= dt;
         if (m.reloadT <= 0) {
           m.reloadT = 0;
-          const take = Math.min(m.maxAmmo, m.reserveAmmo);
-          m.ammo = take || m.maxAmmo;
-          m.reserveAmmo = Math.max(90, m.reserveAmmo - take);
+          const need = m.maxAmmo - m.ammo;
+          const take = Math.min(need, m.reserveAmmo);
+          m.ammo += take;
+          m.reserveAmmo -= take;
           audio.reloadClick(true);
         }
       }
@@ -1339,15 +1690,12 @@ function stepSimulation(dt) {
         m.heReloadT -= dt;
         if (m.heReloadT <= 0) {
           m.heReloadT = 0;
-          const take = Math.min(m.maxHeAmmo, m.heReserve);
-          m.heAmmo = take || m.maxHeAmmo;
-          m.heReserve = Math.max(12, m.heReserve - take);
+          const need = m.maxHeAmmo - m.heAmmo;
+          const take = Math.min(need, m.heReserve);
+          m.heAmmo += take;
+          m.heReserve -= take;
           audio.reloadClick(true);
         }
-      }
-      if (m.missiles < m.maxMissiles) {
-        m.missileRegenT += dt;
-        if (m.missileRegenT >= 1.65) { m.missileRegenT = 0; m.missiles++; }
       }
       m.droneEnergy = Math.min(m.maxDroneEnergy, m.droneEnergy + 2.4 * dt);
     }
@@ -1361,25 +1709,17 @@ function stepSimulation(dt) {
   }
   elemVfx.step(dt);
 
-  // Auto-respawn reinforcement enemy squad 2.8s after clearing wave (keeps wreckages & tracks!)
-  if (getEnemiesOf('player').length === 0) {
-    waveRespawnT += dt;
-    if (waveRespawnT >= 2.8) {
-      waveRespawnT = 0;
-      const spawns = settings.battleMode === '3v3'
-        ? [
-            { x: 0, y: 12, z: -4, name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, hp: 1120, scale: 1.15, mesa: MESAS[0] },
-            { x: 38, y: 12, z: -18, name: 'OBSIDIAN-02', loadout: ENEMY_GRUNT_LOADOUT_A, hp: 740, mesa: MESAS[2] },
-            { x: -34, y: 12, z: -32, name: 'VANGUARD-03', loadout: ENEMY_GRUNT_LOADOUT_B, hp: 780, mesa: MESAS[3] },
-          ]
-        : [{ x: 0, y: 12, z: -4, name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, hp: 1180, scale: 1.15, mesa: MESAS[0] }];
-      for (const sp of spawns) {
-        const nm = makeMech({ team: 'enemy', name: sp.name, isBoss: sp.isBoss, loadout: sp.loadout, x: sp.x, y: sp.y, z: sp.z, hp: sp.hp, scale: sp.scale ?? 1.06, startMesa: sp.mesa });
-        mechs.push(nm);
-        spawnShockwave(sp.x, 1.0, sp.z, 10, 0.022, [2.6, 0.65, 0.25], 0.35, false);
-      }
-      // Heal player & allies partially on wave clear
-      for (const m of mechs) if (m.team === 'player' && m.alive) m.hp = Math.min(m.maxHp, m.hp + 260);
+  // 3-PHASE NIGHT RAID PROGRESSION (Phase 1 -> Phase 2 -> Phase 3 Boss -> Mission Complete!)
+  if (mission.state === 'active' && getEnemiesOf('player').length === 0) {
+    if (mission.phase < mission.maxPhase) {
+      mission.state = 'transition';
+      mission.transitionT = 2.0;
+      setMissionBanner(`PHASE ${mission.phase} CLEARED!`, '即将空投补给并进入下一阶段...', '#74ffaa', 2.0);
+    }
+  } else if (mission.state === 'transition') {
+    mission.transitionT -= dt;
+    if (mission.transitionT <= 0) {
+      spawnPhaseWave(mission.phase + 1);
     }
   }
 
@@ -1424,13 +1764,13 @@ function stepSimulation(dt) {
                 damageMech(e2, e2 === t ? p.dmg : Math.round(p.dmg * 0.6), p.owner, {
                   kx: (p.vx / sp) * (e2 === t ? 16 : 9), kz: (p.vz / sp) * (e2 === t ? 16 : 9),
                   staggerDmg: e2 === t ? p.stagger : p.stagger * 0.65,
-                  isHeavy: e2 === t, element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z,
+                  isHeavy: e2 === t, weaponKind: 'cannon', element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z,
                 });
               }
             }
           } else {
             const sp = Math.hypot(p.vx, p.vz) || 1;
-            damageMech(t, p.dmg, p.owner, { kx: (p.vx / sp) * 4, kz: (p.vz / sp) * 4, staggerDmg: p.stagger, element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z });
+            damageMech(t, p.dmg, p.owner, { kx: (p.vx / sp) * 4, kz: (p.vz / sp) * 4, staggerDmg: p.stagger, weaponKind: 'rifle', element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z });
           }
           hit = true; break;
         }
@@ -1477,7 +1817,7 @@ function stepSimulation(dt) {
       spawnHardcoreExplosion(ms.x, Math.max(0.35, ms.y), ms.z, false);
       for (const t of getEnemiesOf(ms.team)) {
         if (Math.hypot(t.x - ms.x, t.z - ms.z) < ms.splashR) {
-          damageMech(t, ms.dmg, ms.owner, { staggerDmg: ms.stagger, hitX: ms.x, hitY: ms.y, hitZ: ms.z });
+          damageMech(t, ms.dmg, ms.owner, { staggerDmg: ms.stagger, weaponKind: 'missile', hitX: ms.x, hitY: ms.y, hitZ: ms.z });
         }
       }
       missiles.splice(i, 1);
@@ -1591,6 +1931,7 @@ function stepSimulation(dt) {
     }
   }
   for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
+  for (let i = bossBeams.length - 1; i >= 0; i--) { bossBeams[i].life -= dt; if (bossBeams[i].life <= 0) bossBeams.splice(i, 1); }
   for (let i = rings.length - 1; i >= 0; i--) { rings[i].life -= dt; if (rings[i].life <= 0) rings.splice(i, 1); }
   for (let i = shockwaves.length - 1; i >= 0; i--) { shockwaves[i].life -= dt; if (shockwaves[i].life <= 0) shockwaves.splice(i, 1); }
   for (let i = popups.length - 1; i >= 0; i--) { popups[i].life -= dt; popups[i].y += 2.2 * dt; if (popups[i].life <= 0) popups.splice(i, 1); }
@@ -2013,6 +2354,23 @@ function render() {
     pushRibbon(ptsO, s.col[0], s.col[1], s.col[2], alpha, s.width);
     pushRibbon(ptsC, 3.0, 2.9, 3.0, alpha, s.coreW);
   }
+  // BOSS TELEGRAPH RED LASER SIGHT & ACTIVE MEGA PARTICLE BEAMS!
+  for (const m of mechs) {
+    if (!m.alive || !m.isBoss || m.bossAct !== 'sniper_charge') continue;
+    const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+    const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
+    const sx = m.x + fx * 1.5, sy = m.y + 1.45, sz = m.z + fz * 1.5;
+    const lockedOn = u >= 0.65;
+    const blink = lockedOn ? (Math.sin(time * 48) > 0 ? 1.0 : 0.45) : 0.85;
+    const wLaser = lockedOn ? 0.24 : 0.12 + u * 0.08;
+    pushBeamQuad(sx, sy, sz, sx + fx * 72, sy, sz + fz * 72, wLaser, 3.2, 0.22, 0.16, blink * 0.92);
+    if (lockedOn) pushBeamQuad(sx, sy + 0.02, sz, sx + fx * 72, sy + 0.02, sz + fz * 72, 0.08, 3.2, 2.2, 1.8, blink);
+  }
+  for (const bm of bossBeams) {
+    const k = bm.life / bm.maxLife;
+    pushBeamQuad(bm.x0, bm.y0, bm.z0, bm.x1, bm.y1, bm.z1, bm.width * (0.6 + 0.6 * k), 3.2, 0.32, 0.18, k * 0.95);
+    pushBeamQuad(bm.x0, bm.y0 + 0.04, bm.z0, bm.x1, bm.y1 + 0.04, bm.z1, bm.width * 0.38 * k, 3.2, 2.7, 2.1, k);
+  }
   engine.fxFlush(vpMat, 0, true);
 
   // 7. Crisp Missile Ignition Dots & Velocity-Stretched Metallic Ricochet Sparks!
@@ -2047,6 +2405,15 @@ function render() {
     if (!r.crispEmp) continue;
     const u = 1 - r.life / r.maxLife, rad = r.r0 + (r.r1 - r.r0) * (1 - (1 - u) * (1 - u));
     pushGroundQuad(r.x, r.y, r.z, rad, r.col[0], r.col[1], r.col[2], (1 - u * u) * 0.96);
+  }
+  // Boss Leap-Slam Ground Red Danger Warning Rings!
+  for (const m of mechs) {
+    if (!m.alive || !m.isBoss || m.bossAct !== 'leap_slam') continue;
+    const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+    const gY = sampleGroundHeight(m.bossActTx, m.bossActTz, 12) + 0.14;
+    const pulse = 0.65 + 0.35 * Math.sin(time * 36);
+    pushGroundQuad(m.bossActTx, gY, m.bossActTz, 10.5, 3.0, 0.20, 0.15, 0.90 * pulse);
+    pushGroundQuad(m.bossActTx, gY + 0.04, m.bossActTz, 1.5 + u * 9.0, 3.2, 0.72, 0.25, 0.85);
   }
   engine.fxFlush(vpMat, 5, true);
 
@@ -2100,6 +2467,8 @@ function renderHud() {
         x: p.x, y: p.y, dist,
         alt: Math.max(0, Math.round(m.y - 0.85)),
         hpRatio: m.hp / m.maxHp,
+        shieldRatio: m.maxShield > 0 ? (m.shield / m.maxShield) : 0,
+        hasShield: m.shield > 0,
         staggerRatio: m.staggeredT > 0 ? (m.staggeredT / Math.max(0.1, m.staggerMaxT)) : (m.stagger / Math.max(1, m.maxStagger)),
         staggered: m.staggeredT > 0,
         staggerTimeLeft: m.staggeredT,
@@ -2109,6 +2478,8 @@ function renderHud() {
       enemyMarkers.push({
         x: p.x, y: p.y,
         hpRatio: m.hp / m.maxHp,
+        shieldRatio: m.maxShield > 0 ? (m.shield / m.maxShield) : 0,
+        hasShield: m.shield > 0,
         staggered: m.staggeredT > 0,
         staggerRatio: m.staggeredT > 0 ? (m.staggeredT / Math.max(0.1, m.staggerMaxT)) : (m.stagger / Math.max(1, m.maxStagger)),
       });
@@ -2118,16 +2489,22 @@ function renderHud() {
   const bossObj = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss);
   const boss = bossObj ? {
     name: bossObj.name,
+    phase: bossObj.bossPhase || 1,
     hp: Math.ceil(bossObj.hp), maxHp: Math.ceil(bossObj.maxHp),
     hpRatio: bossObj.hp / Math.max(1, bossObj.maxHp),
+    hpTrailRatio: (bossObj.hpTrail ?? bossObj.hp) / Math.max(1, bossObj.maxHp),
+    shield: Math.ceil(bossObj.shield || 0), maxShield: Math.ceil(bossObj.maxShield || 0),
+    shieldRatio: bossObj.maxShield > 0 ? (bossObj.shield / bossObj.maxShield) : 0,
     staggerRatio: bossObj.staggeredT > 0
       ? (bossObj.staggeredT / Math.max(0.1, bossObj.staggerMaxT))
       : (bossObj.stagger / Math.max(1, bossObj.maxStagger)),
     staggered: bossObj.staggeredT > 0,
     staggerTimeLeft: bossObj.staggeredT,
+    telegraph: bossObj.bossAct === 'sniper_charge' ? '⚠ 红线狙击蓄力 · [Shift] 闪避' : bossObj.bossAct === 'leap_slam' ? '⚠ 跳斩震地预警 · [Space] 起跳' : null,
     canExecute: bossObj.staggeredT > 0 && player && Math.hypot(bossObj.x - player.x, bossObj.z - player.z) <= 17.5,
   } : null;
 
+  const enemiesLeft = getEnemiesOf('player').length;
   const execTarget = player && player.alive ? findStaggerExecutionTarget(player, lockedObj) : null;
 
   const screenPopups = [];
@@ -2138,6 +2515,15 @@ function renderHud() {
 
   drawCombatDemoHud(hudCtx, viewW, viewH, {
     locked, boss, enemyMarkers, allyMarkers, popups: screenPopups, time,
+    mission: {
+      phase: mission.phase, maxPhase: mission.maxPhase,
+      enemiesLeft, elapsed: mission.elapsed,
+      kills: mission.kills, executions: mission.executions,
+      bannerText: mission.bannerT > 0 ? mission.bannerText : '',
+      bannerSub: mission.bannerT > 0 ? mission.bannerSub : '',
+      bannerCol: mission.bannerCol,
+      bannerAlpha: Math.min(1, mission.bannerT * 1.4),
+    },
     player: player ? {
       hp: player.hp, maxHp: player.maxHp,
       boost: player.boost, maxBoost: player.maxBoost,
@@ -2254,26 +2640,40 @@ document.getElementById('btn-jump-mesa').onclick = () => {
     addPopup(player.x, player.y + 1.5, player.z, 'HIGH GROUND +6m', '#7ef4ff', true);
   }
 };
+const btnJumpBoss = document.getElementById('btn-jump-boss');
+if (btnJumpBoss) {
+  btnJumpBoss.onclick = () => {
+    audio.unlock();
+    initBattle(false, 3);
+  };
+}
 const btnTestStagger = document.getElementById('btn-test-stagger');
 if (btnTestStagger) {
   btnTestStagger.onclick = () => {
     audio.unlock();
-    const boss = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss) || getLockedTargetForPlayer();
+    let boss = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss);
+    if (!boss) {
+      initBattle(false, 3);
+      boss = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss);
+    }
     if (boss && player && player.alive) {
       lockedId = boss.id;
       const yaw = Math.atan2(boss.x - player.x, boss.z - player.z);
       player.x = boss.x - Math.sin(yaw) * 11.5;
       player.z = boss.z - Math.cos(yaw) * 11.5;
       player.y = Math.max(sampleGroundHeight(player.x, player.z, boss.y) + 0.85, boss.y);
+      boss.shield = 0;
       boss.stagger = boss.maxStagger - 5;
       boss.staggeredT = 0;
-      damageMech(boss, 45, player, { staggerDmg: 60, isHeavy: true, hitX: boss.x, hitY: boss.y + 1.3, hitZ: boss.z });
+      damageMech(boss, 45, player, { staggerDmg: 60, isHeavy: true, weaponKind: 'cannon', hitX: boss.x, hitY: boss.y + 1.3, hitZ: boss.z });
     }
   };
 }
+const btnRetry = document.getElementById('mm-retry');
+if (btnRetry) btnRetry.onclick = () => { audio.unlock(); initBattle(true, 1); };
 document.getElementById('btn-reset-arena').onclick = () => {
   audio.unlock();
-  initBattle(true);
+  initBattle(true, 1);
 };
 
 // Resize & Main 60fps Loop

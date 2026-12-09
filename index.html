@@ -1,357 +1,117 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SD GUNDAM NIGHT RAID — Open-World Extraction &amp; Base Raid</title>
-    <style>
-      :root {
-        --cyan: #64efff;
-        --cyan-dim: rgba(100, 239, 255, 0.34);
-        --amber: #ffbe42;
-        --gold: #ffe45e;
-        --red: #ff5640;
-        --panel: rgba(5, 10, 17, 0.72);
-        --panel-hi: rgba(12, 26, 40, 0.86);
-      }
-      * { box-sizing: border-box; }
-      html, body {
-        margin: 0;
-        padding: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        background: #05080d;
-        user-select: none;
-        font-family: "DIN Alternate", "Bahnschrift", "SF Mono", "JetBrains Mono", "PingFang SC", sans-serif;
-        color: #dff4ff;
-      }
-      canvas {
-        position: fixed;
-        inset: 0;
-        width: 100vw;
-        height: 100vh;
-        display: block;
-      }
-      #hud { pointer-events: none; z-index: 25; }
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 硬核夜战机甲动作</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #05080d;
+      font-family: "DIN Alternate", "SF Mono", "PingFang SC", -apple-system, sans-serif;
+      color: #e4f3fc; user-select: none;
+    }
+    #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+    .vignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5;
+      background: linear-gradient(90deg, rgba(5, 9, 16, 0.90) 0%, rgba(5, 9, 16, 0.52) 42%, rgba(5, 9, 16, 0.08) 76%, rgba(5, 9, 16, 0.32) 100%);
+    }
+    .hero {
+      position: fixed; left: 56px; top: 50%; transform: translateY(-50%);
+      z-index: 20; width: 470px; max-width: calc(100vw - 48px);
+      display: flex; flex-direction: column; gap: 18px;
+    }
+    .kicker {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 11px; font-weight: 900; letter-spacing: 2.2px; color: #7ef4ff;
+    }
+    .kicker::before { content: ""; width: 22px; height: 2px; background: #ffbe42; }
+    h1 {
+      font-size: 44px; font-weight: 900; line-height: 1.06; letter-spacing: 1px;
+      color: #ffffff; text-shadow: 0 6px 28px rgba(0, 0, 0, 0.7);
+    }
+    h1 span { color: #ff6248; }
+    .sub {
+      font-size: 13px; line-height: 1.65; color: #b5d2e6;
+      border-left: 3px solid rgba(100, 239, 255, 0.55); padding-left: 12px;
+    }
+    .loadout-bar {
+      display: flex; flex-wrap: wrap; gap: 8px 14px;
+      padding: 9px 12px; background: rgba(9, 15, 24, 0.78);
+      border: 1px solid rgba(100, 239, 255, 0.28); backdrop-filter: blur(8px);
+      font-size: 11px; color: #9fc2d9;
+    }
+    .loadout-bar b { color: #ffe48a; font-weight: 900; }
+    .cta-col { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+    .cta {
+      display: flex; justify-content: space-between; align-items: center;
+      text-decoration: none; padding: 14px 18px;
+      font-size: 14px; font-weight: 900; letter-spacing: 1.2px;
+      transition: transform 0.12s, box-shadow 0.14s, background 0.12s;
+    }
+    .cta.primary {
+      background: linear-gradient(90deg, rgba(212, 42, 62, 0.96), rgba(244, 130, 32, 0.96));
+      border: 1px solid #ffd88a; color: #ffffff;
+      box-shadow: 0 8px 32px rgba(255, 100, 38, 0.42);
+    }
+    .cta.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 42px rgba(255, 128, 42, 0.65); }
+    .cta.secondary {
+      background: rgba(12, 24, 38, 0.88);
+      border: 1px solid rgba(100, 239, 255, 0.48); color: #8ef4ff;
+    }
+    .cta.secondary:hover { background: rgba(20, 46, 68, 0.94); transform: translateY(-1px); }
+    .cta small { font-size: 10.5px; font-weight: 700; opacity: 0.85; letter-spacing: 0.5px; }
+    .tips {
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
+      font-size: 10.5px; color: #cde6f6;
+    }
+    .tip {
+      background: rgba(8, 14, 22, 0.72); border: 1px solid rgba(100, 239, 255, 0.18);
+      padding: 7px 9px; line-height: 1.45;
+    }
+    .tip b { display: block; font-size: 11px; margin-bottom: 2px; }
+    .footer-links { display: flex; gap: 12px; margin-top: 4px; font-size: 11px; }
+    .footer-links a { color: #8cb2ca; text-decoration: none; border-bottom: 1px dashed rgba(140, 178, 202, 0.4); padding-bottom: 2px; }
+    .footer-links a:hover { color: #7ef4ff; border-bottom-color: #7ef4ff; }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div class="vignette"></div>
 
-      /* ─── DIEGETIC COCKPIT OVERLAY LAYER ─── */
-      #ui-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 20;
-        display: none;
-        pointer-events: none;
-      }
-      #ui-overlay.active {
-        display: block;
-        pointer-events: auto;
-      }
-      /* Subtle military CRT scanlines + cockpit vignette */
-      .cockpit-shell {
-        position: relative;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-      }
-      .cockpit-shell::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        background: repeating-linear-gradient(
-          0deg,
-          rgba(120, 220, 255, 0.022) 0px,
-          rgba(120, 220, 255, 0.022) 1px,
-          transparent 1px,
-          transparent 3px
-        );
-        z-index: 1;
-      }
-      .cockpit-layer {
-        position: relative;
-        z-index: 2;
-        width: 100%;
-        height: 100%;
-      }
+  <div class="hero">
+    <div class="kicker">WEBGL 2 HDR · PURE KEYBOARD MECHA ACTION</div>
+    <h1>SD GUNDAM<br/><span>NIGHT RAID</span></h1>
+    <div class="sub">
+      二次元赛璐璐黑描边 · 三武器背挂快拔 · 远程破盾/削血与近战处决循环。<br/>
+      自由混搭 12 槽装甲、13 款巨型进阶武器与元素附魔，直接出击 3v3 夜战高地攻坚！
+    </div>
 
-      /* 45-degree chamfered military armor plate (NO boxy CSS borders!) */
-      .armor-plate {
-        position: relative;
-        background: var(--panel);
-        clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
-        border-left: 3px solid var(--cyan);
-        backdrop-filter: blur(6px);
-      }
-      .armor-plate.amber { border-left-color: var(--amber); }
-      .armor-plate.red { border-left-color: var(--red); }
+    <div class="loadout-bar" id="loadout-summary">加载当前出击配置...</div>
 
-      /* Open corner-bracket HUD telemetry bar */
-      .hud-strip {
-        position: relative;
-        background: linear-gradient(90deg, rgba(6, 14, 24, 0.88), rgba(6, 14, 24, 0.52) 50%, rgba(6, 14, 24, 0.88));
-        border-top: 1px solid rgba(100, 239, 255, 0.35);
-        border-bottom: 1px solid rgba(100, 239, 255, 0.22);
-      }
-      .hud-strip::before, .hud-strip::after {
-        content: "";
-        position: absolute;
-        top: -1px;
-        width: 18px;
-        height: 3px;
-        background: var(--cyan);
-      }
-      .hud-strip::before { left: 0; }
-      .hud-strip::after { right: 0; background: var(--amber); }
+    <div class="cta-col">
+      <a class="cta primary" href="./combat-demo.html">
+        <span>▶ 出击 · STAGE 1 夜战高地攻坚 (3v3)</span>
+        <small>3 阶段 · 赤曜领主 BOSS</small>
+      </a>
+      <a class="cta secondary" href="./customizer.html">
+        <span>⚙ 整备机库 · 换装 / 武器进阶 / 涂色</span>
+        <small>12 部位 · 13 武器 · 元素附魔</small>
+      </a>
+    </div>
 
-      /* Diagonal military caution hazard stripe */
-      .hazard-bar {
-        background: repeating-linear-gradient(
-          -45deg,
-          rgba(255, 190, 66, 0.24) 0px,
-          rgba(255, 190, 66, 0.24) 6px,
-          rgba(12, 16, 22, 0.72) 6px,
-          rgba(12, 16, 22, 0.72) 12px
-        );
-        border-top: 1px solid rgba(255, 190, 66, 0.55);
-        border-bottom: 1px solid rgba(255, 190, 66, 0.55);
-      }
-      .hazard-bar.crit {
-        background: repeating-linear-gradient(
-          -45deg,
-          rgba(255, 86, 64, 0.35) 0px,
-          rgba(255, 86, 64, 0.35) 6px,
-          rgba(26, 8, 8, 0.82) 6px,
-          rgba(26, 8, 8, 0.82) 12px
-        );
-        border-color: var(--red);
-        animation: pulseWarn 0.75s infinite alternate;
-      }
+    <div class="tips">
+      <div class="tip"><b style="color:#7ef4ff;">[1] 步枪 · 削血</b>打裸血特效 (×1.38)<br/>有限弹匣 [R] 换弹</div>
+      <div class="tip"><b style="color:#ffbe42;">[2] 重炮 · 破盾</b>专克蓝盾 (×2.35)<br/>高额削韧打满破防</div>
+      <div class="tip"><b style="color:#ffe45e;">[3] 太刀 · 双克</b>零弹药回推进补给<br/>破防按 [J] 自动处决</div>
+    </div>
 
-      /* Kinetic skewed Japanese mecha arcade command bar (NO boring HTML buttons!) */
-      .cmd-trigger {
-        position: relative;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 10px 18px 10px 14px;
-        background: linear-gradient(90deg, rgba(12, 34, 48, 0.88), rgba(6, 14, 24, 0.42));
-        border: none;
-        border-left: 4px solid var(--cyan);
-        clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
-        color: #e8f9ff;
-        font-family: inherit;
-        font-size: 14px;
-        font-weight: 900;
-        letter-spacing: 1px;
-        text-transform: uppercase;
-        cursor: pointer;
-        transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
-        text-align: left;
-      }
-      .cmd-trigger:hover, .cmd-trigger.primary:hover {
-        transform: translateX(7px);
-        background: linear-gradient(90deg, rgba(28, 106, 138, 0.94), rgba(10, 32, 48, 0.55));
-        border-left-color: #ffffff;
-        box-shadow: -4px 0 18px rgba(100, 239, 255, 0.45);
-      }
-      .cmd-trigger.primary {
-        border-left-color: var(--gold);
-        background: linear-gradient(90deg, rgba(82, 58, 12, 0.92), rgba(22, 16, 6, 0.48));
-        color: #fff2a6;
-      }
-      .cmd-trigger.primary:hover {
-        background: linear-gradient(90deg, rgba(138, 96, 18, 0.96), rgba(44, 30, 8, 0.6));
-        border-left-color: #fff8c8;
-      }
-      .cmd-trigger.danger {
-        border-left-color: var(--red);
-        background: linear-gradient(90deg, rgba(78, 18, 14, 0.90), rgba(20, 6, 6, 0.45));
-        color: #ffb2a2;
-      }
-      .cmd-trigger.danger:hover {
-        background: linear-gradient(90deg, rgba(136, 28, 20, 0.95), rgba(40, 10, 8, 0.6));
-      }
-      .cmd-trigger:disabled {
-        opacity: 0.34;
-        cursor: not-allowed;
-        transform: none;
-        box-shadow: none;
-      }
-      .keycap {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 24px;
-        height: 20px;
-        padding: 0 5px;
-        font-size: 10.5px;
-        font-weight: 900;
-        color: #060b12;
-        background: var(--cyan);
-        clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
-        flex-shrink: 0;
-      }
-      .keycap.gold { background: var(--gold); }
-      .keycap.red { background: var(--red); color: #fff; }
-      .keycap.dim { background: rgba(130, 165, 190, 0.35); color: #c4dce8; }
+    <div class="footer-links">
+      <a href="./action-studio.html">动作检视台</a>
+      <a href="./openworld.html">旧版无限大世界沙盒</a>
+    </div>
+  </div>
 
-      /* Center rotating hologram reticle framing the live 3D mech */
-      .holo-stage {
-        position: fixed;
-        left: 50%;
-        top: 50%;
-        transform: translate(-50%, -48%);
-        width: min(390px, 34vw);
-        height: min(390px, 34vw);
-        pointer-events: none;
-        z-index: 1;
-        display: flex;
-        align-items: flex-end;
-        justify-content: center;
-      }
-      .holo-ring-svg {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-      }
-      .spin-slow { animation: spinCW 26s linear infinite; }
-      .spin-rev { animation: spinCCW 18s linear infinite; }
-      @keyframes spinCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      @keyframes spinCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
-
-      .holo-caption {
-        position: relative;
-        bottom: -36px;
-        max-width: 240px;
-        text-align: center;
-        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.98);
-      }
-      .holo-callsign {
-        font-size: 11.5px;
-        font-weight: 900;
-        letter-spacing: 2px;
-        color: var(--cyan);
-      }
-      .holo-sub {
-        font-size: 10px;
-        letter-spacing: 1.5px;
-        color: rgba(188, 224, 242, 0.72);
-        margin-top: 2px;
-      }
-
-      /* Segmented LED Power Gauge */
-      .seg-bar {
-        display: inline-flex;
-        gap: 2px;
-        align-items: center;
-        height: 10px;
-      }
-      .seg {
-        width: 5px;
-        height: 10px;
-        transform: skewX(-16deg);
-      }
-      .seg.off { background: rgba(95, 130, 155, 0.22); }
-      .seg.on { background: var(--cyan); box-shadow: 0 0 6px rgba(100, 239, 255, 0.55); }
-      .seg.warn { background: var(--amber); box-shadow: 0 0 6px rgba(255, 190, 66, 0.6); }
-      .seg.crit { background: var(--red); box-shadow: 0 0 8px rgba(255, 86, 64, 0.85); }
-
-      /* Evolution chevron pips */
-      .tier-pips { display: inline-flex; gap: 3px; align-items: center; }
-      .tpip {
-        width: 8px;
-        height: 6px;
-        background: rgba(130, 165, 190, 0.24);
-        clip-path: polygon(25% 0, 100% 0, 75% 100%, 0 100%);
-      }
-      .tpip.on { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
-      .tpip.max { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
-
-      /* Hangar Equipment Slot Row (Sleek Diegetic Hardware Plate!) */
-      .slot-node {
-        position: relative;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 7px 10px;
-        background: linear-gradient(90deg, rgba(8, 18, 30, 0.86), rgba(6, 12, 20, 0.52));
-        clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-        border-left: 3px solid rgba(100, 239, 255, 0.45);
-        transition: all 0.12s ease;
-      }
-      .slot-node:hover {
-        background: linear-gradient(90deg, rgba(16, 40, 58, 0.92), rgba(8, 18, 28, 0.65));
-      }
-      .slot-icon {
-        width: 34px;
-        height: 34px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: rgba(6, 14, 22, 0.82);
-        clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-        flex-shrink: 0;
-      }
-      .slot-icon svg { width: 26px; height: 26px; }
-
-      /* Loot Salvage Plate (Angled Hardware Spec Module!) */
-      .loot-plate {
-        position: relative;
-        padding: 9px 12px;
-        background: linear-gradient(135deg, rgba(10, 22, 34, 0.88), rgba(5, 10, 18, 0.72));
-        clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
-        border-right: 3px solid rgba(100, 239, 255, 0.35);
-        cursor: pointer;
-        transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
-      }
-      .loot-plate:hover, .loot-plate.active {
-        transform: translateX(-6px);
-        background: linear-gradient(135deg, rgba(18, 48, 68, 0.94), rgba(8, 20, 32, 0.85));
-        border-right: 4px solid var(--cyan);
-        box-shadow: 0 0 22px rgba(100, 239, 255, 0.25);
-      }
-      .loot-plate.guaranteed {
-        border-right-color: var(--gold);
-        background: linear-gradient(135deg, rgba(46, 34, 10, 0.86), rgba(14, 12, 8, 0.78));
-      }
-      .loot-plate.guaranteed:hover, .loot-plate.guaranteed.active {
-        border-right: 4px solid var(--gold);
-        background: linear-gradient(135deg, rgba(78, 56, 14, 0.94), rgba(22, 18, 8, 0.88));
-        box-shadow: 0 0 24px rgba(255, 224, 77, 0.30);
-      }
-
-      /* Tactical Radar Sector Node */
-      .radar-node {
-        position: relative;
-        flex: 1;
-        padding: 18px 20px;
-        background: linear-gradient(155deg, rgba(8, 20, 32, 0.90), rgba(5, 10, 16, 0.84));
-        clip-path: polygon(0 16px, 16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
-        border-top: 2px solid rgba(100, 239, 255, 0.4);
-        border-bottom: 2px solid rgba(100, 239, 255, 0.2);
-        cursor: pointer;
-        transition: all 0.14s ease;
-      }
-      .radar-node:hover, .radar-node.active {
-        transform: translateY(-4px);
-        border-top-color: var(--gold);
-        border-bottom-color: var(--cyan);
-        background: linear-gradient(155deg, rgba(16, 44, 62, 0.94), rgba(8, 18, 28, 0.90));
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 22px rgba(100, 239, 255, 0.24);
-      }
-
-      @keyframes pulseWarn {
-        from { opacity: 0.70; }
-        to { opacity: 1.0; }
-      }
-    </style>
-  </head>
-  <body>
-    <canvas id="gl"></canvas>
-    <canvas id="hud"></canvas>
-    <div id="ui-overlay"></div>
-    <script type="module" src="./src/main.js"></script>
-  </body>
+  <script type="module" src="./src/title-portal.js"></script>
+</body>
 </html>

@@ -92,11 +92,67 @@
       padding: 5px 10px; text-decoration: none; font-size: 11px; font-weight: 900;
       background: linear-gradient(90deg, #d82b42, #f58520); color: #fff; border: 1px solid #ffd88a;
     }
+
+    /* MISSION COMPLETE / FAILED RESULT MODAL */
+    #mission-modal {
+      position: fixed; inset: 0; z-index: 60;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(4, 7, 13, 0.72); backdrop-filter: blur(8px);
+    }
+    #mission-modal.show { display: flex; }
+    .mm-card {
+      width: 440px; max-width: calc(100vw - 28px);
+      background: rgba(9, 14, 23, 0.96);
+      border: 1px solid rgba(100, 239, 255, 0.45);
+      border-top: 4px solid #ffbe42;
+      box-shadow: 0 22px 64px rgba(0, 0, 0, 0.85);
+      padding: 20px 22px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .mm-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(100,239,255,0.22); padding-bottom: 10px; }
+    #mm-title { font-size: 15px; font-weight: 900; letter-spacing: 1px; color: #7ef4ff; }
+    .mm-rank-box { text-align: center; }
+    .mm-rank-lbl { font-size: 9px; color: #8cb2ca; letter-spacing: 1.4px; }
+    #mm-rank { font-size: 46px; font-weight: 900; line-height: 1; font-style: italic; text-shadow: 0 0 24px rgba(255, 224, 90, 0.55); }
+    .mm-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 11.5px; color: #a8cbe0; background: rgba(6, 10, 16, 0.75); padding: 10px 12px; border: 1px solid rgba(100,239,255,0.16); }
+    .mm-stats b { float: right; color: #eef8ff; font-weight: 900; }
+    #mm-loot { padding: 10px 12px; background: rgba(74, 34, 12, 0.75); border: 1px solid #ffbe42; color: #ffe8a6; font-size: 11.5px; line-height: 1.5; }
+    .mm-actions { display: flex; gap: 8px; }
+    .mm-btn {
+      flex: 1; padding: 10px 12px; text-align: center; text-decoration: none; cursor: pointer;
+      font-family: inherit; font-size: 12px; font-weight: 900; letter-spacing: 1px;
+      background: rgba(16, 28, 42, 0.95); border: 1px solid rgba(100, 239, 255, 0.45); color: #8ef4ff;
+    }
+    .mm-btn:hover { background: rgba(28, 56, 78, 0.98); }
+    .mm-btn.primary {
+      background: linear-gradient(90deg, #d42b42, #f28220); border-color: #ffd88a; color: #fff;
+      box-shadow: 0 0 20px rgba(255, 110, 40, 0.4);
+    }
   </style>
 </head>
 <body>
   <canvas id="gl"></canvas>
   <canvas id="hud"></canvas>
+
+  <div id="mission-modal">
+    <div class="mm-card">
+      <div class="mm-head">
+        <div>
+          <div id="mm-title">MISSION COMPLETE // 高地攻坚制压成功</div>
+          <div style="font-size:10px;color:#8cb2ca;margin-top:3px;">STAGE 1 · NIGHT RAID HIGH-GROUND ASSAULT</div>
+        </div>
+        <div class="mm-rank-box">
+          <div class="mm-rank-lbl">RANK</div>
+          <div id="mm-rank">S</div>
+        </div>
+      </div>
+      <div class="mm-stats" id="mm-stats"></div>
+      <div id="mm-loot"></div>
+      <div class="mm-actions">
+        <button class="mm-btn" id="mm-retry">↺ 再战一局</button>
+        <a class="mm-btn primary" href="./customizer.html">前往机库装配新部件 →</a>
+      </div>
+    </div>
+  </div>
 
   <div id="loot-toast">
     <span id="loot-toast-text">击破赤曜领主！解锁新部件！</span>
@@ -130,21 +186,22 @@
         <button class="t-btn on" id="btn-hud-mode">极简裸屏</button>
       </div>
       <div class="btn-grid">
-        <button class="t-btn warn" id="btn-test-stagger" style="grid-column:1/-1;border-color:#ffe45e;color:#fff298;background:rgba(128,54,10,0.92);">⚡ 一键 Boss 破防 (贴脸按 [J] 自动拔刀处决)</button>
+        <button class="t-btn warn" id="btn-jump-boss" style="border-color:#ff6a5c;color:#ffd0ca;background:rgba(104,22,26,0.92);">☠ 直跳 Phase 3 Boss 战</button>
+        <button class="t-btn warn" id="btn-test-stagger" style="border-color:#ffe45e;color:#fff298;background:rgba(128,54,10,0.92);">⚡ 一键 Boss 破防</button>
         <button class="t-btn warn" id="btn-test-emp">一键 EMP 冲击波</button>
         <button class="t-btn warn" id="btn-test-salvo">一键全员白烟导弹</button>
         <button class="t-btn" id="btn-jump-mesa">跃上中央巨岩高台</button>
-        <button class="t-btn" id="btn-reset-arena">重置战场与残骸</button>
+        <button class="t-btn" id="btn-reset-arena">重置关卡 (Phase 1)</button>
       </div>
       <div class="key-guide">
-        <b>WASD</b> 移动 · <b>Shift</b> 漂移滑行 · <b>Space</b> 跃上高台<br/>
-        <b>J</b> 唯一主攻 (开枪 / 开炮 / 挥刀三连 / 破防自动拔刀处决)<br/>
-        <b>K / Q</b> 循环快拔切武器 · <b>1/2/3</b> 直切步枪/重炮/刀 · <b>R</b> 换弹<br/>
-        <b>U</b> 白烟导弹 · <b>I</b> 无人机 · <b>L/H</b> EMP · <b>Tab</b> 切锁 · <b>T</b> 隐藏
+        <b>WASD</b> 移动 · <b>Shift</b> 漂移闪避 · <b>Space</b> 跃上高台<br/>
+        <b>J</b> 唯一主攻 (开枪/开炮/挥刀/破防自动拔刀处决)<br/>
+        <b>K / Q</b> 切武器 · <b>1</b>步枪(削血) <b>2</b>重炮(破盾) <b>3</b>太刀(双克) · <b>R</b>换弹<br/>
+        <b>U</b> 导弹 · <b>I</b> 无人机 · <b>L/H</b> EMP · <b>Tab</b> 切锁 · <b>T</b> 隐藏
       </div>
       <a class="back-link" href="./customizer.html" style="border-color:rgba(255,190,66,0.55);color:#ffe48a;background:rgba(68,38,14,0.88);">← 返回机库换装与元素调色</a>
-      <a class="back-link" href="./action-studio.html">动作检视台</a>
-      <a class="back-link" href="./index.html">返回无限大世界主游戏</a>
+      <a class="back-link" href="./index.html">返回主标题大厅</a>
+      <a class="back-link" href="./openworld.html">旧版无限大世界</a>
     </div>
   </div>
 
