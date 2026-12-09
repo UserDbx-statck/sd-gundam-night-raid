@@ -42,7 +42,7 @@ const elemVfx = createElementalWeaponVFX();
 
 // ─── LIVE FEATURE TOGGLE SETTINGS (Controlled by [T] Drawer!) ────────────────
 const settings = {
-  cameraMode: 'exvs', // Default EXVS Behind-The-Back Action Camera (Heroic Shoulder Framing + Always-On Auto-Lock!)
+  cameraMode: 'side38', // Default 44° Video-Matched Tactical Overhead (with Always-On Auto-Lock! [V] cycles 44° -> 56° -> EXVS -> 28°)
   aaaVolumetricVfx: true,
   shockwaveDistortion: true,
   battleMode: 'solo', // Pure Solo Hardcore (ZERO AI wingmen by default!)
@@ -1410,28 +1410,36 @@ function fireAutocannon(shooter, target) {
     if (shooter.isPlayer) { audio.weaponSwap('rifle'); spawnSparks(mx, my, mz, 6, [0.55, 2.2, 3.0], 10); }
   }
   shooter.heldFirearm = 'rifle';
-  shooter.muzzleT = 0.065;
-  shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.4) : (shooter.team === 'player' ? [2.4, 1.95, 0.95] : [2.4, 0.85, 0.32]);
-  shooter.recoilT = 0.14;
-  shooter.recoilKick = Math.min(1.0, (shooter.recoilKick || 0) + 0.75);
-  shooter.fireAimT = 0.65;
+  shooter.muzzleT = 0.068;
+  shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.2) : (shooter.team === 'player' ? [2.2, 1.75, 0.82] : [2.2, 0.78, 0.28]);
+  shooter.recoilT = 0.17;
+  shooter.recoilKick = Math.min(1.15, (shooter.recoilKick || 0) + 0.92);
+  shooter.fireAimT = 0.72;
+  // Subtle physical 120mm autocannon recoil impulse!
+  if (shooter.isPlayer) { shooter.vx -= fx * 1.15; shooter.vz -= fz * 1.15; }
 
   projectiles.push({
     kind: 'tracer', team: shooter.team, owner: shooter, element: elId,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 2.9, width: 0.105, dmg: rDmg, stagger: 10 * (shooter.stats?.staggerMul || 1.0),
+    len: 3.1, width: 0.10, dmg: rDmg, stagger: 10 * (shooter.stats?.staggerMul || 1.0),
     col: elId !== 'none' ? elCfg.projCol : (shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22]),
     life: 1.05,
   });
-  // Hot brass shell casing ejecting sideways + delicate muzzle gunsmoke wisp!
+  // Physical 3D Tumbling Golden Brass Shell Casing bouncing off the sand + crisp white-gray gunsmoke!
   const sideX = -Math.cos(yaw), sideZ = Math.sin(yaw);
-  sparks.push({
-    x: shooter.x + sideX * 0.95, y: shooter.y + 1.28, z: shooter.z + sideZ * 0.95,
-    vx: sideX * (7 + Math.random() * 3) + shooter.vx * 0.3, vy: 4.5 + Math.random() * 2.5, vz: sideZ * (7 + Math.random() * 3) + shooter.vz * 0.3,
-    r: 2.2, g: 1.65, b: 0.42, size: 0.22, life: 0.42, maxLife: 0.42,
-  });
-  pushSmoke(mx, my, mz, fx * 3.5, 0.9, fz * 3.5, 0.42, 0.85, 0.45, 0.44, 0.42, 0.30, 0.38);
-  if (shooter.isPlayer) { audio.autocannon(0.95 + Math.random() * 0.14, 0.085); addShake(0.09); }
+  if (debris.length < 140) {
+    debris.push({
+      x: shooter.x + sideX * 0.95, y: shooter.y + 1.32, z: shooter.z + sideZ * 0.95,
+      vx: sideX * (5.5 + Math.random() * 2.8) + shooter.vx * 0.35,
+      vy: 4.8 + Math.random() * 2.2,
+      vz: sideZ * (5.5 + Math.random() * 2.8) + shooter.vz * 0.35,
+      rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
+      vrx: 18 + Math.random() * 14, vry: 14 + Math.random() * 12, vrz: 16 + Math.random() * 10,
+      scale: 0.28, tint: [1.55, 1.18, 0.32], life: 1.35, maxLife: 1.35,
+    });
+  }
+  pushSmoke(mx, my, mz, fx * 3.8, 1.1, fz * 3.8, 0.58, 1.25, 0.68, 0.66, 0.62, 0.38, 0.55);
+  if (shooter.isPlayer) { audio.autocannon(0.92 + Math.random() * 0.12, 0.10); addShake(0.14); }
 }
 
 // 2. Heavy High-Explosive Cannon ([L]/[F]) — Zero-lock heavy artillery shell!
@@ -1459,9 +1467,23 @@ function fireHeavyCannon(shooter, target) {
     if (shooter.isPlayer) { audio.weaponSwap('cannon'); spawnSparks(mx, my, mz, 7, [2.4, 1.8, 0.55], 11); }
   }
   shooter.heldFirearm = 'bazooka';
-  shooter.muzzleT = 0.11; shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.5) : [2.6, 1.15, 0.32]; shooter.recoilT = 0.26;
-  shooter.recoilKick = 1.35; shooter.fireAimT = 0.85;
-  shooter.vx -= fx * 5.5; shooter.vz -= fz * 5.5;
+  shooter.muzzleT = 0.12; shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.3) : [2.4, 1.08, 0.28]; shooter.recoilT = 0.32;
+  shooter.recoilKick = 1.48; shooter.fireAimT = 0.92;
+  // Thunderous 10-ton Heavy Cannon backward slide recoil + giant ejected brass shell + lingering white cannon smoke!
+  shooter.vx -= fx * 8.4; shooter.vz -= fz * 8.4;
+  const cSideX = -Math.cos(yaw), cSideZ = Math.sin(yaw);
+  if (debris.length < 140) {
+    debris.push({
+      x: shooter.x + cSideX * 1.05, y: shooter.y + 1.42, z: shooter.z + cSideZ * 1.05,
+      vx: cSideX * 6.8 + shooter.vx * 0.3, vy: 6.2, vz: cSideZ * 6.8 + shooter.vz * 0.3,
+      rx: 0, ry: 0, rz: 0, vrx: 14, vry: 11, vrz: 12,
+      scale: 0.48, tint: [1.65, 1.22, 0.30], life: 1.85, maxLife: 1.85,
+    });
+  }
+  for (let k = 0; k < 3; k++) {
+    pushSmoke(mx + fx * k * 0.5, my, mz + fz * k * 0.5, fx * (5.5 - k) + (Math.random() - 0.5) * 2.2, 1.4 + k * 0.4, fz * (5.5 - k) + (Math.random() - 0.5) * 2.2, 1.05 + k * 0.35, 2.2, 0.78, 0.75, 0.72, 0.52, 0.95);
+  }
+  if (shooter.isPlayer) addShake(0.45);
 
   projectiles.push({
     kind: 'he', team: shooter.team, owner: shooter, element: elId,
@@ -2445,11 +2467,11 @@ function stepPlayer(dt) {
       player.dashMeleeWindowT = 0.44;
       const cdMul = lab.modules.propulsion >= 1 ? 0.85 : 1.0;
       player.boost -= didJustEvade ? 0 : 16;
-      player.dashT = 0.30; player.dashCd = 0.52 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
+      player.dashT = 0.36; player.dashCd = 0.56 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
       const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
       const align = dx * Math.sin(player.aimYaw) + dz * Math.cos(player.aimYaw);
       player.boostDir = align < -0.35 ? -1 : 1;
-      player.vx = dx * 34; player.vz = dz * 34;
+      player.vx = dx * 28.5; player.vz = dz * 28.5;
       player.moveYaw = player.boostDir < 0 ? player.aimYaw : Math.atan2(dx, dz);
       if (!didJustEvade) audio.boostDash();
 
@@ -2546,7 +2568,7 @@ function stepPlayer(dt) {
       input.attackQueued = false;
       if (player.heCd <= 0 && player.heReloadT <= 0) {
         if (player.heAmmo > 0) {
-          player.heCd = 0.58; player.heAmmo--;
+          player.heCd = 0.96; player.heAmmo--;
           if (player.heAmmo <= 0 && player.heReserve > 0) {
             player.heReloadT = player.heReloadDur;
             audio.reloadClick(false);
@@ -2568,7 +2590,7 @@ function stepPlayer(dt) {
     if (input.attackQueued) input.attackQueued = false;
     if (input.attackHeld && player.fireCd <= 0 && player.reloadT <= 0) {
       if (player.ammo > 0) {
-        player.fireCd = 0.125;
+        player.fireCd = 0.19;
         player.ammo--;
         if (player.ammo <= 0 && player.reserveAmmo > 0) {
           player.reloadT = player.reloadDur;
@@ -2619,9 +2641,9 @@ function stepPlayer(dt) {
   if (hovering) player.boost = Math.max(0, player.boost - 18 * dt);
   else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * regenMul * dt);
 
-  // Heavy 10-Ton Momentum Drift Physics: real lateral slide inertia when turning or braking at speed!
-  const accel = (player.dashT > 0 ? 40 : player.iaidoCharging ? 28 : 62) * spdMul;
-  const drag = player.dashT > 0 ? 2.15 : (player.isBraking ? 5.2 : player.iaidoCharging ? 5.5 : 3.25);
+  // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics (gliding mass + real drift brake, ZERO twitchy tiny steps!)
+  const accel = (player.dashT > 0 ? 28 : player.iaidoCharging ? 20 : 42) * spdMul;
+  const drag = player.dashT > 0 ? 1.55 : (player.isBraking ? 4.15 : player.iaidoCharging ? 4.8 : 2.15);
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
   player.vx *= damp; player.vz *= damp;
@@ -3146,6 +3168,8 @@ function stepSimulation(dt) {
     if (hitT.hit) {
       if (p.kind === 'he') {
         spawnHardcoreExplosion(p.x, hitT.y + 0.3, p.z, false);
+        // Flying dark basalt rock & sand chunks on heavy cannon ground/rock impact!
+        spawnArmorDebris(p.x, hitT.y + 0.4, p.z, 8, [0.16, 0.17, 0.20], -p.vx * 0.05, -p.vz * 0.05, 19);
         for (const e of getEnemiesOf(p.team)) {
           if (Math.hypot(e.x - p.x, e.z - p.z) < p.splashR) {
             damageMech(e, Math.round(p.dmg * 0.7), p.owner, { staggerDmg: 28, element: p.element, hitX: e.x, hitY: e.y + 1.0, hitZ: e.z });
@@ -3153,7 +3177,9 @@ function stepSimulation(dt) {
         }
       } else {
         spawnSparks(p.x, hitT.y + 0.2, p.z, 4, p.col, 14);
-        pushSmoke(p.x, hitT.y + 0.2, p.z, 0, 1.5, 0, 1.05, 1.6, 0.68, 0.58, 0.48, 0.42, 0.45);
+        // Basalt rock/sand splinters kicked up by heavy 120mm autocannon impacts!
+        spawnArmorDebris(p.x, hitT.y + 0.25, p.z, 2, [0.18, 0.19, 0.22], 0, 0, 11);
+        pushSmoke(p.x, hitT.y + 0.2, p.z, 0, 1.8, 0, 1.15, 1.85, 0.62, 0.54, 0.46, 0.46, 0.58);
       }
       hit = true;
     }
@@ -4619,8 +4645,8 @@ function render() {
   }
 
   engine.endSceneAndPost({
-    pixelate: false, chroma: chroma * 0.65, flash: screenFlash * 0.55, slowMo: slowMo > 0 ? 0.5 : 0, time,
-    bloomScale: settings.visualStyle === 'hardcore' ? 0.16 : 0.22,
+    pixelate: false, chroma: chroma * 0.55, flash: screenFlash * 0.48, slowMo: slowMo > 0 ? 0.5 : 0, time,
+    bloomScale: settings.visualStyle === 'hardcore' ? 0.11 : 0.14,
     shockwaves: projShocks,
   });
 }
