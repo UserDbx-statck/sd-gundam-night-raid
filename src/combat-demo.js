@@ -4952,6 +4952,10 @@ function setKey(code, down) {
   else if (down && (code === 'Tab' || code === 'KeyO')) cycleLockTarget();
   else if (down && code === 'KeyN') unlockTarget();
   else if (down && code === 'KeyV') btnCamMode.click();
+  else if (down && code === 'KeyM') {
+    const isMuted = audio.toggleMute();
+    setMissionBanner(isMuted ? '🔇 音效与 BGM 已静音' : '🔊 音效与 BGM 已开启', '按 [M] 随时切换静音', '#7ef4ff', 1.5);
+  }
   else if (down && code === 'KeyT') toggleDrawer();
 }
 

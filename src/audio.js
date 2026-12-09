@@ -1,11 +1,80 @@
-// Zero-dependency Procedural Web Audio Synthesizer for Hardcore Mecha Impact Feel
+// AAA Hybrid Web Audio Engine: Real Sampled MP3 SFX + DynamicsCompressor + Seamless BGM Loop + Procedural Fallback!
+
+const SAMPLE_FILES = {
+  rifle: './assets/audio/rifle.mp3',
+  cannon: './assets/audio/cannon.mp3',
+  shell_clink: './assets/audio/shell_clink.mp3',
+  boost_dash: './assets/audio/boost_dash.mp3',
+  saber_slash: './assets/audio/saber_slash.mp3',
+  parry_clang: './assets/audio/parry_clang.mp3',
+  armor_hit: './assets/audio/armor_hit.mp3',
+  shield_break: './assets/audio/shield_break.mp3',
+  explosion: './assets/audio/explosion.mp3',
+  missile_launch: './assets/audio/missile_launch.mp3',
+  warn_beep: './assets/audio/warn_beep.mp3',
+  bgm_night: './assets/audio/bgm_night.mp3',
+};
 
 export function createAudio() {
   let ctx = null;
+  let masterComp = null;
+  let masterGain = null;
+  let bgmGain = null;
+  let bgmSource = null;
+  let bgmStarted = false;
   let noiseBuf = null;
   let thrusterGain = null;
   let thrusterFilter = null;
   let muted = false;
+  let samplesLoading = false;
+  const sampleBufs = {};
+  const lastPlayedAt = {};
+
+  function preloadSamples() {
+    if (!ctx || samplesLoading) return;
+    samplesLoading = true;
+    for (const [key, url] of Object.entries(SAMPLE_FILES)) {
+      fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((ab) => (ab && ctx ? ctx.decodeAudioData(ab) : null))
+        .then((buf) => {
+          if (!buf) return;
+          sampleBufs[key] = buf;
+          if (key === 'bgm_night' && !bgmStarted && !muted) startBgm();
+        })
+        .catch(() => {});
+    }
+  }
+
+  function startBgm() {
+    if (!ctx || !sampleBufs.bgm_night || bgmStarted) return;
+    bgmStarted = true;
+    const src = ctx.createBufferSource();
+    src.buffer = sampleBufs.bgm_night;
+    src.loop = true;
+    src.connect(bgmGain);
+    src.start(0);
+    bgmSource = src;
+  }
+
+  function playSample(key, { vol = 0.75, rate = 1.0, jitter = 0.05, delay = 0, minGap = 0 } = {}) {
+    if (!ensure()) return false;
+    const buf = sampleBufs[key];
+    if (!buf) return false;
+    const now = ctx.currentTime;
+    if (minGap > 0 && lastPlayedAt[key] && (now - lastPlayedAt[key]) < minGap) return true;
+    lastPlayedAt[key] = now;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const r = rate * (1 + (Math.random() - 0.5) * 2 * jitter);
+    src.playbackRate.setValueAtTime(Math.max(0.45, Math.min(2.2, r)), now + delay);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, now + delay);
+    src.connect(g);
+    g.connect(masterComp);
+    src.start(now + delay);
+    return true;
+  }
 
   function ensure() {
     if (muted) return false;
@@ -13,6 +82,24 @@ export function createAudio() {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return false;
       ctx = new AC();
+
+      // Studio DynamicsCompressor prevents clipping when cannons, explosions & missiles overlap!
+      masterComp = ctx.createDynamicsCompressor();
+      masterComp.threshold.value = -14;
+      masterComp.knee.value = 18;
+      masterComp.ratio.value = 4.5;
+      masterComp.attack.value = 0.003;
+      masterComp.release.value = 0.14;
+
+      masterGain = ctx.createGain();
+      masterGain.gain.value = 0.92;
+      masterComp.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      bgmGain = ctx.createGain();
+      bgmGain.gain.value = 0.24;
+      bgmGain.connect(masterGain);
+
       const len = Math.floor(ctx.sampleRate * 1.5);
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
@@ -29,11 +116,18 @@ export function createAudio() {
       thrusterGain.gain.value = 0.0001;
       src.connect(thrusterFilter);
       thrusterFilter.connect(thrusterGain);
-      thrusterGain.connect(ctx.destination);
+      thrusterGain.connect(masterComp);
       src.start();
+
+      preloadSamples();
     }
     if (ctx.state === 'suspended') ctx.resume();
+    if (sampleBufs.bgm_night && !bgmStarted && !muted) startBgm();
     return true;
+  }
+
+  function shellClink(pitchMul = 1.0, delay = 0.26) {
+    playSample('shell_clink', { vol: 0.26, rate: pitchMul, jitter: 0.10, delay, minGap: 0.14 });
   }
 
   function setThruster(level) {
@@ -87,6 +181,7 @@ export function createAudio() {
   }
 
   function saberSlash(comboIdx = 0) {
+    if (playSample('saber_slash', { vol: 0.68, rate: 0.92 + comboIdx * 0.06, jitter: 0.04 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const base = 360 + comboIdx * 105;
@@ -111,6 +206,7 @@ export function createAudio() {
   }
 
   function hitImpact(heavy = false) {
+    if (playSample('armor_hit', { vol: heavy ? 0.72 : 0.45, rate: heavy ? 0.88 : 1.08, jitter: 0.08, minGap: 0.055 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -133,6 +229,7 @@ export function createAudio() {
   }
 
   function boostDash() {
+    if (playSample('boost_dash', { vol: 0.62, rate: 1.0, jitter: 0.05, minGap: 0.12 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -186,6 +283,7 @@ export function createAudio() {
   }
 
   function missileLaunch() {
+    if (playSample('missile_launch', { vol: 0.56, rate: 1.0, jitter: 0.06, minGap: 0.18 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -202,6 +300,7 @@ export function createAudio() {
   }
 
   function explosion(big = false) {
+    if (playSample('explosion', { vol: big ? 0.88 : 0.52, rate: big ? 0.92 : 1.12, jitter: 0.08, minGap: 0.07 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const dur = big ? 0.58 : 0.28;
@@ -223,6 +322,7 @@ export function createAudio() {
   }
 
   function staggerBreak() {
+    if (playSample('shield_break', { vol: 0.82, rate: 1.0, jitter: 0.03, minGap: 0.15 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     [523.25, 783.99, 1046.5, 1567.98].forEach((freq, idx) => {
@@ -253,6 +353,7 @@ export function createAudio() {
   }
 
   function warnBeep() {
+    if (playSample('warn_beep', { vol: 0.48, rate: 1.0, jitter: 0.02, minGap: 0.45 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -313,6 +414,7 @@ export function createAudio() {
   }
 
   function justGuard() {
+    if (playSample('parry_clang', { vol: 0.92, rate: 1.0, jitter: 0.04 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     // Crisp resonant metallic parry clang + radiant high harmonic shimmer!
@@ -339,6 +441,10 @@ export function createAudio() {
   }
 
   function autocannon(pitchMul = 1.0, vol = 0.085) {
+    if (playSample('rifle', { vol: 0.52, rate: pitchMul, jitter: 0.06, minGap: 0.045 })) {
+      shellClink(1.05, 0.28);
+      return;
+    }
     if (!ensure()) return;
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -359,6 +465,10 @@ export function createAudio() {
   }
 
   function heavyCannon() {
+    if (playSample('cannon', { vol: 0.85, rate: 1.0, jitter: 0.05 })) {
+      shellClink(0.76, 0.42);
+      return;
+    }
     if (!ensure()) return;
     const now = ctx.currentTime;
     const sub = ctx.createOscillator();
@@ -458,6 +568,7 @@ export function createAudio() {
   }
 
   function armorCrunch(heavy = false) {
+    if (playSample('armor_hit', { vol: heavy ? 0.78 : 0.48, rate: heavy ? 0.85 : 1.05, jitter: 0.08, minGap: 0.055 })) return;
     if (!ensure()) return;
     const now = ctx.currentTime;
     const src = ctx.createBufferSource();
@@ -578,11 +689,15 @@ export function createAudio() {
     executionFinish,
     iaidoChargeChime,
     swordQiWave,
+    shellClink,
+    parryClang: justGuard,
     toggleMute() {
       muted = !muted;
+      if (ctx && masterGain) masterGain.gain.setTargetAtTime(muted ? 0.0001 : 0.92, ctx.currentTime, 0.03);
       if (muted && thrusterGain && ctx) thrusterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
       return muted;
     },
     get muted() { return muted; },
+    get loadedCount() { return Object.keys(sampleBufs).length; },
   };
 }
