@@ -1311,48 +1311,34 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
     m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(m.aimYaw - m.moveYaw) * Math.min(1, dt * 6));
   }
 
-  // Expressive Posture: Weighty Walk Cycle vs Forward Aero-Boost vs Reverse-Brake Lean-Back!
+  // Expressive Gundam / AC6 Hover-Jet Flight Posture (NO jogging leg cycle during WASD movement!)
   const altAboveFloor = m.y - floorY;
-  const isWalking = spd > 1.2 && m.dashT <= 0 && !hovering && !m.isBraking && altAboveFloor < 1.6;
-  const prevStep = Math.floor((m.walkPhase || 0) / Math.PI);
-  if (isWalking) {
-    m.walkPhase = (m.walkPhase || 0) + Math.max(5.2, spd * 0.72) * dt;
-    m.walkBlend += (clamp(spd / 10, 0, 1) - m.walkBlend) * Math.min(1, dt * 10);
-  } else {
-    m.walkBlend *= Math.exp(-10 * dt);
-  }
-  const curStep = Math.floor((m.walkPhase || 0) / Math.PI);
-  if (isWalking && curStep !== prevStep && altAboveFloor < 1.3) {
-    // Tactile footstep desert dust puff on each heavy mech step!
-    const side = (curStep & 1) === 0 ? 1 : -1;
-    const fx = m.x + Math.cos(m.moveYaw) * side * 0.62, fz = m.z - Math.sin(m.moveYaw) * side * 0.62;
-    pushSmoke(fx, floorY + 0.28, fz, -m.vx * 0.15, 0.7, -m.vz * 0.15, 0.95, 1.25, 0.42, 0.36, 0.28, 0.34, 0.58);
-  }
+  m.walkBlend = 0;
 
   const targetPitch = m.dashT > 0
     ? (m.boostDir < 0 ? -0.44 : 0.54)
     : m.isBraking
       ? -0.36
-      : isWalking
-        ? 0.12 + Math.abs(Math.sin(m.walkPhase)) * 0.08
-        : clamp(fwdVel / 28, -0.32, 0.42);
-  const targetBank = clamp(-latVel / 25, -0.56, 0.56) + (isWalking ? Math.cos(m.walkPhase) * 0.08 * m.walkBlend : 0);
-  m.pitch += (targetPitch - m.pitch) * Math.min(1, dt * 11.5);
-  m.bank += (targetBank - m.bank) * Math.min(1, dt * 10.5);
-  m.legSweep += (clamp(spd / 22 + (hovering ? 0.38 : 0), 0, 0.95) - m.legSweep) * Math.min(1, dt * 10);
-  m.wingOpen += ((hovering || m.dashT > 0 ? 1.25 : m.isBraking ? 0.85 : 0.24 + Math.min(0.42, spd / 28)) - m.wingOpen) * Math.min(1, dt * 10);
+      : spd > 1.5
+        ? clamp(0.14 + (spd / 26) * 0.26, 0.14, 0.40)
+        : 0.02;
+  const targetBank = clamp(-latVel / 22, -0.54, 0.54);
+  m.pitch += (targetPitch - m.pitch) * Math.min(1, dt * 11.0);
+  m.bank += (targetBank - m.bank) * Math.min(1, dt * 10.0);
+  m.legSweep += (clamp((spd > 1.2 ? 0.18 + spd / 20 : 0) + (hovering ? 0.42 : 0), 0, 1.0) - m.legSweep) * Math.min(1, dt * 9.5);
+  m.wingOpen += ((hovering || m.dashT > 0 ? 1.25 : m.isBraking ? 0.85 : 0.24 + Math.min(0.62, spd / 22)) - m.wingOpen) * Math.min(1, dt * 10);
 
-  // DUAL SKID TRACKS + FORWARD BOOST DUST + REVERSE-BRAKE HEEL SPARKS & SAND WALL!
-  if ((m.dashT > 0 || m.isBraking || spd > 12) && altAboveFloor < 2.2) {
-    if (floorY < 0.5 && spd > 4.5) {
+  // DUAL SKID TRACKS + CONTINUOUS JET-WASH HOVER DUST + REVERSE-BRAKE HEEL SPARKS!
+  if ((m.dashT > 0 || m.isBraking || spd > 4.5) && altAboveFloor < 2.2) {
+    if (floorY < 0.5 && (m.dashT > 0 || m.isBraking || spd > 9.5)) {
       const rx = Math.cos(m.moveYaw) * 0.64, rz = -Math.sin(m.moveYaw) * 0.64;
-      const trackAlpha = (m.dashT > 0 || m.isBraking) ? 0.86 : 0.48;
-      engine.stampDriftLine(m.prevX - rx, m.prevZ - rz, m.x - rx, m.z - rz, m.isBraking ? 1.9 : 1.45, trackAlpha, false);
-      engine.stampDriftLine(m.prevX + rx, m.prevZ + rz, m.x + rx, m.z + rz, m.isBraking ? 1.9 : 1.45, trackAlpha, false);
+      const trackAlpha = (m.dashT > 0 || m.isBraking) ? 0.86 : 0.42;
+      engine.stampDriftLine(m.prevX - rx, m.prevZ - rz, m.x - rx, m.z - rz, m.isBraking ? 1.9 : 1.35, trackAlpha, false);
+      engine.stampDriftLine(m.prevX + rx, m.prevZ + rz, m.x + rx, m.z + rz, m.isBraking ? 1.9 : 1.35, trackAlpha, false);
     }
     m.dustT -= dt;
     if (m.dustT <= 0) {
-      m.dustT = m.dashT > 0 ? 0.028 : m.isBraking ? 0.036 : 0.075;
+      m.dustT = m.dashT > 0 ? 0.028 : m.isBraking ? 0.036 : spd > 12 ? 0.068 : 0.11;
       if (m.isBraking) {
         // REVERSE / BRAKE EXCLUSIVE FX: Heel friction sparks + forward braking sand wall!
         const dirX = spd > 1 ? m.vx / spd : aimFx, dirZ = spd > 1 ? m.vz / spd : aimFz;
@@ -2223,9 +2209,12 @@ const _cdWpnMeta = { needsTail: false, kitKey: null };
 function drawMechGLB(m) {
   const glbScale = 0.85 * m.scale;
   engine.beginPBRMeshes();
-  const wBlend = m.walkBlend || 0;
-  const wSin = Math.sin(m.walkPhase || 0) * wBlend;
-  const wBounce = Math.abs(wSin) * 0.16;
+  const spd = Math.hypot(m.vx, m.vz);
+  const airborne = m.y > sampleGroundHeight(m.x, m.z, m.y) + 1.45;
+  // Smooth vernier hover-float oscillation (zero footstep bouncing!)
+  const hoverFloat = (spd > 1.8 || airborne)
+    ? (0.14 * clamp(spd / 12, 0, 1) + Math.sin(time * 3.4 + (m.id || 0)) * 0.038)
+    : 0;
 
   const meleePose = m.meleeT > 0
     ? evalMeleeComboPose(m.meleeStep, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
@@ -2236,7 +2225,7 @@ function drawMechGLB(m) {
   const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0);
 
   mat4Identity(mRoot);
-  mat4Translate(mRoot, mRoot, m.x, Math.max(0.04, m.y - 0.72 + squatDrop + (meleePose ? meleePose.yOff : 0)) + wBounce, m.z);
+  mat4Translate(mRoot, mRoot, m.x, Math.max(0.04, m.y - 0.72 + squatDrop + (meleePose ? meleePose.yOff : 0)) + hoverFloat, m.z);
   mat4RotateY(mRoot, mRoot, m.moveYaw);
   mat4RotateZ(mRoot, mRoot, effBank);
   mat4RotateX(mRoot, mRoot, effPitch);
@@ -2262,28 +2251,18 @@ function drawMechGLB(m) {
     armPitch = -0.28; armYaw = -0.16; armRoll = -0.06;
     wristPitch = -(effPitch + armPitch) - 0.10; wristYaw = 0.14;
     shPitch = -0.55; shYaw = -0.82; shRoll = 0.30;
-  } else if (m.dashT > 0 && m.boostDir >= 0) {
-    // High-speed boost carry: pitch-stabilize wrist so 6.4m saber & 3.4m cannon NEVER clip the ground!
+  } else if ((m.dashT > 0 && m.boostDir >= 0) || spd > 2.2 || airborne) {
+    // Sleek Gundam Hover-Flight & Boost Carry: poised arms + pitch-stabilized wrist so long blades & cannons NEVER clip the ground!
     const isBlade = SD_WEAPON_CATALOG[m.activeWpnId]?.family === 'saber' || m.activeWpnId === 'crimson';
+    const glideF = clamp(spd / 16, 0.35, 1.0);
     if (isBlade) {
-      armPitch = -0.42; armYaw = -0.28; armRoll = -0.22;
-      wristPitch = -0.32; wristYaw = 0.22;
+      armPitch = -0.36 - glideF * 0.06; armYaw = -0.24; armRoll = -0.18;
+      wristPitch = -0.28; wristYaw = 0.20;
     } else {
-      armPitch = -0.24; armYaw = -0.16; armRoll = -0.08;
-      wristPitch = -(effPitch + armPitch) - 0.14; wristYaw = 0.14;
+      armPitch = -0.24; armYaw = -0.14; armRoll = -0.06;
+      wristPitch = -(effPitch + armPitch) - 0.12; wristYaw = 0.12;
     }
-    shPitch = 0.22; shYaw = 0.25;
-  } else if (wBlend > 0.05) {
-    // Tactical walk carry: pitch-stabilized wrist keeps long blades & heavy guns safely elevated above ground!
-    const isLongBlade = m.activeWpnId === 'long_saber' || m.activeWpnId === 'saber_04' || m.activeWpnId === 'saber_03' || m.activeWpnId === 'crimson';
-    if (isLongBlade) {
-      armPitch = -0.34 - wSin * 0.12; armYaw = -0.22; armRoll = -0.14;
-      wristPitch = -0.28; wristYaw = 0.18;
-    } else {
-      armPitch = -0.26 - wSin * 0.14; armYaw = -0.10; armRoll = -0.06;
-      wristPitch = -(effPitch + armPitch) - 0.08; wristYaw = 0.10;
-    }
-    shPitch = wSin * 0.58 - 0.14 * wBlend;
+    shPitch = 0.12 * glideF; shYaw = 0.18 * glideF;
   } else if (m.activeWpnId === 'long_saber') {
     armPitch = -0.34; armYaw = -0.22; armRoll = -0.14;
     wristPitch = -0.24; wristYaw = 0.20;
@@ -2301,15 +2280,11 @@ function drawMechGLB(m) {
     shPitch = swapPose.shPitch; shYaw = swapPose.shYaw; shRoll = swapPose.shRoll;
   }
 
-  const walkTorsoTwist = (wBlend > 0.05 && m.meleeT <= 0 && !aiming && !swapPose) ? -wSin * 0.20 : 0;
-  const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw + walkTorsoTwist;
+  const torsoTwist = wrapAngle(m.aimYaw - m.moveYaw) + meleeTorsoYaw;
   mat4Translate(mTorso, mRoot, 0, 1.42, -0.03);
   mat4RotateY(mTorso, mTorso, torsoTwist);
   mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
-  const spd = Math.hypot(m.vx, m.vz);
-  const wCos = Math.cos(m.walkPhase || 0) * wBlend;
-  const airborne = m.y > sampleGroundHeight(m.x, m.z, m.y) + 1.45;
   let legAngWpn = 0, legAngShd = 0, kneeAngWpn = 0, kneeAngShd = 0;
   if (meleePose) {
     legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd;
@@ -2320,17 +2295,16 @@ function drawMechGLB(m) {
     kneeAngWpn = 0.42; kneeAngShd = 0.32;
   } else if ((m.dashT > 0 && m.boostDir >= 0) || airborne) {
     // Heroic Gundam aerial/boost knee-tuck silhouette!
-    legAngWpn = 0.44; legAngShd = 0.26;
-    kneeAngWpn = 0.64; kneeAngShd = 0.48;
-  } else if (wBlend > 0.08) {
-    legAngWpn = wSin * 0.66; legAngShd = -wSin * 0.66;
-    kneeAngWpn = Math.max(0.06, -wCos * 0.42 + (wSin > 0 ? wSin * 0.34 : 0.08));
-    kneeAngShd = Math.max(0.06,  wCos * 0.42 + (wSin < 0 ? -wSin * 0.34 : 0.08));
+    legAngWpn = 0.48; legAngShd = 0.24;
+    kneeAngWpn = 0.68; kneeAngShd = 0.48;
   } else {
-    legAngWpn = m.legSweep * 0.42 + Math.sin(time * 5.0) * 0.04;
-    legAngShd = m.legSweep * 0.28 - Math.sin(time * 5.0) * 0.04;
-    kneeAngWpn = m.legSweep * 0.34;
-    kneeAngShd = m.legSweep * 0.24;
+    // Sleek Hover-Skate / Boost-Glide Flight Stance (zero leg-pumping! Asymmetric Gundam glide sweep + subtle bank poise)
+    const sw = m.legSweep;
+    const idleBreathe = spd < 1.5 ? 0 : Math.sin(time * 2.6 + (m.id || 0)) * 0.025;
+    legAngWpn = 0.04 + sw * 0.40 + idleBreathe;
+    legAngShd = -0.04 + sw * 0.18 - idleBreathe;
+    kneeAngWpn = 0.08 + sw * 0.48;
+    kneeAngShd = 0.08 + sw * 0.34;
   }
   // Overlay true landing-impact / takeoff-crouch knee compression (boots stay planted while knees fold!)
   if (sq > 0.01 && !airborne) {
@@ -2355,8 +2329,8 @@ function drawMechGLB(m) {
 
   const anim = {
     legAngWpn, legAngShd, kneeAngWpn, kneeAngShd,
-    legSplay: Math.abs(effBank) * 0.22 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + (meleePose ? meleePose.legSplay : 0),
-    headYaw: clamp(-meleeTorsoYaw * 0.45 - walkTorsoTwist * 0.5, -0.35, 0.35),
+    legSplay: Math.abs(effBank) * 0.24 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + (meleePose ? meleePose.legSplay : 0),
+    headYaw: clamp(-meleeTorsoYaw * 0.45, -0.35, 0.35),
     headPitch: clamp(-effPitch * 0.35, -0.24, 0.24),
     plumeSway: Math.sin(time * 4.8) * 0.08,
     plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
@@ -2394,18 +2368,18 @@ function drawMechGLB(m) {
     engine.drawMesh(assets.muzzleFlash, mPart, { tint: m.muzzleCol.map((c) => c * 0.45), alpha: 0.90, outline: 0, doubleSided: true });
   }
 
-  // Rear Main Thruster Jet Plumes (Big crisp Mach flames during Forward Boost / Hover; muted idle during walk!)
+  // Rear Main Thruster Jet Plumes (Ignite smoothly on ANY hover-flight movement, flaring bright during Boost Dash / Hover!)
   const isFwdBoost = m.dashT > 0 && m.boostDir >= 0;
-  const jetActive = isFwdBoost || m.y > sampleGroundHeight(m.x, m.z, m.y) + 1.4 || spd > 11;
+  const jetActive = isFwdBoost || airborne || spd > 2.2;
   if (jetActive && !m.isBraking) {
-    const jetLen = (isFwdBoost ? 3.1 : 0.72 + Math.min(0.95, spd / 24)) * (0.88 + Math.random() * 0.24);
-    const jetW = isFwdBoost ? 1.12 : 0.58;
+    const jetLen = (isFwdBoost ? 3.1 : 0.45 + Math.min(1.25, spd / 16) + (airborne ? 0.55 : 0)) * (0.88 + Math.random() * 0.24);
+    const jetW = isFwdBoost ? 1.12 : (0.48 + Math.min(0.28, spd / 40));
     const coneMesh = m.team === 'enemy' ? assets.thrusterAmber : assets.thrusterCyan;
     for (const sx of [-0.28, 0.28]) {
       mat4Translate(mPart, mTorso, sx, 1.66, -0.98);
       mat4RotateX(mPart, mPart, -0.26);
       mat4Scale(mPart, mPart, jetW, jetW, jetLen);
-      engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: isFwdBoost ? 0.92 : 0.68, outline: 0 });
+      engine.drawMesh(coneMesh, mPart, { flash: 0, alpha: isFwdBoost ? 0.92 : 0.72, outline: 0 });
     }
   }
 
