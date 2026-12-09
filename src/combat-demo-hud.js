@@ -77,27 +77,43 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 3. Primary Locked Target Reticle (Crisp Orange-Amber Tactical Ring + Corner Brackets)
+  // 3. Primary Locked Target Reticle (Crisp Orange-Amber HP Ring + Inner Golden STAGGER Ring + Execution Callout!)
   if (hud.locked) {
     const lk = hud.locked;
-    const r = 21 * s;
+    const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 18);
+    const r = (lk.staggered ? 24 + pulse * 2.5 : 21) * s;
     const arm = 7 * s;
     ctx.save();
     ctx.translate(lk.x, lk.y);
-    // Thin circular HP ring
-    ctx.strokeStyle = 'rgba(255, 170, 72, 0.25)';
+
+    // Outer circular HP ring
+    ctx.strokeStyle = 'rgba(255, 170, 72, 0.24)';
     ctx.lineWidth = 2.0 * s;
     ctx.beginPath(); ctx.arc(0, 0, r + 4 * s, 0, Math.PI * 2); ctx.stroke();
 
     ctx.strokeStyle = lk.staggered ? '#ffe45e' : '#ff9038';
-    ctx.lineWidth = 2.2 * s;
+    ctx.lineWidth = 2.3 * s;
     ctx.beginPath();
     ctx.arc(0, 0, r + 4 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.max(0, lk.hpRatio));
     ctx.stroke();
 
+    // Inner Golden STAGGER / ACS Overload Ring (fills up as ranged/melee hits land; drains during execution window!)
+    const stag = Math.max(0, Math.min(1, lk.staggerRatio || 0));
+    if (stag > 0.01 || lk.staggered) {
+      ctx.strokeStyle = 'rgba(255, 224, 90, 0.20)';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath(); ctx.arc(0, 0, r - 3.5 * s, 0, Math.PI * 2); ctx.stroke();
+
+      ctx.strokeStyle = lk.staggered ? (pulse > 0.45 ? '#fff28a' : '#ff9b24') : '#ffd54a';
+      ctx.lineWidth = (lk.staggered ? 3.2 : 2.4) * s;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 3.5 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * stag);
+      ctx.stroke();
+    }
+
     // Crisp outer brackets
-    ctx.strokeStyle = 'rgba(255, 245, 232, 0.85)';
-    ctx.lineWidth = 1.5 * s;
+    ctx.strokeStyle = lk.staggered ? '#ffe866' : 'rgba(255, 245, 232, 0.85)';
+    ctx.lineWidth = (lk.staggered ? 2.0 : 1.5) * s;
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       ctx.beginPath();
       ctx.moveTo(sx * r, sy * (r - arm));
@@ -107,9 +123,76 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     }
     // Minimal altitude/distance tag
     ctx.font = `800 ${Math.round(9.5 * s)}px "SF Mono", "DIN Alternate", monospace`;
-    ctx.fillStyle = 'rgba(255, 210, 148, 0.88)';
+    ctx.fillStyle = lk.staggered ? '#ffe866' : 'rgba(255, 210, 148, 0.88)';
     ctx.textAlign = 'left';
     ctx.fillText(`${lk.dist}m${lk.alt > 2 ? ` ▲${lk.alt}m` : ''}`, r + 8 * s, -r * 0.4);
+
+    // Execution Prompt Pill directly below broken target!
+    if (lk.staggered) {
+      const txt = lk.canExecute
+        ? `⚡ [K] 破防处决 (${lk.staggerTimeLeft.toFixed(1)}s)`
+        : `⚡ STAGGER 靠近 [K] 处决 (${lk.staggerTimeLeft.toFixed(1)}s)`;
+      ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+      const tw = ctx.measureText(txt).width + 14 * s;
+      const py = r + 14 * s;
+      ctx.fillStyle = lk.canExecute ? 'rgba(130, 42, 10, 0.90)' : 'rgba(34, 24, 8, 0.84)';
+      ctx.fillRect(-tw * 0.5, py - 9 * s, tw, 18 * s);
+      ctx.strokeStyle = lk.canExecute ? '#ffe45e' : 'rgba(255, 212, 84, 0.72)';
+      ctx.lineWidth = 1.4 * s;
+      ctx.strokeRect(-tw * 0.5, py - 9 * s, tw, 18 * s);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = lk.canExecute ? '#fff6a8' : '#ffd86b';
+      ctx.fillText(txt, 0, py);
+    }
+    ctx.restore();
+  }
+
+  // 3.5 Slim Minimalist Top Boss Bar (HP + ACS/STAGGER Bar + Execution Window Banner)
+  if (hud.boss) {
+    const b = hud.boss;
+    const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 16);
+    const bw = Math.min(360 * s, w * 0.36);
+    const bx = (w - bw) * 0.5;
+    const by = 16 * s;
+    ctx.save();
+    // Subtle dark backing gradient
+    ctx.fillStyle = 'rgba(7, 10, 16, 0.58)';
+    ctx.fillRect(bx - 10 * s, by - 6 * s, bw + 20 * s, (b.staggered ? 48 : 34) * s);
+
+    ctx.font = `900 ${Math.round(10 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = b.staggered ? '#ffe45e' : '#ff8c78';
+    ctx.fillText(`${b.name} // 赤曜领主`, bx, by + 5 * s);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(235, 244, 252, 0.85)';
+    ctx.fillText(`${b.hp} / ${b.maxHp}`, bx + bw, by + 5 * s);
+
+    // Slim Boss HP Bar
+    const hpY = by + 11 * s;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(bx, hpY, bw, 5.5 * s);
+    ctx.fillStyle = b.staggered ? '#ffbe42' : '#e63946';
+    ctx.fillRect(bx, hpY, bw * Math.max(0, Math.min(1, b.hpRatio)), 5.5 * s);
+
+    // Slim Boss STAGGER / ACS Overload Bar directly below HP
+    const stY = hpY + 8.5 * s;
+    ctx.fillStyle = 'rgba(255, 224, 90, 0.16)';
+    ctx.fillRect(bx, stY, bw, 4.2 * s);
+    ctx.fillStyle = b.staggered ? (pulse > 0.45 ? '#fff28c' : '#ff9824') : '#ffd23f';
+    ctx.fillRect(bx, stY, bw * Math.max(0, Math.min(1, b.staggerRatio)), 4.2 * s);
+
+    if (b.staggered) {
+      ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = b.canExecute ? '#fff49c' : '#ffd258';
+      ctx.fillText(
+        b.canExecute
+          ? `⚡ BOSS 破防瘫痪！立即按 [K] 发动处决斩 (${b.staggerTimeLeft.toFixed(1)}s) ⚡`
+          : `⚡ BOSS STAGGER! 贴近 17m 内按 [K] 处决 (${b.staggerTimeLeft.toFixed(1)}s)`,
+        w * 0.5, stY + 16 * s
+      );
+    }
     ctx.restore();
   }
 
@@ -217,25 +300,59 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillStyle = pl.missiles > 0 ? '#eef6ff' : '#ff6a52';
     ctx.fillText(String(pl.missiles).padStart(2, '0'), rx, baseY + 31 * s);
 
-    // Row 3: Rapid Autocannon (`[J]  90 / 1080`)
+    // Row 3: Rapid Autocannon (`[J]  30 / 360`) with live reload progress bar!
     drawWeaponIcon(ctx, 'rifle', sx + 14 * s, baseY + 49 * s, 1.0 * s, pl.reloadT > 0 ? '#ff9d48' : '#ffffff');
+    if (pl.reloadT > 0) {
+      const rPct = 1 - Math.max(0, Math.min(1, pl.reloadT / Math.max(0.1, pl.reloadDur || 1.25)));
+      ctx.fillStyle = 'rgba(255, 160, 72, 0.22)';
+      ctx.fillRect(sx + 38 * s, baseY + 46 * s, 66 * s, 6 * s);
+      ctx.fillStyle = '#ff9d48';
+      ctx.fillRect(sx + 38 * s, baseY + 46 * s, 66 * s * rPct, 6 * s);
+    }
     ctx.textAlign = 'right';
     ctx.font = `900 ${Math.round(13.5 * s)}px "DIN Alternate", "SF Mono", monospace`;
     ctx.fillStyle = pl.reloadT > 0 ? '#ff9d48' : '#ffffff';
     ctx.fillText(pl.reloadT > 0 ? 'RELOAD' : `${String(pl.ammo).padStart(2, '0')} / ${pl.reserveAmmo}`, rx, baseY + 51 * s);
 
-    // Row 4: Heavy HE Cannon (`[L/F]  14 / 45`) with Video-Style Amber Bullet Pips!
-    drawWeaponIcon(ctx, 'cannon', sx + 14 * s, baseY + 69 * s, 0.92 * s, '#ff9c42');
-    const hePips = 10;
-    const heActive = Math.ceil((pl.heAmmo / 14) * hePips);
-    for (let i = 0; i < hePips; i++) {
-      ctx.fillStyle = i < heActive ? '#ff9838' : 'rgba(255, 152, 56, 0.22)';
-      ctx.fillRect(sx + 38 * s + i * 5.8 * s, baseY + 65 * s, 3.6 * s, 8 * s);
+    // Row 4: Heavy HE Cannon (`[L/F]  4 / 24`) with Amber Shell Pips & Reload Progress!
+    const maxHe = pl.maxHeAmmo || 4;
+    drawWeaponIcon(ctx, 'cannon', sx + 14 * s, baseY + 69 * s, 0.92 * s, pl.heReloadT > 0 ? '#ff6b42' : '#ff9c42');
+    if (pl.heReloadT > 0) {
+      const hrPct = 1 - Math.max(0, Math.min(1, pl.heReloadT / Math.max(0.1, pl.heReloadDur || 1.85)));
+      ctx.fillStyle = 'rgba(255, 110, 62, 0.22)';
+      ctx.fillRect(sx + 38 * s, baseY + 66 * s, 66 * s, 6 * s);
+      ctx.fillStyle = '#ff7638';
+      ctx.fillRect(sx + 38 * s, baseY + 66 * s, 66 * s * hrPct, 6 * s);
+    } else {
+      const pipW = Math.min(11, 56 / maxHe);
+      for (let i = 0; i < maxHe; i++) {
+        ctx.fillStyle = i < pl.heAmmo ? '#ff9838' : 'rgba(255, 152, 56, 0.22)';
+        ctx.fillRect(sx + 38 * s + i * (pipW + 3.5) * s, baseY + 65 * s, pipW * s, 8 * s);
+      }
     }
     ctx.textAlign = 'right';
     ctx.font = `900 ${Math.round(12 * s)}px "DIN Alternate", "SF Mono", monospace`;
-    ctx.fillStyle = '#ff9c42';
-    ctx.fillText(`${String(pl.heAmmo).padStart(2, '0')} / ${pl.heReserve}`, rx, baseY + 71 * s);
+    ctx.fillStyle = pl.heReloadT > 0 ? '#ff7638' : '#ff9c42';
+    ctx.fillText(pl.heReloadT > 0 ? 'LOAD' : `${String(pl.heAmmo).padStart(2, '0')} / ${pl.heReserve}`, rx, baseY + 71 * s);
+
+    // Execution-Ready Golden Pill above bottom-right cluster when a staggered enemy is in [K] range!
+    if (pl.canExecute) {
+      const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 18);
+      const exTxt = '⚡ [K] 处决就绪 · 命中回满推进';
+      ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+      const exW = ctx.measureText(exTxt).width + 16 * s;
+      const exX = rx - exW;
+      const exY = baseY - 22 * s;
+      ctx.fillStyle = `rgba(145, 48, 12, ${0.78 + pulse * 0.20})`;
+      ctx.fillRect(exX, exY, exW, 20 * s);
+      ctx.strokeStyle = '#ffe45e';
+      ctx.lineWidth = 1.4 * s;
+      ctx.strokeRect(exX, exY, exW, 20 * s);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff5a2';
+      ctx.fillText(exTxt, exX + exW * 0.5, exY + 10 * s);
+    }
 
     ctx.restore();
   }

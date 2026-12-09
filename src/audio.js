@@ -439,6 +439,77 @@ export function createAudio() {
     ring.start(now + 0.04); ring.stop(now + (isBlade ? 0.25 : 0.15));
   }
 
+  function reloadClick(complete = false) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const freqs = complete ? [420, 980] : [520, 260];
+    freqs.forEach((f0, idx) => {
+      const t = now + idx * 0.065;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(f0 * (complete ? 1.45 : 0.65), t + 0.055);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.07);
+    });
+  }
+
+  function armorCrunch(heavy = false) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 1850 : 2400, now);
+    bp.frequency.exponentialRampToValueAtTime(heavy ? 320 : 580, now + (heavy ? 0.22 : 0.12));
+    bp.Q.value = 1.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 0.26 : 0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.24 : 0.13));
+    src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+    src.start(now); src.stop(now + (heavy ? 0.25 : 0.14));
+  }
+
+  function executionFinish() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    // 1. Seismic sub-bass kinetic impact drop
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(165, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.42, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    sub.connect(sg); sg.connect(ctx.destination);
+    sub.start(now); sub.stop(now + 0.60);
+
+    // 2. Twin high-voltage anime blade rend chord
+    [1320, 1980, 2640].forEach((fr, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(fr, now + i * 0.025);
+      osc.frequency.exponentialRampToValueAtTime(fr * 0.28, now + 0.36 + i * 0.025);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = fr;
+      filt.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.14, now + i * 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.40 + i * 0.025);
+      osc.connect(filt); filt.connect(g); g.connect(ctx.destination);
+      osc.start(now + i * 0.025); osc.stop(now + 0.42 + i * 0.025);
+    });
+
+    // 3. Explosive metallic shear burst
+    armorCrunch(true);
+    explosion(true);
+  }
+
   return {
     unlock: ensure,
     setThruster,
@@ -463,6 +534,9 @@ export function createAudio() {
     warnBeep,
     lockBeep,
     weaponSwap,
+    reloadClick,
+    armorCrunch,
+    executionFinish,
     toggleMute() {
       muted = !muted;
       if (muted && thrusterGain && ctx) thrusterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);

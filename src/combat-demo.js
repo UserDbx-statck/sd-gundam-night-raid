@@ -154,13 +154,14 @@ const cam = {
   right: [1, 0, 0],
   up: [0, 1, 0],
   shakeX: 0, shakeZ: 0, shakeMag: 0,
+  zoomPunch: 0,
 };
 
 const input = {
   up: false, down: false, left: false, right: false,
   hover: false, fireHeld: false,
   dashQueued: false, meleeQueued: false, heavyQueued: false,
-  missileQueued: false, droneQueued: false, empQueued: false,
+  missileQueued: false, droneQueued: false, empQueued: false, reloadQueued: false,
 };
 
 let mechs = [];
@@ -172,7 +173,8 @@ let drones = [];
 let slashes = [];
 let smokes = [];       // AAA lit FBM volumetric smoke / sand dust / bead missile smoke / wreckage soot
 let fireballs = [];    // AAA blackbody volumetric fireballs
-let sparks = [];       // Bright metallic ricochets & blast embers
+let sparks = [];       // Bright metallic ricochets & velocity-stretched blast sparks
+let debris = [];       // 3D tumbling physical armor plate shards with ground bounce!
 let rings = [];        // Ground/air EMP & shockwave rings
 let shockwaves = [];   // Optical screen-space refraction rings passed to COMPOSITE_FS
 let wreckages = [];    // Persistent destroyed mech hulks emitting rising black smoke!
@@ -181,6 +183,7 @@ let lights = [];
 
 let time = 0;
 let hitstop = 0;
+let hitstopJitter = 0;
 let slowMo = 0;
 let chroma = 0;
 let screenFlash = 0;
@@ -211,10 +214,10 @@ function makeMech(cfg) {
     handMat: null, activeWpnId: cfg.loadout?.build?.rifleId || 'rifle_01',
     swapT: 0, swapDur: 0.24, swapToKind: 'rifle', swapLatched: true,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000,
-    stagger: 0, maxStagger: cfg.isBoss ? 220 : 160, staggeredT: 0, chillT: 0,
+    stagger: 0, maxStagger: cfg.isBoss ? 220 : 140, staggeredT: 0, staggerMaxT: 3.5, staggerSparkT: 0, chillT: 0,
     boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
-    ammo: 90, maxAmmo: 90, reserveAmmo: 1080, reloadT: 0,
-    heAmmo: 14, maxHeAmmo: 14, heReserve: 45, heCd: 0,
+    ammo: 30, maxAmmo: 30, reserveAmmo: 360, reloadT: 0, reloadDur: 1.25,
+    heAmmo: 4, maxHeAmmo: 4, heReserve: 24, heCd: 0, heReloadT: 0, heReloadDur: 1.85,
     missiles: 16, maxMissiles: 16, missileCd: 0, missileRegenT: 0,
     droneEnergy: 40, maxDroneEnergy: 40, droneCd: 0,
     empCd: 0, empMaxCd: cfg.empMaxCd ?? 4.5,
@@ -238,8 +241,8 @@ function initBattle(clearField = true) {
     wreckages = [];
   }
   projectiles = []; missiles = []; drones = []; slashes = [];
-  smokes = []; fireballs = []; sparks = []; rings = []; shockwaves = []; popups = [];
-  mechs = []; waveRespawnT = 0;
+  smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = [];
+  mechs = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
 
   elemVfx.clear();
   const latestSaved = loadSavedLoadout();
@@ -311,21 +314,55 @@ function pushFireball(x, y, z, vx, vy, vz, size, grow, r, g, b, life) {
   });
 }
 
-function spawnSparks(x, y, z, count, col, spd = 22) {
+function spawnSparks(x, y, z, count, col, spd = 22, streak = false, dirX = 0, dirZ = 0) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
     const p = (Math.random() - 0.15) * 1.1;
-    const v = spd * (0.35 + Math.random() * 0.85);
+    const v = spd * (0.38 + Math.random() * 0.88);
     sparks.push({
       x, y, z,
-      vx: Math.cos(a) * Math.cos(p) * v,
-      vy: Math.abs(Math.sin(p)) * v + 3.0,
-      vz: Math.sin(a) * Math.cos(p) * v,
+      vx: Math.cos(a) * Math.cos(p) * v + dirX * spd * 0.38,
+      vy: Math.abs(Math.sin(p)) * v + 3.4,
+      vz: Math.sin(a) * Math.cos(p) * v + dirZ * spd * 0.38,
       r: col[0], g: col[1], b: col[2],
       size: 0.24 + Math.random() * 0.34,
+      streak: streak || Math.random() < 0.55,
       life: 0.22 + Math.random() * 0.32, maxLife: 0.54,
     });
   }
+}
+
+function getArmorDebrisTint(mech) {
+  if (!mech) return [0.75, 0.78, 0.82];
+  if (mech.isBoss) return [0.85, 0.16, 0.18];
+  if (mech.team === 'enemy') return [0.28, 0.32, 0.38];
+  return [0.86, 0.88, 0.92];
+}
+
+function spawnArmorDebris(x, y, z, count, tint = [0.8, 0.8, 0.85], dirX = 0, dirZ = 0, spd = 17) {
+  for (let i = 0; i < count; i++) {
+    if (debris.length > 130) debris.shift();
+    const a = Math.random() * Math.PI * 2;
+    const hSpd = spd * (0.35 + Math.random() * 0.85);
+    debris.push({
+      x: x + (Math.random() - 0.5) * 0.6,
+      y: y + Math.random() * 0.7,
+      z: z + (Math.random() - 0.5) * 0.6,
+      vx: Math.cos(a) * hSpd + dirX * spd * 0.48,
+      vy: 6.5 + Math.random() * 11.5,
+      vz: Math.sin(a) * hSpd + dirZ * spd * 0.48,
+      rx: Math.random() * 6.28, ry: Math.random() * 6.28, rz: Math.random() * 6.28,
+      vrx: (Math.random() - 0.5) * 18, vry: (Math.random() - 0.5) * 18, vrz: (Math.random() - 0.5) * 18,
+      scale: 0.52 + Math.random() * 0.72,
+      tint: i % 3 === 0 ? [0.22, 0.24, 0.28] : tint,
+      life: 1.4 + Math.random() * 1.2, maxLife: 2.6,
+    });
+  }
+}
+
+function triggerHitstop(dur, jitterMag = 0.65) {
+  hitstop = Math.max(hitstop, dur);
+  hitstopJitter = Math.max(hitstopJitter, jitterMag);
 }
 
 function spawnShockwave(x, y, z, maxRad, str = 0.032, ringCol = [2.4, 2.5, 2.6], life = 0.38, crispEmp = false) {
@@ -409,42 +446,91 @@ function cycleLockTarget() {
 }
 
 function damageMech(target, dmg, attacker, opts = {}) {
-  if (!target || !target.alive || target.iframeT > 0) return;
-  const { kx = 0, kz = 0, staggerDmg = 0, isMelee = false, element = 'none', hitX = target.x, hitY = target.y + 1.1, hitZ = target.z } = opts;
+  if (!target || !target.alive || target.iframeT > 0) return 0;
+  const {
+    kx = 0, kz = 0, staggerDmg = 0, isMelee = false, isHeavy = false, isExecution = false,
+    element = 'none', hitX = target.x, hitY = target.y + 1.1, hitZ = target.z,
+  } = opts;
   const mit = target.stats ? (target.stats.armorMit || 0) : 0;
-  const effDmg = dmg * (1 - mit);
+  const isDirectHit = !isExecution && target.staggeredT > 0;
+  const mult = isDirectHit ? 1.5 : 1.0;
+  const effDmg = Math.round(dmg * mult * (1 - mit));
   target.hp -= effDmg;
-  target.flashT = 0.08;
+  target.flashT = isExecution ? 0.16 : isMelee || isHeavy ? 0.11 : 0.075;
   target.vx += kx; target.vz += kz;
 
+  const kLen = Math.hypot(kx, kz) || 1;
+  const dirX = kx / kLen, dirZ = kz / kLen;
+
   // Elemental Impact Feedback (Fire burn / Ice slow / Lightning high stagger!)
-  let sparkCol = isMelee ? [0.55, 2.2, 2.8] : [2.8, 2.0, 0.85];
+  let sparkCol = isExecution ? [3.2, 2.35, 0.55] : isMelee ? [0.65, 2.35, 3.0] : [2.9, 2.05, 0.85];
   let effStagger = staggerDmg;
   if (element === 'fire') {
     sparkCol = [3.1, 1.05, 0.20];
-    if (Math.random() < 0.35) pushFireball(hitX, hitY, hitZ, 0, 1.4, 0, 0.95, 1.4, 0.72, 0.55, 0.35, 0.24);
+    if (Math.random() < 0.42 || isExecution) pushFireball(hitX, hitY, hitZ, 0, 1.5, 0, isExecution ? 2.2 : 1.0, 1.6, 0.72, 0.55, 0.35, 0.28);
   } else if (element === 'ice') {
     sparkCol = [0.45, 2.45, 3.2];
-    target.chillT = Math.max(target.chillT || 0, 2.4);
+    target.chillT = Math.max(target.chillT || 0, 2.6);
   } else if (element === 'lightning') {
     sparkCol = [1.1, 1.6, 3.4];
     effStagger *= 1.35;
   }
 
-  // Metallic armor ricochet sparks!
-  spawnSparks(hitX, hitY, hitZ, isMelee ? 16 : 5, sparkCol, isMelee ? 26 : 18);
-  if (attacker === player) {
-    if (isMelee) audio.hitImpact(true);
-    else audio.metalRicochet();
+  // Directional Velocity-Stretched Ricochet Sparks + 3D Tumbling Armor Plate Shards!
+  const sparkCount = isExecution ? 34 : isMelee ? 18 : isHeavy ? 14 : 6;
+  spawnSparks(hitX, hitY, hitZ, sparkCount, sparkCol, isExecution ? 34 : isMelee ? 26 : 19, true, dirX, dirZ);
+
+  const shardCount = isExecution ? 18 : isMelee ? 6 : isHeavy ? 6 : (Math.random() < 0.32 ? 2 : 0);
+  if (shardCount > 0) {
+    spawnArmorDebris(hitX, hitY, hitZ, shardCount, getArmorDebrisTint(target), dirX, dirZ, isExecution ? 24 : isMelee || isHeavy ? 17 : 12);
   }
 
-  if (effStagger > 0 && target.staggeredT <= 0) {
+  if (attacker === player) {
+    if (isExecution) {
+      addPopup(hitX, hitY + 1.4, hitZ, `⚡ EXECUTION! -${effDmg}`, '#ffe658', true);
+    } else if (isDirectHit && (isMelee || isHeavy || Math.random() < 0.45)) {
+      addPopup(hitX, hitY + 0.9, hitZ, `DIRECT -${effDmg}`, '#ffd85e', isMelee || isHeavy);
+    } else if (isMelee || isHeavy) {
+      addPopup(hitX, hitY + 0.8, hitZ, `-${effDmg}`, isMelee ? '#8ef4ff' : '#ffb862', false);
+    }
+    if (isMelee && !isExecution) {
+      audio.hitImpact(isHeavy);
+      audio.armorCrunch(isHeavy);
+    } else if (isHeavy && !isExecution) {
+      audio.armorCrunch(true);
+      triggerHitstop(0.042, 0.55);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.22);
+    } else if (!isExecution) {
+      audio.metalRicochet();
+    }
+  }
+
+  // STAGGER / ACS OVERLOAD BREAK -> Opens High-Reward [K] Execution Window!
+  if (effStagger > 0 && target.staggeredT <= 0 && !isExecution) {
     target.stagger += effStagger;
     if (target.stagger >= target.maxStagger) {
       target.stagger = 0;
-      target.staggeredT = 2.2;
-      addPopup(target.x, target.y + 2.2, target.z, element === 'lightning' ? '⚡ EMP STAGGER!' : 'STAGGER!', '#ffe45e', true);
-      if (attacker === player) { audio.staggerBreak(); hitstop = Math.max(hitstop, 0.055); }
+      target.staggerMaxT = target.isBoss ? 4.4 : 3.2;
+      target.staggeredT = target.staggerMaxT;
+      target.staggerSparkT = 0;
+      target.vx *= 0.25; target.vz *= 0.25;
+      spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.5 : 10.5, 0.028, [3.0, 2.2, 0.45], 0.42, true);
+      spawnSparks(target.x, target.y + 1.4, target.z, 24, [3.2, 2.3, 0.45], 28, true);
+      spawnArmorDebris(target.x, target.y + 1.3, target.z, 10, getArmorDebrisTint(target), 0, 0, 19);
+      addPopup(
+        target.x, target.y + 2.5, target.z,
+        target.isBoss ? '⚡ BOSS STAGGER! [K] 处决' : (element === 'lightning' ? '⚡ EMP STAGGER!' : 'STAGGER! [K] 处决'),
+        '#ffe45e', true
+      );
+      if (attacker === player || target.isBoss) {
+        audio.staggerBreak();
+        audio.armorCrunch(true);
+        triggerHitstop(0.092, 0.95);
+        slowMo = Math.max(slowMo, 0.18);
+        cam.zoomPunch = Math.max(cam.zoomPunch, 0.48);
+        chroma = Math.max(chroma, 0.45);
+        addShake(1.1);
+      }
     }
   }
 
@@ -452,6 +538,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
     target.hp = 0;
     target.alive = false;
     spawnHardcoreExplosion(target.x, target.y + 0.8, target.z, true);
+    spawnArmorDebris(target.x, target.y + 1.2, target.z, target.isBoss ? 24 : 14, getArmorDebrisTint(target), dirX, dirZ, 24);
     const gY = sampleGroundHeight(target.x, target.z, target.y);
     wreckages.push({
       x: target.x, y: gY, z: target.z, yaw: target.moveYaw + (Math.random() - 0.5) * 0.8,
@@ -468,12 +555,13 @@ function damageMech(target, dmg, attacker, opts = {}) {
       } else {
         addPopup(target.x, target.y + 2.4, target.z, 'DESTROYED', '#ff8c42', true);
       }
-      if (attacker === player) { hitstop = Math.max(hitstop, 0.075); slowMo = Math.max(slowMo, 0.25); }
+      if (attacker === player) { triggerHitstop(0.095, 1.0); slowMo = Math.max(slowMo, 0.28); }
     } else if (target.isPlayer) {
       addPopup(target.x, target.y + 2.4, target.z, 'UNIT DOWN // REDEPLOYING', '#ff4a38', true);
       setTimeout(() => { if (!player.alive) initBattle(false); }, 1800);
     }
   }
+  return effDmg;
 }
 
 // 1. Rapid Autocannon Tracer Burst ([J])
@@ -515,7 +603,7 @@ function fireAutocannon(shooter, target) {
   projectiles.push({
     kind: 'tracer', team: shooter.team, owner: shooter, element: elId,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 2.9, width: 0.105, dmg: rDmg, stagger: 6 * (shooter.stats?.staggerMul || 1.0),
+    len: 2.9, width: 0.105, dmg: rDmg, stagger: 10 * (shooter.stats?.staggerMul || 1.0),
     col: elId !== 'none' ? elCfg.projCol : (shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22]),
     life: 1.05,
   });
@@ -562,7 +650,7 @@ function fireHeavyCannon(shooter, target) {
   projectiles.push({
     kind: 'he', team: shooter.team, owner: shooter, element: elId,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 3.8, width: 0.24, dmg: cDmg, stagger: 48 * (shooter.stats?.staggerMul || 1.0), splashR: 7.0,
+    len: 3.8, width: 0.24, dmg: cDmg, stagger: 70 * (shooter.stats?.staggerMul || 1.0), splashR: 7.4,
     col: elId !== 'none' ? elCfg.heavyCol : [2.1, 0.88, 0.24], life: 1.4, smokeT: 0,
   });
   pushSmoke(mx, my, mz, -fx * 4, 1.2, -fz * 4, 1.4, 2.0, 0.48, 0.45, 0.42, 0.42, 0.55);
@@ -612,28 +700,28 @@ function deployInterceptDrones(shooter, count = 3) {
   }
 }
 
-// 5. Hardcore EXVS Melee Dash-Slash ([K]) — Zero-Ammo Gap Closer + Boost Refill!
-function triggerMelee(shooter, target) {
-  let yaw = shooter.aimYaw, dist = 18;
-  if (target && target.alive) {
-    yaw = Math.atan2(target.x - shooter.x, target.z - shooter.z);
-    dist = Math.hypot(target.x - shooter.x, target.z - shooter.z);
+// 5. Hardcore EXVS Melee Dash-Slash ([K]) — Zero-Ammo Gap Closer + Boost Refill + STAGGER EXECUTION!
+function findStaggerExecutionTarget(shooter, locked) {
+  if (!shooter.isPlayer) return null;
+  const maxExecRange = 17.5;
+  if (locked && locked.alive && locked.staggeredT > 0 && Math.hypot(locked.x - shooter.x, locked.z - shooter.z) <= maxExecRange) {
+    return locked;
   }
+  let best = null, bestD = maxExecRange;
+  for (const e of getEnemiesOf(shooter.team)) {
+    if (e.staggeredT <= 0) continue;
+    const d = Math.hypot(e.x - shooter.x, e.z - shooter.z);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  return best;
+}
+
+function triggerMelee(shooter, target) {
   const prevKind = shooter.activeWpnId ? SD_WEAPON_CATALOG[shooter.activeWpnId]?.family : null;
   if (prevKind && prevKind !== 'saber' && prevKind !== 'halberd' && shooter.isPlayer) {
     audio.weaponSwap('saber');
-    spawnSparks(shooter.x, shooter.y + 1.25, shooter.z, 8, [0.55, 2.35, 3.1], 12);
+    spawnSparks(shooter.x, shooter.y + 1.25, shooter.z, 8, [0.55, 2.35, 3.1], 12, true);
   }
-  shooter.meleeStep = shooter.meleeWindowT > 0 ? (shooter.meleeStep + 1) % 3 : 0;
-  const heavy = shooter.meleeStep === 2;
-  shooter.aimYaw = yaw; shooter.moveYaw = yaw;
-  shooter.meleeDur = shooter.meleeStep === 0 ? 0.36 : shooter.meleeStep === 1 ? 0.38 : 0.58;
-  shooter.meleeT = shooter.meleeDur;
-  shooter.meleeWindowT = 0.85;
-
-  const fx = Math.sin(yaw), fz = Math.cos(yaw);
-  const rush = Math.min(52, 22 + dist * 1.4);
-  shooter.vx = fx * rush; shooter.vz = fz * rush;
 
   const elId = shooter.loadout?.build?.element || 'none';
   const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
@@ -641,32 +729,126 @@ function triggerMelee(shooter, target) {
   const mDmgMul = shooter.stats?.meleeDmgMul || 1.0;
   const sMul = shooter.stats?.staggerMul || 1.0;
 
+  // CHECK FOR HIGH-IMPACT STAGGER EXECUTION WINDOW!
+  const execTarget = findStaggerExecutionTarget(shooter, target);
+  if (execTarget) {
+    const yaw = Math.atan2(execTarget.x - shooter.x, execTarget.z - shooter.z);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    // Flash-step blink trail from launch point right to execution strike position!
+    spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 7.5, 0.018, [0.55, 2.4, 3.0], 0.24, true);
+    shooter.x = execTarget.x - fx * 2.4;
+    shooter.z = execTarget.z - fz * 2.4;
+    shooter.y = Math.max(sampleGroundHeight(shooter.x, shooter.z, execTarget.y) + 0.85, execTarget.y);
+    shooter.aimYaw = yaw; shooter.moveYaw = yaw;
+    shooter.vx = fx * 22; shooter.vz = fz * 22;
+    shooter.iframeT = Math.max(shooter.iframeT, 0.55);
+    shooter.meleeStep = 2;
+    shooter.meleeDur = 0.62;
+    shooter.meleeT = 0.62;
+    shooter.meleeWindowT = 0.9;
+
+    // Twin Cross-Slash + Full-Moon Execution Wave!
+    for (const tilt of [-0.46, 0.46, 0]) {
+      slashes.push({
+        x: execTarget.x, y: execTarget.y + 1.65, z: execTarget.z,
+        yaw, sweepDir: tilt < 0 ? 1 : -1, tilt,
+        radius: (tilt === 0 ? 8.2 : 6.4) * reachMul,
+        span: tilt === 0 ? Math.PI * 2 : 3.2,
+        col: tilt === 0 ? [3.2, 2.25, 0.45] : elCfg.slashCol,
+        width: tilt === 0 ? 2.2 : 1.55, coreW: 0.72,
+        life: 0.46, maxLife: 0.46,
+      });
+    }
+
+    // Consume stagger window & detonate execution payload!
+    execTarget.staggeredT = 0;
+    execTarget.stagger = 0;
+    damageMech(execTarget, 310 * mDmgMul, shooter, {
+      kx: fx * 42, kz: fz * 42, staggerDmg: 0,
+      isMelee: true, isHeavy: true, isExecution: true, element: elId,
+      hitX: execTarget.x, hitY: execTarget.y + 1.4, hitZ: execTarget.z,
+    });
+
+    // Full Combat Loop Reward: 100% Boost Refill + Instant Mag Reload + +2 HE Shells!
+    shooter.boost = shooter.maxBoost;
+    shooter.ammo = shooter.maxAmmo;
+    shooter.reloadT = 0;
+    shooter.heAmmo = Math.min(shooter.maxHeAmmo, shooter.heAmmo + 2);
+    shooter.heReloadT = 0;
+    addPopup(shooter.x, shooter.y + 2.4, shooter.z, 'BOOST MAX · FAST RELOAD!', '#7ef4ff', true);
+
+    // Visceral Cinema Crunch: 125ms Hitstop + SlowMo + Zoom Punch + Optical Shockwave!
+    audio.executionFinish();
+    triggerHitstop(0.125, 1.35);
+    slowMo = Math.max(slowMo, 0.34);
+    cam.zoomPunch = 1.0;
+    chroma = Math.max(chroma, 0.85);
+    screenFlash = Math.max(screenFlash, 0.20);
+    addShake(1.75);
+    spawnShockwave(execTarget.x, execTarget.y + 1.2, execTarget.z, 17.5, 0.036, [3.2, 2.3, 0.55], 0.46, true);
+    return;
+  }
+
+  // STANDARD ZERO-AMMO 3-HIT MAGNETIC MELEE COMBO!
+  let yaw = shooter.aimYaw, dist = 18;
+  if (target && target.alive) {
+    yaw = Math.atan2(target.x - shooter.x, target.z - shooter.z);
+    dist = Math.hypot(target.x - shooter.x, target.z - shooter.z);
+  }
+  shooter.meleeStep = shooter.meleeWindowT > 0 ? (shooter.meleeStep + 1) % 3 : 0;
+  const heavy = shooter.meleeStep === 2;
+  shooter.aimYaw = yaw; shooter.moveYaw = yaw;
+  shooter.meleeDur = shooter.meleeStep === 0 ? 0.34 : shooter.meleeStep === 1 ? 0.36 : 0.56;
+  shooter.meleeT = shooter.meleeDur;
+  shooter.meleeWindowT = 0.90;
+
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const rush = Math.min(56, 25 + dist * 1.45);
+  shooter.vx = fx * rush; shooter.vz = fz * rush;
+
   slashes.push({
     x: shooter.x + (heavy ? 0 : fx * 1.5), y: shooter.y + (shooter.meleeStep === 1 ? 1.65 : heavy ? 1.85 : 1.45), z: shooter.z + (heavy ? 0 : fz * 1.5),
     yaw, sweepDir: shooter.meleeStep === 1 ? -1 : 1,
     tilt: shooter.meleeStep === 0 ? -0.34 : shooter.meleeStep === 1 ? -0.38 : 0,
     radius: (heavy ? 6.8 : 4.8) * reachMul, span: heavy ? Math.PI * 2 : 2.8,
-    col: elCfg.slashCol, width: heavy ? 1.8 : 1.25, coreW: heavy ? 0.68 : 0.45,
-    life: heavy ? 0.34 : 0.24, maxLife: heavy ? 0.34 : 0.24,
+    col: elCfg.slashCol, width: heavy ? 1.85 : 1.25, coreW: heavy ? 0.72 : 0.45,
+    life: heavy ? 0.36 : 0.24, maxLife: heavy ? 0.36 : 0.24,
   });
-  if (shooter.isPlayer) { audio.saberSlash(shooter.meleeStep); addShake(heavy ? 0.85 : 0.35); }
+  if (shooter.isPlayer) { audio.saberSlash(shooter.meleeStep); addShake(heavy ? 0.92 : 0.38); }
 
   let hitAny = false;
   for (const e of getEnemiesOf(shooter.team)) {
     const d = Math.hypot(e.x - shooter.x, e.z - shooter.z);
-    if (d <= (heavy ? 8.2 : 6.0) * reachMul + e.radius && Math.abs(e.y - shooter.y) < 5.5) {
+    if (d <= (heavy ? 8.5 : 6.4) * reachMul + e.radius && Math.abs(e.y - shooter.y) < 5.5) {
       hitAny = true;
-      damageMech(e, (heavy ? 165 : 95) * mDmgMul, shooter, {
-        kx: fx * (heavy ? 30 : 12), kz: fz * (heavy ? 30 : 12),
-        staggerDmg: (heavy ? 85 : 42) * sMul, isMelee: true, element: elId,
+      damageMech(e, (heavy ? 175 : 98) * mDmgMul, shooter, {
+        kx: fx * (heavy ? 32 : 14), kz: fz * (heavy ? 32 : 14),
+        staggerDmg: (heavy ? 88 : 44) * sMul, isMelee: true, isHeavy: heavy, element: elId,
+        hitX: e.x - fx * 0.6, hitY: e.y + 1.2, hitZ: e.z - fz * 0.6,
       });
     }
   }
   if (hitAny) {
-    shooter.boost = Math.min(shooter.maxBoost, shooter.boost + 32);
+    // Melee Reward Loop: Light slash refills +45% Boost; 3rd Finisher refills 100% Boost & completes active Rifle Reload!
+    if (heavy) {
+      shooter.boost = shooter.maxBoost;
+      if (shooter.reloadT > 0 || shooter.ammo < shooter.maxAmmo) {
+        shooter.reloadT = 0;
+        shooter.ammo = shooter.maxAmmo;
+        if (shooter.isPlayer) { audio.reloadClick(true); addPopup(shooter.x, shooter.y + 2.3, shooter.z, 'BOOST MAX · RELOAD!', '#7ef4ff', false); }
+      } else if (shooter.isPlayer) {
+        addPopup(shooter.x, shooter.y + 2.2, shooter.z, 'BOOST MAX!', '#7ef4ff', false);
+      }
+    } else {
+      shooter.boost = Math.min(shooter.maxBoost, shooter.boost + Math.round(shooter.maxBoost * 0.45));
+    }
     if (shooter.isPlayer) {
-      hitstop = Math.max(hitstop, heavy ? 0.065 : 0.03);
-      if (heavy) spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 11.5, 0.028, [0.55, 2.4, 2.8], 0.30, true);
+      triggerHitstop(heavy ? 0.082 : 0.045, heavy ? 0.92 : 0.45);
+      if (heavy) {
+        cam.zoomPunch = Math.max(cam.zoomPunch, 0.42);
+        chroma = Math.max(chroma, 0.38);
+        spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 12.2, 0.028, [0.55, 2.4, 2.8], 0.32, true);
+      }
     }
   }
 }
@@ -878,22 +1060,35 @@ function stepPlayer(dt) {
     }
   }
 
-  // Zero-Lock Simultaneous Weapons — Disciplined Hardcore Rhythmic Cadence!
+  // Manual Tactical Reload ([R])
+  if (input.reloadQueued) {
+    input.reloadQueued = false;
+    if (player.reloadT <= 0 && player.ammo < player.maxAmmo) {
+      player.reloadT = player.reloadDur;
+      audio.reloadClick(false);
+    }
+    if (player.heReloadT <= 0 && player.heAmmo < player.maxHeAmmo) {
+      player.heReloadT = player.heReloadDur;
+    }
+  }
+
+  // Zero-Lock Simultaneous Weapons — Disciplined Hardcore Mag/Reload Cadence!
   if (input.fireHeld && player.fireCd <= 0 && player.reloadT <= 0 && player.ammo > 0) {
-    player.fireCd = 0.145;
+    player.fireCd = 0.125;
     player.ammo--;
     if (player.ammo <= 0) {
-      player.reloadT = 1.15;
+      player.reloadT = player.reloadDur;
+      audio.reloadClick(false);
     }
     fireAutocannon(player, locked);
   }
   if (input.heavyQueued) {
     input.heavyQueued = false;
-    if (player.heCd <= 0 && player.heAmmo > 0) {
-      player.heCd = 0.65; player.heAmmo--;
-      if (player.heAmmo <= 0 && player.heReserve > 0) {
-        const take = Math.min(14, player.heReserve);
-        player.heReserve -= take; player.heAmmo = take;
+    if (player.heCd <= 0 && player.heReloadT <= 0 && player.heAmmo > 0) {
+      player.heCd = 0.58; player.heAmmo--;
+      if (player.heAmmo <= 0) {
+        player.heReloadT = player.heReloadDur;
+        audio.reloadClick(false);
       }
       fireHeavyCannon(player, locked);
     }
@@ -1050,21 +1245,43 @@ function stepSimulation(dt) {
     if (m.fireAimT > 0) m.fireAimT = Math.max(0, m.fireAimT - dt);
     if (m.recoilKick > 0) m.recoilKick = Math.max(0, m.recoilKick - dt * 5.8);
     if (m.flashT > 0) m.flashT = Math.max(0, m.flashT - dt);
-    if (m.staggeredT > 0) m.staggeredT = Math.max(0, m.staggeredT - dt);
-    else if (m.stagger > 0) m.stagger = Math.max(0, m.stagger - 16 * dt);
+    if (m.staggeredT > 0) {
+      m.staggeredT = Math.max(0, m.staggeredT - dt);
+      // Staggered mechs slump forward & emit crackling golden short-circuit sparks!
+      m.pitch += (0.44 - m.pitch) * Math.min(1, dt * 10);
+      m.staggerSparkT -= dt;
+      if (m.staggerSparkT <= 0) {
+        m.staggerSparkT = 0.14;
+        spawnSparks(m.x + (Math.random() - 0.5) * 1.1, m.y + 1.35 + (Math.random() - 0.5) * 0.6, m.z + (Math.random() - 0.5) * 1.1, 4, [3.1, 2.3, 0.45], 14, true);
+      }
+    } else if (m.stagger > 0) {
+      m.stagger = Math.max(0, m.stagger - (m.isBoss ? 12 : 16) * dt);
+    }
     if (m.chillT > 0) {
       m.chillT = Math.max(0, m.chillT - dt);
       m.vx *= Math.exp(-2.8 * dt); m.vz *= Math.exp(-2.8 * dt);
     }
 
-    // Passive shoulder pod & drone battery recharge
+    // Passive shoulder pod, rifle/cannon mag reload & drone battery recharge
     if (m.isPlayer) {
       if (m.reloadT > 0) {
         m.reloadT -= dt;
         if (m.reloadT <= 0) {
+          m.reloadT = 0;
           const take = Math.min(m.maxAmmo, m.reserveAmmo);
           m.ammo = take || m.maxAmmo;
           m.reserveAmmo = Math.max(90, m.reserveAmmo - take);
+          audio.reloadClick(true);
+        }
+      }
+      if (m.heReloadT > 0) {
+        m.heReloadT -= dt;
+        if (m.heReloadT <= 0) {
+          m.heReloadT = 0;
+          const take = Math.min(m.maxHeAmmo, m.heReserve);
+          m.heAmmo = take || m.maxHeAmmo;
+          m.heReserve = Math.max(12, m.heReserve - take);
+          audio.reloadClick(true);
         }
       }
       if (m.missiles < m.maxMissiles) {
@@ -1142,7 +1359,12 @@ function stepSimulation(dt) {
             spawnHardcoreExplosion(p.x, p.y, p.z, false);
             for (const e2 of getEnemiesOf(p.team)) {
               if (Math.hypot(e2.x - p.x, e2.z - p.z) < p.splashR) {
-                damageMech(e2, e2 === t ? p.dmg : Math.round(p.dmg * 0.6), p.owner, { staggerDmg: p.stagger, element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z });
+                const sp = Math.hypot(p.vx, p.vz) || 1;
+                damageMech(e2, e2 === t ? p.dmg : Math.round(p.dmg * 0.6), p.owner, {
+                  kx: (p.vx / sp) * (e2 === t ? 16 : 9), kz: (p.vz / sp) * (e2 === t ? 16 : 9),
+                  staggerDmg: e2 === t ? p.stagger : p.stagger * 0.65,
+                  isHeavy: e2 === t, element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z,
+                });
               }
             }
           } else {
@@ -1288,6 +1510,25 @@ function stepSimulation(dt) {
     sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.z += sp.vz * dt;
     if (sp.y < 0.15) { sp.y = 0.15; sp.vy *= -0.45; sp.vx *= 0.65; sp.vz *= 0.65; }
   }
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i]; d.life -= dt;
+    if (d.life <= 0) { debris.splice(i, 1); continue; }
+    d.vy -= 29 * dt;
+    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+    d.rx += d.vrx * dt; d.ry += d.vry * dt; d.rz += d.vrz * dt;
+    const gY = sampleGroundHeight(d.x, d.z, d.y) + 0.12;
+    if (d.y < gY) {
+      d.y = gY;
+      if (Math.abs(d.vy) > 4.2) {
+        d.vy = -d.vy * 0.36;
+        d.vx *= 0.62; d.vz *= 0.62;
+        d.vrx *= 0.65; d.vry *= 0.65; d.vrz *= 0.65;
+      } else {
+        d.vy = 0; d.vx *= 0.80; d.vz *= 0.80;
+        d.vrx *= 0.72; d.vry *= 0.72; d.vrz *= 0.72;
+      }
+    }
+  }
   for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
   for (let i = rings.length - 1; i >= 0; i--) { rings[i].life -= dt; if (rings[i].life <= 0) rings.splice(i, 1); }
   for (let i = shockwaves.length - 1; i >= 0; i--) { shockwaves[i].life -= dt; if (shockwaves[i].life <= 0) shockwaves.splice(i, 1); }
@@ -1309,9 +1550,13 @@ function stepCamera(dt) {
   cam.x += (tx - cam.x) * Math.min(1, dt * 6.5);
   cam.z += (tz - cam.z) * Math.min(1, dt * 6.5);
 
-  if (cam.shakeMag > 0.01) {
-    cam.shakeX = (Math.random() - 0.5) * cam.shakeMag * 1.8;
-    cam.shakeZ = (Math.random() - 0.5) * cam.shakeMag * 1.8;
+  if (cam.zoomPunch > 0.005) cam.zoomPunch *= Math.exp(-6.5 * dt);
+  else cam.zoomPunch = 0;
+
+  if (cam.shakeMag > 0.01 || hitstopJitter > 0.01) {
+    const jMag = Math.max(cam.shakeMag, hitstopJitter);
+    cam.shakeX = (Math.random() - 0.5) * jMag * 1.85;
+    cam.shakeZ = (Math.random() - 0.5) * jMag * 1.85;
     cam.shakeMag *= Math.exp(-13 * dt);
   } else { cam.shakeX = 0; cam.shakeZ = 0; cam.shakeMag = 0; }
 
@@ -1322,9 +1567,10 @@ function stepCamera(dt) {
       ? { h: 48.0, b: 32.0, sx: 14.0, fov: 38 }
       : { h: 23.5, b: 27.5, sx: 13.5, fov: 39 }; // Default 'side38': Heroic ~38° Elevated 3/4 Side View!
 
-  cam.pos[0] += (cam.x + camPreset.sx + cam.shakeX - cam.pos[0]) * Math.min(1, dt * 8.5);
-  cam.pos[1] += (camPreset.h + (player ? player.y * 0.45 : 0) - cam.pos[1]) * Math.min(1, dt * 7);
-  cam.pos[2] += (cam.z + camPreset.b + cam.shakeZ - cam.pos[2]) * Math.min(1, dt * 8.5);
+  const zoomScale = 1.0 - cam.zoomPunch * 0.22;
+  cam.pos[0] += (cam.x + camPreset.sx * zoomScale + cam.shakeX - cam.pos[0]) * Math.min(1, dt * 10);
+  cam.pos[1] += (camPreset.h * zoomScale + (player ? player.y * 0.45 : 0) - cam.pos[1]) * Math.min(1, dt * 8.5);
+  cam.pos[2] += (cam.z + camPreset.b * zoomScale + cam.shakeZ - cam.pos[2]) * Math.min(1, dt * 10);
 
   const lookX = cam.x + cam.shakeX * 0.35;
   const lookY = 1.9 + (player ? player.y * 0.35 : 0);
@@ -1346,7 +1592,7 @@ function stepCamera(dt) {
   const aspect = viewW / Math.max(1, viewH);
   const near = 1.0, far = 380.0;
   engine.setCameraClip(near, far);
-  mat4Perspective(projMat, camPreset.fov * Math.PI / 180, aspect, near, far);
+  mat4Perspective(projMat, (camPreset.fov - cam.zoomPunch * 4.5) * Math.PI / 180, aspect, near, far);
   mat4LookAt(viewMat, cam.pos[0], cam.pos[1], cam.pos[2], lookX, lookY, lookZ, 0, 1, 0);
   mat4Multiply(vpMat, projMat, viewMat);
 }
@@ -1617,6 +1863,19 @@ function render() {
     const col = dr.team === 'player' ? [0.45, 0.92, 1.15] : [1.15, 0.42, 0.32];
     engine.drawMesh(worldMeshes.interceptDrone, mPart, { tint: col, outline: 0 });
   }
+  if (assets.armorShard) {
+    for (const d of debris) {
+      const fade = Math.min(1, (d.life / d.maxLife) * 2.5);
+      const sc = d.scale * (0.45 + 0.55 * fade);
+      mat4Identity(mPart);
+      mat4Translate(mPart, mPart, d.x, d.y, d.z);
+      mat4RotateY(mPart, mPart, d.ry);
+      mat4RotateX(mPart, mPart, d.rx);
+      mat4RotateZ(mPart, mPart, d.rz);
+      mat4Scale(mPart, mPart, sc, sc, sc);
+      engine.drawMesh(assets.armorShard, mPart, { tint: d.tint, outline: 0.015 });
+    }
+  }
   if (modularReady) {
     for (const m of mechs) if (m.alive) drawMechGLB(m);
   }
@@ -1689,14 +1948,26 @@ function render() {
   }
   engine.fxFlush(vpMat, 0, true);
 
-  // 7. Crisp Missile Ignition Dots & Metallic Ricochet Sparks
+  // 7. Crisp Missile Ignition Dots & Velocity-Stretched Metallic Ricochet Sparks!
+  engine.fxReset();
+  for (const sp of sparks) {
+    if (!sp.streak) continue;
+    const k = sp.life / sp.maxLife;
+    const vLen = Math.hypot(sp.vx, sp.vy, sp.vz);
+    if (vLen < 3.5) continue;
+    const tail = Math.min(1.65, vLen * 0.045);
+    const tx = sp.x - (sp.vx / vLen) * tail, ty = sp.y - (sp.vy / vLen) * tail, tz = sp.z - (sp.vz / vLen) * tail;
+    pushBeamQuad(tx, ty, tz, sp.x, sp.y, sp.z, sp.size * 0.36, sp.r, sp.g, sp.b, k * 0.95);
+  }
+  engine.fxFlush(vpMat, 0, true);
+
   engine.fxReset();
   for (const ms of missiles) {
     pushCamBillboard(ms.x, ms.y, ms.z, 0.62, 2.0, 1.15, 0.36, 0.92, -1);
   }
   for (const sp of sparks) {
     const k = sp.life / sp.maxLife;
-    pushCamBillboard(sp.x, sp.y, sp.z, sp.size, sp.r, sp.g, sp.b, k, -1);
+    pushCamBillboard(sp.x, sp.y, sp.z, sp.streak ? sp.size * 0.65 : sp.size, sp.r, sp.g, sp.b, k, -1);
   }
   engine.fxFlush(vpMat, 1, true);
 
@@ -1757,17 +2028,40 @@ function renderHud() {
     if (m.team === 'player') {
       allyMarkers.push({ x: p.x, y: p.y });
     } else if (lockedObj && m.id === lockedObj.id) {
+      const dist = Math.round(Math.hypot(m.x - player.x, m.z - player.z));
       locked = {
-        x: p.x, y: p.y,
-        dist: Math.round(Math.hypot(m.x - player.x, m.z - player.z)),
+        x: p.x, y: p.y, dist,
         alt: Math.max(0, Math.round(m.y - 0.85)),
         hpRatio: m.hp / m.maxHp,
+        staggerRatio: m.staggeredT > 0 ? (m.staggeredT / Math.max(0.1, m.staggerMaxT)) : (m.stagger / Math.max(1, m.maxStagger)),
         staggered: m.staggeredT > 0,
+        staggerTimeLeft: m.staggeredT,
+        canExecute: m.staggeredT > 0 && dist <= 17.5,
       };
     } else {
-      enemyMarkers.push({ x: p.x, y: p.y, hpRatio: m.hp / m.maxHp });
+      enemyMarkers.push({
+        x: p.x, y: p.y,
+        hpRatio: m.hp / m.maxHp,
+        staggered: m.staggeredT > 0,
+        staggerRatio: m.staggeredT > 0 ? (m.staggeredT / Math.max(0.1, m.staggerMaxT)) : (m.stagger / Math.max(1, m.maxStagger)),
+      });
     }
   }
+
+  const bossObj = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss);
+  const boss = bossObj ? {
+    name: bossObj.name,
+    hp: Math.ceil(bossObj.hp), maxHp: Math.ceil(bossObj.maxHp),
+    hpRatio: bossObj.hp / Math.max(1, bossObj.maxHp),
+    staggerRatio: bossObj.staggeredT > 0
+      ? (bossObj.staggeredT / Math.max(0.1, bossObj.staggerMaxT))
+      : (bossObj.stagger / Math.max(1, bossObj.maxStagger)),
+    staggered: bossObj.staggeredT > 0,
+    staggerTimeLeft: bossObj.staggeredT,
+    canExecute: bossObj.staggeredT > 0 && player && Math.hypot(bossObj.x - player.x, bossObj.z - player.z) <= 17.5,
+  } : null;
+
+  const execTarget = player && player.alive ? findStaggerExecutionTarget(player, lockedObj) : null;
 
   const screenPopups = [];
   for (const pop of popups) {
@@ -1776,22 +2070,25 @@ function renderHud() {
   }
 
   drawCombatDemoHud(hudCtx, viewW, viewH, {
-    locked, enemyMarkers, allyMarkers, popups: screenPopups,
+    locked, boss, enemyMarkers, allyMarkers, popups: screenPopups, time,
     player: player ? {
       hp: player.hp, maxHp: player.maxHp,
       boost: player.boost, maxBoost: player.maxBoost,
       alt: Math.max(1, Math.round(player.y + 0.3)),
-      ammo: player.ammo, reserveAmmo: player.reserveAmmo, reloadT: player.reloadT,
-      heAmmo: player.heAmmo, heReserve: player.heReserve,
+      ammo: player.ammo, maxAmmo: player.maxAmmo, reserveAmmo: player.reserveAmmo,
+      reloadT: player.reloadT, reloadDur: player.reloadDur,
+      heAmmo: player.heAmmo, maxHeAmmo: player.maxHeAmmo, heReserve: player.heReserve,
+      heReloadT: player.heReloadT, heReloadDur: player.heReloadDur,
       missiles: player.missiles, droneEnergy: player.droneEnergy,
       empCd: player.empCd, empMaxCd: player.empMaxCd,
+      canExecute: !!execTarget,
     } : null,
     showTelemetry: !settings.minimalHud,
     telemetry: {
       fps: Math.round(fpsSmooth),
       camLabel: settings.cameraMode === 'side38' ? '38°斜侧' : settings.cameraMode === 'close28' ? '28°近景' : '56°斜俯',
       aaaVfx: settings.aaaVolumetricVfx,
-      particles: smokes.length + fireballs.length + sparks.length,
+      particles: smokes.length + fireballs.length + sparks.length + debris.length,
       wreckages: wreckages.length,
       kills: killCount,
     },
@@ -1826,6 +2123,7 @@ function setKey(code, down) {
     }
   }
   else if (down && code === 'KeyH') input.empQueued = true;
+  else if (down && code === 'KeyR') input.reloadQueued = true;
   else if (down && (code === 'Tab' || code === 'KeyO')) cycleLockTarget();
   else if (down && code === 'KeyT') toggleDrawer();
 }
@@ -1895,6 +2193,23 @@ document.getElementById('btn-jump-mesa').onclick = () => {
     addPopup(player.x, player.y + 1.5, player.z, 'HIGH GROUND +6m', '#7ef4ff', true);
   }
 };
+const btnTestStagger = document.getElementById('btn-test-stagger');
+if (btnTestStagger) {
+  btnTestStagger.onclick = () => {
+    audio.unlock();
+    const boss = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss) || getLockedTargetForPlayer();
+    if (boss && player && player.alive) {
+      lockedId = boss.id;
+      const yaw = Math.atan2(boss.x - player.x, boss.z - player.z);
+      player.x = boss.x - Math.sin(yaw) * 11.5;
+      player.z = boss.z - Math.cos(yaw) * 11.5;
+      player.y = Math.max(sampleGroundHeight(player.x, player.z, boss.y) + 0.85, boss.y);
+      boss.stagger = boss.maxStagger - 5;
+      boss.staggeredT = 0;
+      damageMech(boss, 45, player, { staggerDmg: 60, isHeavy: true, hitX: boss.x, hitY: boss.y + 1.3, hitZ: boss.z });
+    }
+  };
+}
 document.getElementById('btn-reset-arena').onclick = () => {
   audio.unlock();
   initBattle(true);
@@ -1925,9 +2240,14 @@ function frame(now) {
   lastT = now;
   if (rawDt > 0.0001) fpsSmooth += (1 / rawDt - fpsSmooth) * 0.08;
 
-  if (hitstop > 0) hitstop = Math.max(0, hitstop - rawDt);
-  else {
-    const scale = slowMo > 0 ? 0.35 : 1.0;
+  if (hitstop > 0) {
+    hitstop = Math.max(0, hitstop - rawDt);
+    // Keep high-frequency kinetic micro-jitter alive during hitstop frames so impacts feel HEAVY, not frozen!
+    stepCamera(rawDt);
+    if (hitstop <= 0) hitstopJitter = 0;
+  } else {
+    hitstopJitter = 0;
+    const scale = slowMo > 0 ? 0.34 : 1.0;
     if (slowMo > 0) slowMo = Math.max(0, slowMo - rawDt);
     const dt = rawDt * scale;
     time += dt;

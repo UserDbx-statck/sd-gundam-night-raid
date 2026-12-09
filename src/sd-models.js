@@ -810,6 +810,16 @@ function buildHalberdTailMesh(gl) {
   return b.upload(gl);
 }
 
+// Jagged 3D Armor Shard Mesh for high-impact ballistic / melee armor plate debris!
+function buildArmorShardMesh(gl) {
+  const b = new MeshBuilder();
+  const base = [0.92, 0.93, 0.95];
+  const inner = [0.18, 0.20, 0.24];
+  b.addBevelBox(0, 0, 0, 0.36, 0.08, 0.52, 0.025, base, 0, 0.14, 0.18, -0.12);
+  b.addBox(0.06, -0.04, -0.05, 0.22, 0.05, 0.26, inner);
+  return b.upload(gl);
+}
+
 export function createSDAssets(gl) {
   const rockLayouts = buildAllRockLayouts(gl);
   return {
@@ -824,6 +834,7 @@ export function createSDAssets(gl) {
     mechRifle: buildHandheldRifleMesh(gl),
     mechBazooka: buildHandheldBazookaMesh(gl),
     halberdTail: buildHalberdTailMesh(gl),
+    armorShard: buildArmorShardMesh(gl),
     beamShield: buildBeamShieldMesh(gl),
     muzzleFlash: buildMuzzleFlashMesh(gl),
     funnel: buildFunnelMesh(gl),
