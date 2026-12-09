@@ -3094,7 +3094,7 @@ function stepSimulation(dt) {
           lab.orbital.tx = player ? player.x : 0;
           lab.orbital.tz = player ? player.z : 0;
           audio.warnBeep();
-          setMissionBanner('⚠ 轨道卫星激光炮锁定！', '限时已过！立刻 [Shift] 闪避红圈冲向绿色撤退门！（可借死光柱蒸发敌机）', '#ff4842', 3.4);
+          setMissionBanner('⚠ 轨道卫星激光炮锁定！', '限时已过！立刻 [Space] 闪避红圈冲向绿色撤退门！（可借死光柱蒸发敌机）', '#ff4842', 3.4);
         }
       } else if (lab.orbital.active) {
         const orb = lab.orbital;
@@ -4833,7 +4833,7 @@ function renderHud() {
       : (bossObj.stagger / Math.max(1, bossObj.maxStagger)),
     staggered: bossObj.staggeredT > 0,
     staggerTimeLeft: bossObj.staggeredT,
-    telegraph: bossObj.bossAct === 'sniper_charge' ? '⚠ 红线狙击蓄力 · [Shift] 闪避' : bossObj.bossAct === 'leap_slam' ? '⚠ 跳斩震地预警 · [Space] 起跳' : null,
+    telegraph: bossObj.bossAct === 'sniper_charge' ? '⚠ 红线狙击蓄力 · [Space] 闪避' : bossObj.bossAct === 'leap_slam' ? '⚠ 跳斩震地预警 · [Shift] 起跳' : null,
     canExecute: bossObj.staggeredT > 0 && player && Math.hypot(bossObj.x - player.x, bossObj.z - player.z) <= 17.5,
   } : null;
 
@@ -4935,12 +4935,12 @@ function setKey(code, down) {
   else if (code === 'KeyS' || code === 'ArrowDown') input.down = down;
   else if (code === 'KeyA' || code === 'ArrowLeft') input.left = down;
   else if (code === 'KeyD' || code === 'ArrowRight') input.right = down;
-  else if (code === 'Space') input.hover = down;
+  else if (code === 'ShiftLeft' || code === 'ShiftRight') input.hover = down;
   else if (code === 'KeyJ') {
     input.attackHeld = down;
     if (down) input.attackQueued = true;
   }
-  else if (down && (code === 'ShiftLeft' || code === 'ShiftRight')) input.dashQueued = true;
+  else if (down && code === 'Space') input.dashQueued = true;
   else if (down && (code === 'KeyK' || code === 'KeyQ')) cyclePlayerWeapon();
   else if (down && code === 'Digit1') switchPlayerWeapon('rifle');
   else if (down && code === 'Digit2') switchPlayerWeapon('cannon');
@@ -5016,7 +5016,7 @@ if (btnTestOrbital) {
     lab.orbital.tx = player ? player.x : 0;
     lab.orbital.tz = player ? player.z : 0;
     audio.warnBeep();
-    setMissionBanner('⚠ 轨道卫星激光炮锁定！', '限时已过！立刻 [Shift] 闪避红圈冲向绿色撤退门！', '#ff4842', 3.4);
+    setMissionBanner('⚠ 轨道卫星激光炮锁定！', '限时已过！立刻 [Space] 闪避红圈冲向绿色撤退门！', '#ff4842', 3.4);
   };
 }
 btnAaaVfx.onclick = () => {
