@@ -236,7 +236,7 @@ function stepAndRender(dt) {
 
   // Pose Evaluation
   let pitch = 0, bank = 0, yOff = 0, torsoYaw = 0;
-  let legWpn = 0, legShd = 0, legSplay = 0;
+  let legWpn = 0, legShd = 0, kneeWpn = 0, kneeShd = 0, legSplay = 0;
   let armPitch = -0.10, armYaw = -0.08, armRoll = 0.02, wristYaw = 0.08, wristPitch = 0.08;
   let shPitch = -0.12, shYaw = 0, shRoll = 0;
   let wingFlare = 0.14, jetOn = false;
@@ -278,9 +278,13 @@ function stepAndRender(dt) {
   } else if (state.pose === 'walk') {
     walkPhase += dt * 7.8;
     const s = Math.sin(walkPhase);
-    yOff = Math.abs(s) * 0.14;
+    const c = Math.cos(walkPhase);
+    yOff = Math.abs(s) * 0.12 - 0.04;
     pitch = 0.14; bank = -s * 0.045; torsoYaw = -s * 0.22;
-    legWpn = s * 0.78; legShd = -s * 0.78;
+    legWpn = s * 0.62; legShd = -s * 0.62;
+    // Articulated knee bend on stride lift!
+    kneeWpn = Math.max(0.06, -c * 0.42 + (s > 0 ? s * 0.35 : 0.08));
+    kneeShd = Math.max(0.06,  c * 0.42 + (s < 0 ? -s * 0.35 : 0.08));
     shPitch = s * 0.50 - 0.10;
     // Tactical combat-ready weapon carry during walk: keeps 6.4m saber & 3.4m cannon cleanly elevated (MIN_Y >= 0.97m)!
     const isLongBlade = effWpn === 'long_saber' || effWpn === 'saber_04' || effWpn === 'saber_03' || effWpn === 'crimson';
@@ -293,7 +297,8 @@ function stepAndRender(dt) {
     }
   } else if (state.pose === 'boost') {
     pitch = 0.48; yOff = 0.45 + Math.sin(time * 5.0) * 0.06;
-    legWpn = 0.88; legShd = 0.72;
+    legWpn = 0.48; legShd = 0.32;
+    kneeWpn = 0.62; kneeShd = 0.46;
     shPitch = 0.24; shYaw = 0.24;
     wingFlare = 0.68; jetOn = true;
     // High-speed flight weapon stabilization: counteracts +0.48 forward body pitch so weapon NEVER clips ground (MIN_Y >= 1.21m)!
@@ -392,7 +397,7 @@ function stepAndRender(dt) {
     hqRenderer.drawHQMecha(
       engine, assets, mRoot, mTorso, state.build, state.colors,
       {
-        legAngWpn: legWpn, legAngShd: legShd, legSplay,
+        legAngWpn: legWpn, legAngShd: legShd, kneeAngWpn: kneeWpn, kneeAngShd: kneeShd, legSplay,
         headYaw: clamp(-torsoYaw * 0.35, -0.35, 0.35),
         headPitch: clamp(-pitch * 0.35, -0.22, 0.22),
         plumeSway: Math.sin(time * 4.2) * 0.08,

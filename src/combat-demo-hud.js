@@ -191,8 +191,9 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 3.4 Top-Left Compact Mission Objective Tracker (3-Phase High-Ground Raid!)
-  if (hud.mission) {
+  // 3.4 Top-Left Compact Mission Objective Tracker (Hidden in Cold Hardcore Video Style for 95% naked screen!)
+  const isHardcore = hud.visualStyle === 'hardcore';
+  if (hud.mission && !isHardcore) {
     const ms = hud.mission;
     const mins = Math.floor((ms.elapsed || 0) / 60);
     const secs = Math.floor((ms.elapsed || 0) % 60);
@@ -217,11 +218,11 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 3.5 GRAND CINEMATIC BIG BOSS BAR (Wide HP + Delayed White Damage Trail + Blue Energy Shield + Golden Stagger!)
+  // 3.5 GRAND CINEMATIC BIG BOSS BAR (Slimmer restrained bar in Cold Hardcore mode, grand wide bar in Anime mode!)
   if (hud.boss) {
     const b = hud.boss;
     const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 16);
-    const bw = Math.min(620 * s, w * 0.50);
+    const bw = isHardcore ? Math.min(340 * s, w * 0.30) : Math.min(620 * s, w * 0.50);
     const bx = (w - bw) * 0.5;
     const by = 16 * s;
     const hasShieldBar = b.maxShield > 0 && b.shield > 0;
@@ -308,8 +309,8 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 3.6 Center-Top Phase Transition / Warning Banner
-  if (hud.mission && hud.mission.bannerText) {
+  // 3.6 Center-Top Phase Transition / Warning Banner (suppressed in Cold Hardcore naked-screen style!)
+  if (hud.mission && hud.mission.bannerText && !isHardcore) {
     const ms = hud.mission;
     const by = hud.boss ? 112 * s : 52 * s;
     ctx.save();
@@ -330,20 +331,22 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 4. Floating Hit Sparks / EMP / Kill Callouts (Ultra subtle & crisp)
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  for (const p of hud.popups || []) {
-    ctx.globalAlpha = p.alpha;
-    ctx.font = `italic 900 ${Math.round((p.big ? 17 : 11.5) * s)}px "DIN Alternate", "SF Mono", monospace`;
-    ctx.lineWidth = 2.6 * s;
-    ctx.strokeStyle = 'rgba(6, 8, 12, 0.88)';
-    ctx.strokeText(p.text, p.x, p.y);
-    ctx.fillStyle = p.color;
-    ctx.fillText(p.text, p.x, p.y);
+  // 4. Floating Hit Sparks / EMP / Kill Callouts (suppressed in Cold Hardcore video-faithful mode!)
+  if (!isHardcore) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const p of hud.popups || []) {
+      ctx.globalAlpha = p.alpha;
+      ctx.font = `italic 900 ${Math.round((p.big ? 17 : 11.5) * s)}px "DIN Alternate", "SF Mono", monospace`;
+      ctx.lineWidth = 2.6 * s;
+      ctx.strokeStyle = 'rgba(6, 8, 12, 0.88)';
+      ctx.strokeText(p.text, p.x, p.y);
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, p.x, p.y);
+    }
+    ctx.restore();
   }
-  ctx.restore();
 
   // 5. BOTTOM-RIGHT VIDEO-STYLE COMPACT MILITARY INSTRUMENT CLUSTER (With Active 3-Weapon Slot Highlight!)
   if (hud.player) {

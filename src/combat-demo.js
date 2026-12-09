@@ -8,7 +8,7 @@
 //  5. High-Mobility 3v3 Squad AI (Drift Skating, Mesa High-Ground Capture, Smoldering Persistent Wreckages)
 
 import {
-  mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4LookAt,
+  mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4Ortho, mat4LookAt,
   mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ,
   projectPoint, clamp, wrapAngle,
 } from './math.js';
@@ -45,6 +45,8 @@ const settings = {
   shockwaveDistortion: true,
   battleMode: '3v3',
   minimalHud: true,
+  visualStyle: 'anime', // 'anime' (二次元燃向) | 'hardcore' (视频冷峻军工风)
+  realtimeShadows: true,
 };
 
 // Load Player's saved 12-slot build + 4-channel custom paint + 13-weapon selection + elemental enchantment!
@@ -143,6 +145,9 @@ function projectileHitsTerrain(px, py, pz) {
 const projMat = mat4Create();
 const viewMat = mat4Create();
 const vpMat = mat4Create();
+const lightProjMat = mat4Create();
+const lightViewMat = mat4Create();
+const lightVpMat = mat4Create();
 const mRoot = mat4Create();
 const mTorso = mat4Create();
 const mPart = mat4Create();
@@ -289,6 +294,7 @@ function makeMech(cfg) {
     moveYaw: cfg.yaw ?? 0, aimYaw: cfg.yaw ?? 0,
     bank: 0, pitch: 0, legSweep: 0, wingOpen: 0.4,
     walkPhase: 0, walkBlend: 0, isBraking: false, brakeT: 0, boostDir: 1,
+    squat: 0, squatVel: 0, crouchT: 0, wasGrounded: true, wasHovering: false,
     fireAimT: 0, recoilKick: 0, heldFirearm: 'rifle', muzzlePos: null,
     handMat: null,
     heldSlot: (() => {
@@ -902,7 +908,7 @@ function fireMissileSalvo(shooter, count = 4, originOverride = null) {
       // Enemy missiles use fair 3.4 rad/s turn rate so a clean lateral [Shift] drift-dash shakes them off!
       turnRate: isEnemy ? 3.4 : 6.8,
       dmg: shooter.isPlayer ? 52 : 22, stagger: 20, splashR: isEnemy ? 3.8 : 5.2,
-      age: 0, life: isEnemy ? 2.3 : 2.6, puffT: 0,
+      age: 0, life: isEnemy ? 2.3 : 2.6, puffT: 0, trail: [],
       col: shooter.team === 'player' ? [0.58, 0.62, 0.66] : [0.56, 0.52, 0.48],
     });
   }
@@ -1207,19 +1213,52 @@ function triggerEmpShockwave(shooter) {
 function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
   const floorY = sampleGroundHeight(m.x, m.z, m.y);
   const baseHoverY = floorY + 0.85;
-  if (hovering) {
-    m.vy += (22 - m.vy * 2.8) * dt;
+  const groundedNow = m.y <= baseHoverY + 0.42;
+
+  // 1. Takeoff Anticipation Crouch: pressing Space while grounded triggers a crisp 0.10s spring-loaded knee crouch!
+  if (hovering && !m.wasHovering && groundedNow && m.crouchT <= 0) {
+    m.crouchT = 0.10;
+    m.squat = Math.max(m.squat, 0.72);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+      pushSmoke(m.x + Math.cos(a) * 0.9, floorY + 0.32, m.z + Math.sin(a) * 0.9, Math.cos(a) * 4.8, 0.5, Math.sin(a) * 4.8, 1.35, 1.8, 0.44, 0.38, 0.30, 0.44, 0.62);
+    }
+  }
+  m.wasHovering = hovering;
+
+  if (m.crouchT > 0) {
+    m.crouchT = Math.max(0, m.crouchT - dt);
+    m.vy = 0;
+    m.y = baseHoverY;
+    if (m.crouchT <= 0 && hovering) {
+      // Spring-loaded jet launch!
+      m.vy = 13.5;
+      m.squatVel = -5.5;
+    }
+  } else if (hovering) {
+    m.vy += (23 - m.vy * 2.6) * dt;
     m.y = Math.min(18.0, m.y + m.vy * dt);
   } else {
     const targetY = m.dashT > 0 ? Math.max(baseHoverY, m.y) : baseHoverY;
     if (m.y > targetY + 0.35) {
-      m.vy -= 30 * dt;
+      m.vy -= 32 * dt;
       m.y += m.vy * dt;
       if (m.y < baseHoverY) {
-        if (m.vy < -9) {
-          for (let i = 0; i < 6; i++) {
-            const a = (i / 6) * Math.PI * 2 + Math.random();
-            pushSmoke(m.x + Math.cos(a) * 1.1, floorY + 0.4, m.z + Math.sin(a) * 1.1, Math.cos(a) * 5.5, 0.8, Math.sin(a) * 5.5, 1.6, 2.0, 0.46, 0.38, 0.30, 0.48, 0.78);
+        // 2. Heavy 10-Ton Landing Impact Squat Compression + 360° Pressurized Desert Sand Wave!
+        const impactSpd = -m.vy;
+        if (impactSpd > 4.2) {
+          const imp = clamp(impactSpd / 20, 0.32, 1.0);
+          m.squat = Math.max(m.squat, imp);
+          m.squatVel = imp * 2.4;
+          const cnt = impactSpd > 10 ? 9 : 6;
+          for (let i = 0; i < cnt; i++) {
+            const a = (i / cnt) * Math.PI * 2 + Math.random() * 0.3;
+            const radSpd = (5.0 + imp * 6.5) * (0.8 + Math.random() * 0.4);
+            pushSmoke(m.x + Math.cos(a) * 1.1, floorY + 0.38, m.z + Math.sin(a) * 1.1, Math.cos(a) * radSpd, 0.75 + imp * 0.9, Math.sin(a) * radSpd, 1.5 + imp * 0.7, 2.2, 0.46, 0.39, 0.31, 0.52, 0.85);
+          }
+          if (m.isPlayer) {
+            addShake(imp * 0.38);
+            if (impactSpd > 8.5) audio.hitImpact(false);
           }
         }
         m.y = baseHoverY; m.vy = 0;
@@ -1230,6 +1269,15 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
     }
   }
 
+  // Damped spring-damper recovery for landing/takeoff knee squat!
+  if (m.crouchT <= 0) {
+    const springF = -42.0 * m.squat - 9.5 * m.squatVel;
+    m.squatVel += springF * dt;
+    m.squat = clamp(m.squat + m.squatVel * dt, 0, 1.15);
+    if (m.squat < 0.008 && Math.abs(m.squatVel) < 0.05) { m.squat = 0; m.squatVel = 0; }
+  }
+  m.wasGrounded = m.y <= baseHoverY + 0.42;
+
   m.prevX = m.x; m.prevZ = m.z;
   m.x += m.vx * dt; m.z += m.vz * dt;
   resolveTerrainCollisions(m);
@@ -1239,20 +1287,20 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
   const fwdVel = m.vx * aimFx + m.vz * aimFz;
   const latVel = m.vx * aimFz - m.vz * aimFx;
 
-  // Detect Reverse Retreat OR Hard Counter-Input Braking!
+  // Detect Reverse Retreat OR Hard Counter-Input Inertia Braking (10-ton drift momentum!)
   const inpLen = Math.hypot(inputX, inputZ);
-  const velDotInp = (spd > 4.5 && inpLen > 0.1) ? ((m.vx * inputX + m.vz * inputZ) / spd) : 1.0;
+  const velDotInp = (spd > 4.2 && inpLen > 0.1) ? ((m.vx * inputX + m.vz * inputZ) / spd) : 1.0;
   const reversing = fwdVel < -3.8 && m.dashT <= 0;
-  const hardBrake = (velDotInp < -0.35 && spd > 6.5) || (m.dashT > 0 && m.boostDir < 0);
-  if (hardBrake) m.brakeT = Math.max(m.brakeT, 0.24);
+  const hardBrake = (velDotInp < -0.25 && spd > 6.0) || (m.dashT > 0 && m.boostDir < 0);
+  if (hardBrake) m.brakeT = Math.max(m.brakeT, 0.28);
   else if (m.brakeT > 0) m.brakeT = Math.max(0, m.brakeT - dt);
   m.isBraking = reversing || m.brakeT > 0;
 
-  // Turn lower body smoothly (when retreating backwards, keep lower body aligned with aim so heels dig forward!)
+  // Turn lower body with heavy mechanical inertia (slip angle during fast drifts!)
   if (reversing) {
-    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(m.aimYaw - m.moveYaw) * Math.min(1, dt * 10));
+    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(m.aimYaw - m.moveYaw) * Math.min(1, dt * 8.5));
   } else if (spd > 2.0) {
-    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(Math.atan2(m.vx, m.vz) - m.moveYaw) * Math.min(1, dt * 9.5));
+    m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(Math.atan2(m.vx, m.vz) - m.moveYaw) * Math.min(1, dt * 7.2));
   } else {
     m.moveYaw = wrapAngle(m.moveYaw + wrapAngle(m.aimYaw - m.moveYaw) * Math.min(1, dt * 6));
   }
@@ -1272,19 +1320,19 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
     // Tactile footstep desert dust puff on each heavy mech step!
     const side = (curStep & 1) === 0 ? 1 : -1;
     const fx = m.x + Math.cos(m.moveYaw) * side * 0.62, fz = m.z - Math.sin(m.moveYaw) * side * 0.62;
-    pushSmoke(fx, floorY + 0.28, fz, -m.vx * 0.15, 0.7, -m.vz * 0.15, 0.85, 1.1, 0.42, 0.36, 0.28, 0.34, 0.55);
+    pushSmoke(fx, floorY + 0.28, fz, -m.vx * 0.15, 0.7, -m.vz * 0.15, 0.95, 1.25, 0.42, 0.36, 0.28, 0.34, 0.58);
   }
 
   const targetPitch = m.dashT > 0
     ? (m.boostDir < 0 ? -0.44 : 0.54)
     : m.isBraking
-      ? -0.34
+      ? -0.36
       : isWalking
         ? 0.12 + Math.abs(Math.sin(m.walkPhase)) * 0.08
         : clamp(fwdVel / 28, -0.32, 0.42);
-  const targetBank = clamp(-latVel / 28, -0.52, 0.52) + (isWalking ? Math.cos(m.walkPhase) * 0.08 * m.walkBlend : 0);
-  m.pitch += (targetPitch - m.pitch) * Math.min(1, dt * 13);
-  m.bank += (targetBank - m.bank) * Math.min(1, dt * 12);
+  const targetBank = clamp(-latVel / 25, -0.56, 0.56) + (isWalking ? Math.cos(m.walkPhase) * 0.08 * m.walkBlend : 0);
+  m.pitch += (targetPitch - m.pitch) * Math.min(1, dt * 11.5);
+  m.bank += (targetBank - m.bank) * Math.min(1, dt * 10.5);
   m.legSweep += (clamp(spd / 22 + (hovering ? 0.38 : 0), 0, 0.95) - m.legSweep) * Math.min(1, dt * 10);
   m.wingOpen += ((hovering || m.dashT > 0 ? 1.25 : m.isBraking ? 0.85 : 0.24 + Math.min(0.42, spd / 28)) - m.wingOpen) * Math.min(1, dt * 10);
 
@@ -1466,8 +1514,9 @@ function stepPlayer(dt) {
   if (hovering) player.boost = Math.max(0, player.boost - 18 * dt);
   else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * regenMul * dt);
 
-  const accel = (player.dashT > 0 ? 44 : 76) * spdMul;
-  const drag = player.dashT > 0 ? 2.5 : 4.6;
+  // Heavy 10-Ton Momentum Drift Physics: real lateral slide inertia when turning or braking at speed!
+  const accel = (player.dashT > 0 ? 40 : 62) * spdMul;
+  const drag = player.dashT > 0 ? 2.15 : (player.isBraking ? 5.2 : 3.25);
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
   player.vx *= damp; player.vz *= damp;
@@ -1846,14 +1895,18 @@ function stepSimulation(dt) {
     }
     ms.x += ms.vx * dt; ms.y += ms.vy * dt; ms.z += ms.vz * dt;
 
-    // Continuous tapering military rocket exhaust trail (starts tight 0.24m -> curls & expands into realistic smoke!)
+    // Continuous world-space smoke core trail + tightly overlapped billowing FBM exhaust clouds (ZERO dotted ball gaps!)
+    if (!ms.trail) ms.trail = [];
+    ms.trail.push({ x: ms.x, y: ms.y, z: ms.z, w: 0.34 });
+    if (ms.trail.length > 14) ms.trail.shift();
+
     ms.puffT -= dt;
     if (ms.puffT <= 0) {
-      ms.puffT = 0.017;
+      ms.puffT = 0.013;
       pushSmoke(
-        ms.x + (Math.random() - 0.5) * 0.08, ms.y + (Math.random() - 0.5) * 0.08, ms.z + (Math.random() - 0.5) * 0.08,
-        0.5 + (Math.random() - 0.5) * 0.5, 0.35 + Math.random() * 0.35, -0.3 + (Math.random() - 0.5) * 0.5,
-        0.26, 1.15, ms.col[0], ms.col[1], ms.col[2], 0.54, 0.92 + Math.random() * 0.25
+        ms.x + (Math.random() - 0.5) * 0.12, ms.y + (Math.random() - 0.5) * 0.12, ms.z + (Math.random() - 0.5) * 0.12,
+        0.4 + (Math.random() - 0.5) * 0.6, 0.32 + Math.random() * 0.35, -0.3 + (Math.random() - 0.5) * 0.6,
+        0.58, 1.48, ms.col[0], ms.col[1], ms.col[2], 0.44, 0.96 + Math.random() * 0.25
       );
     }
 
@@ -2171,11 +2224,13 @@ function drawMechGLB(m) {
   const meleePose = m.meleeT > 0
     ? evalMeleeComboPose(m.meleeStep, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
     : null;
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0);
+  const sq = clamp(m.squat || 0, 0, 1.15);
+  const squatDrop = -sq * 0.32;
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15;
   const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0);
 
   mat4Identity(mRoot);
-  mat4Translate(mRoot, mRoot, m.x, Math.max(0.05, m.y - 0.72 + (meleePose ? meleePose.yOff : 0)) + wBounce, m.z);
+  mat4Translate(mRoot, mRoot, m.x, Math.max(0.04, m.y - 0.72 + squatDrop + (meleePose ? meleePose.yOff : 0)) + wBounce, m.z);
   mat4RotateY(mRoot, mRoot, m.moveYaw);
   mat4RotateZ(mRoot, mRoot, effBank);
   mat4RotateX(mRoot, mRoot, effPitch);
@@ -2247,12 +2302,37 @@ function drawMechGLB(m) {
   mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
   const spd = Math.hypot(m.vx, m.vz);
-  let legAngWpn = 0, legAngShd = 0;
-  if (meleePose) { legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd; }
-  else if (m.isBraking) { legAngWpn = -0.76; legAngShd = -0.62; }
-  else if (m.dashT > 0 && m.boostDir >= 0) { legAngWpn = 0.92; legAngShd = 0.78; }
-  else if (wBlend > 0.08) { legAngWpn = wSin * 0.86; legAngShd = -wSin * 0.86; }
-  else { legAngWpn = m.legSweep * 0.52 + Math.sin(time * 5.0) * 0.04; legAngShd = m.legSweep * 0.36 - Math.sin(time * 5.0) * 0.04; }
+  const wCos = Math.cos(m.walkPhase || 0) * wBlend;
+  const airborne = m.y > sampleGroundHeight(m.x, m.z, m.y) + 1.45;
+  let legAngWpn = 0, legAngShd = 0, kneeAngWpn = 0, kneeAngShd = 0;
+  if (meleePose) {
+    legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd;
+    kneeAngWpn = 0.28; kneeAngShd = 0.36;
+  } else if (m.isBraking) {
+    // Hard braking: front leg braces forward with bent knee digging heels into desert sand!
+    legAngWpn = -0.58; legAngShd = -0.44;
+    kneeAngWpn = 0.42; kneeAngShd = 0.32;
+  } else if ((m.dashT > 0 && m.boostDir >= 0) || airborne) {
+    // Heroic Gundam aerial/boost knee-tuck silhouette!
+    legAngWpn = 0.44; legAngShd = 0.26;
+    kneeAngWpn = 0.64; kneeAngShd = 0.48;
+  } else if (wBlend > 0.08) {
+    legAngWpn = wSin * 0.66; legAngShd = -wSin * 0.66;
+    kneeAngWpn = Math.max(0.06, -wCos * 0.42 + (wSin > 0 ? wSin * 0.34 : 0.08));
+    kneeAngShd = Math.max(0.06,  wCos * 0.42 + (wSin < 0 ? -wSin * 0.34 : 0.08));
+  } else {
+    legAngWpn = m.legSweep * 0.42 + Math.sin(time * 5.0) * 0.04;
+    legAngShd = m.legSweep * 0.28 - Math.sin(time * 5.0) * 0.04;
+    kneeAngWpn = m.legSweep * 0.34;
+    kneeAngShd = m.legSweep * 0.24;
+  }
+  // Overlay true landing-impact / takeoff-crouch knee compression (boots stay planted while knees fold!)
+  if (sq > 0.01 && !airborne) {
+    legAngWpn -= sq * 0.56;
+    legAngShd -= sq * 0.48;
+    kneeAngWpn += sq * 0.96;
+    kneeAngShd += sq * 0.88;
+  }
 
   const b = m.loadout?.build;
   const useFirearm = m.meleeT <= 0 && m.meleeWindowT <= 0 && aiming;
@@ -2268,8 +2348,8 @@ function drawMechGLB(m) {
   m.activeWpnId = activeWpnId;
 
   const anim = {
-    legAngWpn, legAngShd,
-    legSplay: Math.abs(effBank) * 0.22 + (m.isBraking ? 0.16 : 0) + (meleePose ? meleePose.legSplay : 0),
+    legAngWpn, legAngShd, kneeAngWpn, kneeAngShd,
+    legSplay: Math.abs(effBank) * 0.22 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + (meleePose ? meleePose.legSplay : 0),
     headYaw: clamp(-meleeTorsoYaw * 0.45 - walkTorsoTwist * 0.5, -0.35, 0.35),
     headPitch: clamp(-effPitch * 0.35, -0.24, 0.24),
     plumeSway: Math.sin(time * 4.8) * 0.08,
@@ -2338,6 +2418,32 @@ function drawMechGLB(m) {
 
 function render() {
   collectLights();
+
+  // 0. Real-Time 1024x1024 Directional Moonlight Shadow Map Pass (grounds mechs, mesas & rocks with crisp shadows!)
+  if (settings.realtimeShadows) {
+    const sx = cam.x, sz = cam.z;
+    mat4Ortho(lightProjMat, -64, 64, -64, 64, 10, 195);
+    mat4LookAt(lightViewMat, sx - 0.42 * 88, 0.72 * 88, sz - 0.52 * 88, sx, 0, sz, 0, 1, 0);
+    mat4Multiply(lightVpMat, lightProjMat, lightViewMat);
+    engine.beginShadowPass(lightVpMat);
+    for (const ms of MESAS) {
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, ms.x, 0, ms.z); mat4RotateY(mWorld, mWorld, ms.yaw);
+      engine.drawMesh(worldMeshes[ms.mesh], mWorld, { outline: 0 });
+    }
+    for (const rk of ROCK_PROPS) {
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, rk.x, 0, rk.z); mat4RotateY(mWorld, mWorld, rk.yaw);
+      engine.drawMesh(worldMeshes[rk.mesh], mWorld, { outline: 0 });
+    }
+    for (const wk of wreckages) {
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, wk.x, wk.y, wk.z); mat4RotateY(mWorld, mWorld, wk.yaw);
+      engine.drawMesh(worldMeshes.mechWreckage, mWorld, { outline: 0 });
+    }
+    if (modularReady) {
+      for (const m of mechs) if (m.alive) drawMechGLB(m);
+    }
+    engine.endShadowPass();
+  }
+
   engine.beginScene(vpMat, cam.pos);
   engine.drawTerrain(time);
 
@@ -2389,7 +2495,16 @@ function render() {
   }
   engine.fxFlush(vpMat, 1, false);
 
-  // 4. AAA LIT VOLUMETRIC FBM SMOKE, DESERT DUST, WHITE BEAD MISSILE SMOKE & WRECKAGE SOOT PLUMES!
+  // 4.0 Continuous Soft Translucent Missile Exhaust Core Ribbons (eliminates circular dot gaps right behind rockets!)
+  engine.fxReset();
+  for (const ms of missiles) {
+    if (ms.trail && ms.trail.length >= 2) {
+      pushRibbon(ms.trail, ms.col[0] * 0.92, ms.col[1] * 0.92, ms.col[2] * 0.92, 0.52, 0.34);
+    }
+  }
+  engine.fxFlush(vpMat, 0, false);
+
+  // 4. AAA LIT VOLUMETRIC FBM SMOKE, DESERT DUST, SEAMLESS MISSILE SMOKE & WRECKAGE SOOT PLUMES!
   // Back-to-front depth sort for rich cinematic overlap
   smokes.sort((a, b) => {
     const da = (a.x - cam.pos[0]) ** 2 + (a.y - cam.pos[1]) ** 2 + (a.z - cam.pos[2]) ** 2;
@@ -2539,7 +2654,7 @@ function render() {
 
   engine.endSceneAndPost({
     pixelate: false, chroma, flash: screenFlash, slowMo: slowMo > 0 ? 0.5 : 0, time,
-    bloomScale: 0.34,
+    bloomScale: settings.visualStyle === 'hardcore' ? 0.24 : 0.34,
     shockwaves: projShocks,
   });
 }
@@ -2617,6 +2732,7 @@ function renderHud() {
 
   drawCombatDemoHud(hudCtx, viewW, viewH, {
     locked, boss, enemyMarkers, allyMarkers, enemyDroneMarkers, popups: screenPopups, time,
+    visualStyle: settings.visualStyle,
     mission: {
       phase: mission.phase, maxPhase: mission.maxPhase,
       enemiesLeft, elapsed: mission.elapsed,
@@ -2690,6 +2806,7 @@ const btnAaaVfx = document.getElementById('btn-aaa-vfx');
 const btnShockwave = document.getElementById('btn-shockwave');
 const btnBattleMode = document.getElementById('btn-battle-mode');
 const btnHudMode = document.getElementById('btn-hud-mode');
+const btnVisualStyle = document.getElementById('btn-visual-style');
 
 function toggleDrawer() {
   drawer.classList.toggle('collapsed');
@@ -2723,6 +2840,13 @@ btnHudMode.onclick = () => {
   btnHudMode.textContent = settings.minimalHud ? '极简裸屏' : '调试遥测';
   btnHudMode.classList.toggle('on', settings.minimalHud);
 };
+if (btnVisualStyle) {
+  btnVisualStyle.onclick = () => {
+    settings.visualStyle = settings.visualStyle === 'anime' ? 'hardcore' : 'anime';
+    btnVisualStyle.textContent = settings.visualStyle === 'anime' ? '二次元燃向' : '冷峻军工风';
+    btnVisualStyle.classList.toggle('on', settings.visualStyle === 'anime');
+  };
+}
 
 document.getElementById('btn-test-emp').onclick = () => {
   audio.unlock();

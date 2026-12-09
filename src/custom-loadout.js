@@ -287,6 +287,7 @@ export function createHQMechaRenderer(gl) {
 
   const _mArm = mat4Create();
   const _mHand = mat4Create();
+  const _mLeg = mat4Create();
   const _mPart = mat4Create();
 
   function ensureWeaponLoaded(weaponId) {
@@ -410,6 +411,7 @@ export function createHQMechaRenderer(gl) {
 
     const {
       legAngWpn = 0, legAngShd = 0, legSplay = 0,
+      kneeAngWpn = 0, kneeAngShd = 0,
       headPitch = 0, headYaw = 0,
       plumeSway = 0, plumePitch = 0,
       wingFlare = 0.14, wingDrift = 0,
@@ -434,12 +436,27 @@ export function createHQMechaRenderer(gl) {
 
     engine.beginPBRMeshes();
 
-    // 1. Pelvis, Thighs & Independent Boots
+    // 1. Pelvis, Thighs & Hierarchical Knee-Articulated Boots (`mRoot -> mLeg -> mBoot`!)
     drawPart(mRoot, b.pelvis, 'pelvis', 'pelvis', 0, 1.19, -0.02, 0, 0, 0, 0, -0.12, 0);
-    drawPart(mRoot, b.legs, 'legWpn', 'legs', -0.54, 0.93, -0.04, legAngWpn, 0, -legSplay, -0.45, -0.30, 0);
-    drawPart(mRoot, b.legs, 'legShd', 'legs',  0.54, 0.93, -0.04, legAngShd, 0,  legSplay,  0.45, -0.30, 0);
-    drawPart(mRoot, b.boots, 'bootWpn', 'boots', -0.54, 0.93, -0.04, legAngWpn, 0, -legSplay, -0.62, -0.68, 0.10);
-    drawPart(mRoot, b.boots, 'bootShd', 'boots',  0.54, 0.93, -0.04, legAngShd, 0,  legSplay,  0.62, -0.68, 0.10);
+    const drawLegChain = (sideSign, legPart, bootPart, hipAng, kneeAng) => {
+      const hx = sideSign * 0.54, hy = 0.93, hz = -0.04;
+      const kx = sideSign * 0.72, ky = 0.44, kz = -0.03;
+      mat4Translate(_mLeg, mRoot, hx + sideSign * 0.45 * e, hy - 0.30 * e, hz);
+      if (hipAng) mat4RotateX(_mLeg, _mLeg, hipAng);
+      if (legSplay) mat4RotateZ(_mLeg, _mLeg, sideSign * legSplay);
+      mat4Translate(_mLeg, _mLeg, -hx, -hy, -hz);
+      if (b.legs && b.legs !== 'none' && kits[b.legs]) {
+        drawBucketGroup(engine, kits[b.legs].groups, legPart, 'legs', _mLeg, colors, hitFlash, sf('legs'), 'none', timeSec);
+      }
+      if (b.boots && b.boots !== 'none' && kits[b.boots]) {
+        mat4Translate(_mPart, _mLeg, kx + sideSign * 0.17 * e, ky - 0.38 * e, kz + 0.10 * e);
+        if (kneeAng) mat4RotateX(_mPart, _mPart, kneeAng);
+        mat4Translate(_mPart, _mPart, -kx, -ky, -kz);
+        drawBucketGroup(engine, kits[b.boots].groups, bootPart, 'boots', _mPart, colors, hitFlash, sf('boots'), 'none', timeSec);
+      }
+    };
+    drawLegChain(-1, 'legWpn', 'bootWpn', legAngWpn, kneeAngWpn);
+    drawLegChain( 1, 'legShd', 'bootShd', legAngShd, kneeAngShd);
 
     // 2. Torso, Head & Plumes
     drawPart(mTorso, b.torso, 'torso', 'torso', 0, 1.42, -0.03, 0, 0, 0, 0, 0.08, 0);

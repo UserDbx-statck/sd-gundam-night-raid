@@ -14,6 +14,21 @@ const MAX_LIGHTS = 24;
 
 // ─── SHADER SOURCES ──────────────────────────────────────────────────────────
 
+const SHADOW_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+uniform mat4 uLightVP;
+uniform mat4 uModel;
+void main() {
+  gl_Position = uLightVP * uModel * vec4(aPos, 1.0);
+}
+`;
+
+const SHADOW_FS = `#version 300 es
+precision highp float;
+void main() {}
+`;
+
 const MESH_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
@@ -58,8 +73,27 @@ uniform float uOutlineMode;
 uniform int uLightCount;
 uniform vec4 uLightPosRad[${MAX_LIGHTS}]; // xyz = pos, w = radius
 uniform vec4 uLightColInt[${MAX_LIGHTS}]; // rgb = color, a = intensity
+uniform mat4 uLightVP;
+uniform sampler2D uShadowTex;
+uniform float uUseShadow;
 
 out vec4 fragColor;
+
+float sampleMeshShadow(vec3 wp, vec3 N) {
+  if (uUseShadow < 0.5) return 1.0;
+  vec4 lp = uLightVP * vec4(wp + N * 0.24, 1.0);
+  vec3 sc = lp.xyz / max(0.0001, lp.w) * 0.5 + 0.5;
+  if (sc.x < 0.01 || sc.x > 0.99 || sc.y < 0.01 || sc.y > 0.99 || sc.z > 0.99) return 1.0;
+  float texel = 1.0 / 1024.0;
+  float lit = 0.0;
+  for (int ox = -1; ox <= 1; ox += 2) {
+    for (int oy = -1; oy <= 1; oy += 2) {
+      float d = texture(uShadowTex, sc.xy + vec2(float(ox), float(oy)) * texel * 1.35).r;
+      lit += (sc.z - 0.0045 <= d) ? 1.0 : 0.0;
+    }
+  }
+  return mix(0.42, 1.0, lit * 0.25);
+}
 
 void main() {
   if (uOutlineMode > 0.5) {
@@ -96,9 +130,10 @@ void main() {
   float specBroad = pow(ndh, 12.0) * 0.12 * metalHint;
 
   // Deep moody night ambient (keeps dark basalt rocks dark & white SD Gundam crisp!)
+  float sh = sampleMeshShadow(vWorldPos, N);
   vec3 ambient = mix(vec3(0.014, 0.020, 0.034), vec3(0.048, 0.066, 0.102), N.y * 0.5 + 0.5);
   vec3 specTint = mix(vec3(0.38, 0.50, 0.70), albedo * 0.65 + vec3(0.45, 0.58, 0.78), metalHint * 0.55);
-  vec3 col = albedo * (ambient + vec3(0.29, 0.37, 0.52) * (diffBand + celBoost)) + specTint * (specTight + specBroad);
+  vec3 col = albedo * (ambient + vec3(0.29, 0.37, 0.52) * (diffBand + celBoost) * sh) + specTint * (specTight + specBroad) * sh;
 
   // Crisp Fresnel rim light so dark mechs & rocks silhouette sharply against dark night terrain!
   float rim = pow(1.0 - max(0.0, dot(N, V)), 3.2);
@@ -356,6 +391,9 @@ in vec2 vUV;
 uniform sampler2D uAlbedoTex;
 uniform sampler2D uNormalTex;
 uniform sampler2D uDecalTex;
+uniform sampler2D uShadowTex;
+uniform mat4 uLightVP;
+uniform float uUseShadow;
 uniform vec3 uCamPos;
 uniform vec2 uArenaHalf;
 uniform vec2 uDecalCenter;
@@ -457,8 +495,29 @@ void main() {
   vec3 Hmoon = normalize(Lmoon + V);
   float moonSpec = pow(max(0.0, dot(N, Hmoon)), 34.0) * (1.0 - scorch) * 0.09 * specMul;
 
-  vec3 col = baseCol * biomeTint * (vec3(0.022, 0.030, 0.046) + vec3(0.068, 0.084, 0.114) * moonDiff)
-           + vec3(0.12, 0.16, 0.24) * moonSpec + biomeEmission;
+  // Real-time 4-tap PCF Directional Shadow Map (grounds mechs, mesas & rocks with crisp night shadows!)
+  float sh = 1.0;
+  if (uUseShadow > 0.5) {
+    vec4 lp = uLightVP * vec4(vWorldPos + vec3(0.0, 0.12, 0.0), 1.0);
+    vec3 sc = lp.xyz / max(0.0001, lp.w) * 0.5 + 0.5;
+    if (sc.x > 0.01 && sc.x < 0.99 && sc.y > 0.01 && sc.y < 0.99 && sc.z < 0.99) {
+      float texel = 1.0 / 1024.0;
+      float lit = 0.0;
+      for (int ox = -1; ox <= 1; ox += 2) {
+        for (int oy = -1; oy <= 1; oy += 2) {
+          float d = texture(uShadowTex, sc.xy + vec2(float(ox), float(oy)) * texel * 1.5).r;
+          lit += (sc.z - 0.0018 <= d) ? 1.0 : 0.0;
+        }
+      }
+      // Smooth edge fade near shadow frustum boundary
+      float edge = min(min(sc.x, 1.0 - sc.x), min(sc.y, 1.0 - sc.y));
+      float fade = smoothstep(0.01, 0.09, edge);
+      sh = mix(1.0, mix(0.32, 1.0, lit * 0.25), fade);
+    }
+  }
+
+  vec3 col = baseCol * biomeTint * (vec3(0.022, 0.030, 0.046) * (0.68 + 0.32 * sh) + vec3(0.068, 0.084, 0.114) * moonDiff * sh)
+           + vec3(0.12, 0.16, 0.24) * moonSpec * sh + biomeEmission;
 
   col += vec3(2.8, 0.72, 0.18) * glowEmber;
 
@@ -578,25 +637,29 @@ float computeSoftDepth(float fadeRange) {
 
 void main() {
   if (uMode == 3) {
-    // AAA Lit Volumetric FBM Smoke / Sand Dust / Bead Missile Smoke
+    // AAA Domain-Warped Lit Volumetric FBM Smoke / Sand Dust / Seamless Missile Plume (eliminates circular dot edges!)
     float seed = floor(vUV.x);
     vec2 luv = vec2(vUV.x - seed, vUV.y);
     vec2 d = luv * 2.0 - 1.0;
     float r = length(d);
     if (r > 1.0) discard;
 
-    float ang = seed * 1.37 + uTime * (0.28 + fract(seed * 0.19) * 0.25) * (mod(seed, 2.0) < 0.5 ? 1.0 : -1.0);
+    float ang = seed * 1.37 + uTime * (0.24 + fract(seed * 0.19) * 0.22) * (mod(seed, 2.0) < 0.5 ? 1.0 : -1.0);
     float cs = cos(ang), sn = sin(ang);
     vec2 rp = mat2(cs, -sn, sn, cs) * d;
-    float n = fbm(rp * 2.35 + vec2(seed * 3.1, -uTime * 0.35));
-    float mask = smoothstep(1.0, 0.24, r + (n - 0.52) * 0.58);
-    if (mask < 0.02) discard;
+    // Domain-warp turbulence makes overlapping puffs merge into continuous curling clouds!
+    float w1 = fbm(rp * 1.85 + vec2(seed * 2.3, -uTime * 0.28));
+    vec2 warped = rp * 2.15 + vec2((w1 - 0.5) * 0.85, (w1 - 0.5) * 0.65);
+    float n = fbm(warped + vec2(seed * 3.7, -uTime * 0.42));
+    float mask = smoothstep(0.98, 0.14, r + (n - 0.50) * 0.72);
+    mask *= mask * (3.0 - 2.0 * mask);
+    if (mask < 0.015) discard;
 
     // Volumetric pseudo-normal for directional moonlight + 24 dynamic point lights!
-    vec3 N = normalize(vec3(d.x * 0.72 + (n - 0.5) * 0.5, 0.78, d.y * 0.72));
+    vec3 N = normalize(vec3(d.x * 0.68 + (n - 0.5) * 0.65, 0.82, d.y * 0.68 + (w1 - 0.5) * 0.45));
     vec3 Lmoon = normalize(vec3(-0.42, 0.72, -0.52));
-    float moonDiff = 0.52 + 0.48 * max(0.0, dot(N, Lmoon));
-    vec3 lit = vCol.rgb * (0.34 + 0.66 * moonDiff) * (0.82 + 0.36 * n);
+    float moonDiff = 0.46 + 0.54 * max(0.0, dot(N, Lmoon));
+    vec3 lit = vCol.rgb * (0.30 + 0.70 * moonDiff) * (0.76 + 0.44 * n);
 
     for (int i = 0; i < ${MAX_LIGHTS}; i++) {
       if (i >= uLightCount) break;
@@ -1017,6 +1080,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     return { prog, u };
   }
 
+  const shadowProg = createProg(SHADOW_VS, SHADOW_FS);
   const meshProg = createProg(MESH_VS, MESH_FS);
   const pbrProg = createProg(PBR_GLB_VS, PBR_GLB_FS);
   const terrainProg = createProg(TERRAIN_VS, TERRAIN_FS);
@@ -1024,6 +1088,25 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   const bloomExtractProg = createProg(QUAD_VS, BLOOM_EXTRACT_FS);
   const blurProg = createProg(QUAD_VS, BLUR_FS);
   const compositeProg = createProg(QUAD_VS, COMPOSITE_FS);
+
+  // 1024x1024 Real-Time Directional Shadow Map FBO
+  const SHADOW_SIZE = 1024;
+  const shadowTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const shadowFBO = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let inShadowPass = false;
+  let hasShadowMap = false;
+  const curLightVP = new Float32Array(16);
 
   // Fullscreen empty VAO for post passes
   const emptyVAO = gl.createVertexArray();
@@ -1490,6 +1573,27 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.cullFace(gl.BACK);
   }
 
+  function beginShadowPass(lightVP) {
+    curLightVP.set(lightVP);
+    inShadowPass = true;
+    hasShadowMap = true;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFBO);
+    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.useProgram(shadowProg.prog);
+    gl.uniformMatrix4fv(shadowProg.u.uLightVP, false, curLightVP);
+  }
+
+  function endShadowPass() {
+    inShadowPass = false;
+    gl.enable(gl.CULL_FACE);
+    gl.bindVertexArray(null);
+  }
+
   function drawTerrain(timeSec = 0) {
     curTimeSec = timeSec;
     gl.useProgram(terrainProg.prog);
@@ -1504,6 +1608,8 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.uniform1i(terrainProg.u.uLightCount, lightCount);
     gl.uniform4fv(terrainProg.u.uLightPosRad, lightPosRad);
     gl.uniform4fv(terrainProg.u.uLightColInt, lightColInt);
+    if (terrainProg.u.uLightVP !== undefined) gl.uniformMatrix4fv(terrainProg.u.uLightVP, false, curLightVP);
+    if (terrainProg.u.uUseShadow !== undefined) gl.uniform1f(terrainProg.u.uUseShadow, hasShadowMap ? 1.0 : 0.0);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, albedoTex);
@@ -1514,6 +1620,11 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, decalTex);
     gl.uniform1i(terrainProg.u.uDecalTex, 2);
+    if (terrainProg.u.uShadowTex !== undefined) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.uniform1i(terrainProg.u.uShadowTex, 3);
+    }
 
     gl.bindVertexArray(groundVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -1521,18 +1632,33 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   }
 
   function beginMeshes() {
+    if (inShadowPass) return;
     gl.useProgram(meshProg.prog);
     gl.uniformMatrix4fv(meshProg.u.uVP, false, curVP);
     gl.uniform3fv(meshProg.u.uCamPos, curCamPos);
     gl.uniform1i(meshProg.u.uLightCount, lightCount);
     gl.uniform4fv(meshProg.u.uLightPosRad, lightPosRad);
     gl.uniform4fv(meshProg.u.uLightColInt, lightColInt);
+    if (meshProg.u.uLightVP !== undefined) gl.uniformMatrix4fv(meshProg.u.uLightVP, false, curLightVP);
+    if (meshProg.u.uUseShadow !== undefined) gl.uniform1f(meshProg.u.uUseShadow, hasShadowMap ? 1.0 : 0.0);
+    if (meshProg.u.uShadowTex !== undefined) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+      gl.uniform1i(meshProg.u.uShadowTex, 3);
+    }
   }
 
   function drawMesh(mesh, modelMat, opts = {}) {
+    const alpha = opts.alpha ?? 1;
+    if (inShadowPass) {
+      if (alpha < 0.99 || !mesh || !mesh.count) return;
+      gl.bindVertexArray(mesh.vao);
+      gl.uniformMatrix4fv(shadowProg.u.uModel, false, modelMat);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+      return;
+    }
     const tint = opts.tint || [1, 1, 1];
     const flash = opts.flash || 0;
-    const alpha = opts.alpha ?? 1;
     const outline = opts.outline || 0;
     const doubleSided = !!opts.doubleSided;
 
@@ -1572,6 +1698,7 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
   }
 
   function beginPBRMeshes() {
+    if (inShadowPass) return;
     gl.useProgram(pbrProg.prog);
     gl.uniformMatrix4fv(pbrProg.u.uVP, false, curVP);
     gl.uniform3fv(pbrProg.u.uCamPos, curCamPos);
@@ -1582,9 +1709,16 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
 
   function drawPBRMesh(bucket, modelMat, opts = {}) {
     if (!bucket || !bucket.indexCount) return;
+    const alpha = opts.alpha ?? 1;
+    if (inShadowPass) {
+      if (alpha < 0.99) return;
+      gl.bindVertexArray(bucket.vao);
+      gl.uniformMatrix4fv(shadowProg.u.uModel, false, modelMat);
+      gl.drawElements(gl.TRIANGLES, bucket.indexCount, gl.UNSIGNED_INT, 0);
+      return;
+    }
     const tint = opts.tint || [1, 1, 1];
     const flash = opts.flash || 0;
-    const alpha = opts.alpha ?? 1;
     const colorReplace = opts.colorReplace || [0, 0, 0, 0];
     const pbrOverride = opts.pbrOverride || [0, 0, 0];
     const emissiveBoost = opts.emissiveBoost || 0;
@@ -1698,6 +1832,8 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     arenaH,
     resize,
     setLights,
+    beginShadowPass,
+    endShadowPass,
     beginScene,
     drawTerrain,
     beginMeshes,
