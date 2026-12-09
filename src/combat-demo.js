@@ -1129,11 +1129,15 @@ function damageMech(target, dmg, attacker, opts = {}) {
   // - Rifle:  Strong vs HP (1.38x), Weak vs Shield (0.45x)
   // - Cannon: Shreds Shield (2.35x), Moderate vs HP (0.85x)
   // - Melee:  Strong vs BOTH Shield (1.65x) AND HP (1.45x)!
-  // High-ground mesa advantage (+20% shield dmg when shooting from elevated mesa!) + Skill-Triggered Chips!
-  const attackerHighGround = attacker && attacker.y > 4.2 && attacker.y > target.y + 2.2;
-  const hgShieldBonus = attackerHighGround ? (lab.chips.has('highground_plunge') ? 1.55 : 1.20) : 1.0;
-  const shieldMul = (weaponKind === 'cannon' ? 2.35 : weaponKind === 'melee' ? 1.65 : weaponKind === 'rifle' ? 0.45 : 1.25) * hgShieldBonus;
-  const hpMul     = weaponKind === 'rifle'  ? 1.38 : weaponKind === 'melee' ? 1.45 : weaponKind === 'cannon' ? 0.85 : 1.0;
+  // High-Ground & Hull-Down Tactical Advantage:
+  // 1) Shooting DOWN from Mesa/Air (>2m higher) deals +25% shield dmg (+55% with highground_plunge chip!)
+  // 2) Standing on a Mesa/High-Ground (>2m above attacker) grants 35% Hull-Down damage mitigation!
+  const attackerHighGround = attacker && attacker.y > 4.0 && attacker.y > target.y + 2.0;
+  const targetHighGround = attacker && target.y > 4.0 && target.y > attacker.y + 2.0;
+  const hgShieldBonus = attackerHighGround ? (lab.chips.has('highground_plunge') ? 1.55 : 1.25) : 1.0;
+  const hgCoverMit = targetHighGround ? 0.65 : 1.0;
+  const shieldMul = (weaponKind === 'cannon' ? 2.35 : weaponKind === 'melee' ? 1.65 : weaponKind === 'rifle' ? 0.45 : 1.25) * hgShieldBonus * hgCoverMit;
+  const hpMul     = (weaponKind === 'rifle'  ? 1.38 : weaponKind === 'melee' ? 1.45 : weaponKind === 'cannon' ? 0.85 : 1.0) * hgCoverMit;
 
   let hitShield = false;
   let shieldBroken = false;
@@ -2454,10 +2458,12 @@ function stepPlayer(dt) {
   else if (iLen > 0) targetYaw = Math.atan2(ix, iz);
   if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
-  // Dash Boost-Skate ([Shift]) — Detects Just-Evade Bullet-Time + EXVS Boost-Cancel!
+  // Dash Boost-Skate & High-Altitude Air-Dash ([Space]) — Works effortlessly on Ground, Mesa & High Air!
   if (input.dashQueued) {
     input.dashQueued = false;
-    if (player.dashCd <= 0 && player.boost >= 16) {
+    const isAirborneNow = player.y > sampleGroundHeight(player.x, player.z, player.y) + 1.8;
+    const dashCost = isAirborneNow ? 10 : 14;
+    if (player.dashCd <= 0 && player.boost >= 8) {
       const didJustEvade = tryTriggerJustEvade();
       player.meleeT = 0;
       player.iaidoCharging = false;
@@ -2466,12 +2472,14 @@ function stepPlayer(dt) {
       player.iaidoChimed = false;
       player.dashMeleeWindowT = 0.44;
       const cdMul = lab.modules.propulsion >= 1 ? 0.85 : 1.0;
-      player.boost -= didJustEvade ? 0 : 16;
-      player.dashT = 0.36; player.dashCd = 0.56 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
+      player.boost = Math.max(0, player.boost - (didJustEvade ? 0 : dashCost));
+      player.dashT = 0.36; player.dashCd = 0.48 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
       const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
       const align = dx * Math.sin(player.aimYaw) + dz * Math.cos(player.aimYaw);
       player.boostDir = align < -0.35 ? -1 : 1;
-      player.vx = dx * 28.5; player.vz = dz * 28.5;
+      const airMul = isAirborneNow ? 1.18 : 1.0;
+      player.vx = dx * 28.5 * airMul; player.vz = dz * 28.5 * airMul;
+      if (isAirborneNow) player.vy = 0; // Crisp horizontal high-altitude Air-Dash cut!
       player.moveYaw = player.boostDir < 0 ? player.aimYaw : Math.atan2(dx, dz);
       if (!didJustEvade) audio.boostDash();
 
@@ -2634,12 +2642,12 @@ function stepPlayer(dt) {
     if (player.empCd <= 0) triggerEmpShockwave(player);
   }
 
-  // Weighty Tactical Movement (scaled smoothly by equipped Crimson mobility & boost parts!)
+  // Weighty Tactical Movement (lower hover drain 12/s so you ALWAYS have Boost left for High-Altitude [Space] Air-Dash!)
   const hovering = input.hover && player.boost > 2;
   const regenMul = player.stats?.boostRegenMul || 1.0;
   const spdMul = player.stats?.speedMul || 1.0;
-  if (hovering) player.boost = Math.max(0, player.boost - 18 * dt);
-  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * regenMul * dt);
+  if (hovering) player.boost = Math.max(0, player.boost - 12 * dt);
+  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 34 * regenMul * dt);
 
   // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics (gliding mass + real drift brake, ZERO twitchy tiny steps!)
   const accel = (player.dashT > 0 ? 28 : player.iaidoCharging ? 20 : 42) * spdMul;
@@ -4897,6 +4905,12 @@ function renderHud() {
       hp: player.hp, maxHp: player.maxHp,
       boost: player.boost, maxBoost: player.maxBoost,
       alt: Math.max(1, Math.round(player.y + 0.3)),
+      altTier: (() => {
+        const gY = sampleGroundHeight(player.x, player.z, player.y);
+        if (player.y > gY + 2.2) return 'air';
+        if (gY >= 3.5) return 'mesa';
+        return 'low';
+      })(),
       ammo: player.ammo, maxAmmo: player.maxAmmo, reserveAmmo: player.reserveAmmo,
       reloadT: player.reloadT, reloadDur: player.reloadDur,
       heAmmo: player.heAmmo, maxHeAmmo: player.maxHeAmmo, heReserve: player.heReserve,
@@ -4960,7 +4974,7 @@ function setKey(code, down) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) e.preventDefault();
   if (!e.repeat) setKey(e.code, true);
 });
 window.addEventListener('keyup', (e) => setKey(e.code, false));

@@ -496,9 +496,10 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
 
     // Row 1: Altitude (`▲ 12m`) + Drone (`[I]`) + Missiles (`[U]`) compact telemetry
     ctx.textAlign = 'left';
-    ctx.font = `900 ${Math.round(10 * s)}px "SF Mono", monospace`;
-    ctx.fillStyle = pl.alt >= 4 ? '#7ef4ff' : 'rgba(225, 238, 248, 0.85)';
-    ctx.fillText(`▲${String(pl.alt).padStart(2, ' ')}m`, sx, baseY + 12 * s);
+    ctx.font = `900 ${Math.round(10 * s)}px "SF Mono", "PingFang SC", monospace`;
+    const tierTag = pl.altTier === 'air' ? '高空' : pl.altTier === 'mesa' ? '制高' : '低空';
+    ctx.fillStyle = pl.altTier === 'air' ? '#7ef4ff' : pl.altTier === 'mesa' ? '#6effb8' : 'rgba(225, 238, 248, 0.85)';
+    ctx.fillText(`▲${String(pl.alt).padStart(2, ' ')}m ${tierTag}`, sx - 18 * s, baseY + 12 * s);
 
     drawWeaponIcon(ctx, 'missile', sx + 44 * s, baseY + 10 * s, 0.78 * s, pl.missiles > 0 ? '#d8ecff' : '#6c7c8c');
     ctx.fillStyle = pl.missiles > 0 ? '#d8ecff' : '#ff6a52';
