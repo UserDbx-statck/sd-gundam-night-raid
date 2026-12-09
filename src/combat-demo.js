@@ -45,7 +45,7 @@ const settings = {
   cameraMode: 'side38',
   aaaVolumetricVfx: true,
   shockwaveDistortion: true,
-  battleMode: '3v3',
+  battleMode: 'solo', // Pure Solo Hardcore (ZERO AI wingmen by default!)
   minimalHud: true,
   visualStyle: 'anime', // 'anime' (二次元燃向) | 'hardcore' (视频冷峻军工风)
   realtimeShadows: true,
@@ -371,7 +371,7 @@ function makeMech(cfg) {
     swapT: 0, swapDur: 0.26, swapToKind: 'rifle', swapFromWpn: null, swapLatched: true,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000, hpTrail: cfg.hp ?? 1000, hpTrailDelay: 0,
     shield: cfg.shield ?? 0, maxShield: cfg.maxShield ?? cfg.shield ?? 0,
-    stagger: 0, maxStagger: cfg.isBoss ? 240 : 135, staggeredT: 0, staggerMaxT: 3.6, staggerSparkT: 0, chillT: 0, chillFxT: 0, burnT: 0, burnTickT: 0, burnOwner: null,
+    stagger: 0, maxStagger: cfg.isBoss ? 360 : (cfg.role === 'bastion' ? 200 : 145), staggeredT: 0, staggerMaxT: 3.4, staggerSparkT: 0, chillT: 0, chillFxT: 0, burnT: 0, burnTickT: 0, burnOwner: null,
     boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
     // Finite tactical ammo (resupplied via melee kills, stagger executions, and phase airdrops!)
     ammo: 30, maxAmmo: 30, reserveAmmo: 150, reloadT: 0, reloadDur: 1.25,
@@ -380,7 +380,8 @@ function makeMech(cfg) {
     droneEnergy: 40, maxDroneEnergy: 40, droneCd: 0,
     empCd: 0, empMaxCd: cfg.empMaxCd ?? 4.5,
     fireCd: 0, dashT: 0, dashCd: 0, iframeT: 0,
-    meleeT: 0, meleeDur: 0.30, meleeStep: 0, meleeMove: 'combo_1', meleeCancelAt: 0.50, meleeWindowT: 0,
+    meleeT: 0, meleeDur: 0.30, meleeStep: 0, meleeMove: 'combo_1', meleeCancelAt: 0.78, meleeWindowT: 0,
+    meleeRecoverCd: 0, meleeHitsTaken: 0, meleeHitsDecayT: 0,
     meleeEventsDone: 0, meleeTargetId: -1, meleeYaw: cfg.yaw ?? 0,
     iaidoHoldT: 0, iaidoCharging: false, iaidoCharge: 0, iaidoChimed: false,
     dashMeleeWindowT: 0,
@@ -435,19 +436,19 @@ function applyLabyrinthModulesToPlayer() {
     b.shield = 'crimson';
   }
 
-  // Recompute balanced stats (strictly controlled scaling — skill chips do the heavy lifting!)
+  // Recompute balanced stats — TRUE Lv.0 Recruit baseline so Room 1 feels tense & SP upgrades feel earned!
   const baseStats = computeLoadoutStats(b);
-  baseStats.meleeDmgMul *= (1 + wLv * 0.08);
-  baseStats.rangedDmgMul *= (1 + wLv * 0.08);
-  baseStats.cannonDmgMul *= (1 + wLv * 0.08);
-  baseStats.staggerMul *= (1 + wLv * 0.07);
+  baseStats.meleeDmgMul = 0.58 + wLv * 0.11;
+  baseStats.rangedDmgMul = 0.72 + wLv * 0.10;
+  baseStats.cannonDmgMul = 0.78 + wLv * 0.10;
+  baseStats.staggerMul = 0.72 + wLv * 0.08;
   player.stats = baseStats;
 
   const newMaxBoost = Math.round(100 + mods.propulsion * 30);
   player.maxBoost = newMaxBoost;
   player.boost = Math.min(newMaxBoost, player.boost + 25);
 
-  const newMaxHp = Math.round((baseStats.maxHp || 1000) + mods.defense * 220);
+  const newMaxHp = Math.round(780 + mods.defense * 220);
   const hpGain = Math.max(0, newMaxHp - player.maxHp);
   player.maxHp = newMaxHp;
   player.hp = Math.min(newMaxHp, player.hp + hpGain);
@@ -669,16 +670,22 @@ function initBattle(clearField = true, startPhase = 1) {
 
   elemVfx.clear();
   const latestSaved = loadSavedLoadout();
-  // Start Room 1 with Tier-I weapons (upgrading live via SP in Field Hangar!) while preserving user's paint & element!
-  const runBuild = { ...latestSaved.build };
+  // Room 1 starts as a TRUE Lv.0 Standard Recruit (only preserving player's custom paint & element!).
+  // Wings, Shield & Tier II-IV weapons MUST be earned via SP upgrades in the Field Hangar!
+  const runBuild = {
+    ...latestSaved.build,
+    backpack: 'standard',
+    wings: 'none',
+    shield: 'none',
+    rifleId: 'rifle_01',
+    cannonId: 'cannon_01',
+    meleeId: 'saber_01',
+    weapon: 'rifle_01',
+  };
   if (startPhase >= 3) {
-    // Quick Boss Test button gives Lv.3 weapons + Wings + Shield so Boss duel feels epic immediately!
-    lab.modules = { weapon: 4, propulsion: 2, defense: 2, firecontrol: 1 };
+    // Quick Boss Test gives a balanced mid-run Lv.2 build (NOT Lv.4 god gear!) so the Boss duel is genuinely tense!
+    lab.modules = { weapon: 2, propulsion: 1, defense: 1, firecontrol: 1 };
     lab.chips.add('evade_iaido');
-    lab.chips.add('perfect_iaido');
-  } else {
-    runBuild.wings = 'none';
-    runBuild.shield = 'none';
   }
   const pStats = computeLoadoutStats(runBuild);
   player = makeMech({
@@ -686,11 +693,13 @@ function initBattle(clearField = true, startPhase = 1) {
     loadout: { build: runBuild, colors: latestSaved.colors },
     stats: pStats,
     x: -16, y: 0.9, z: 26, yaw: Math.PI * 0.92,
-    hp: pStats.maxHp, maxBoost: 100, empMaxCd: 4.5,
+    hp: 780, maxBoost: 100, empMaxCd: 5.0,
   });
+  player.heldSlot = 'rifle';
   mechs.push(player);
   applyLabyrinthModulesToPlayer();
 
+  // Pure Solo Hardcore by default! Only spawn AI wingmen if user explicitly switches to '3v3' in [T] drawer!
   if (settings.battleMode === '3v3') {
     mechs.push(makeMech({
       team: 'player', name: 'WING-COBALT', loadout: ALLY_LOADOUT_A,
@@ -1233,16 +1242,46 @@ function damageMech(target, dmg, attacker, opts = {}) {
     }
   }
 
-  // BOSS PHASE 2 OVERDRIVE at <= 50% HP: Regenerates energy shield + roars shockwave!
-  if (target.isBoss && target.bossPhase === 1 && target.hp > 0 && target.hp <= target.maxHp * 0.50) {
+  // BOSS PHASE 2 OVERDRIVE at <= 55% HP: Regenerates energy shield + roars shockwave + pushes player back!
+  if (target.isBoss && target.bossPhase === 1 && target.hp > 0 && target.hp <= target.maxHp * 0.55) {
     target.bossPhase = 2;
     target.shield = Math.round(target.maxShield * 0.65);
     target.bossAct = null;
-    target.bossSpecCd = 1.6;
+    target.bossSpecCd = 1.4;
+    if (player && player.alive && Math.hypot(player.x - target.x, player.z - target.z) < 16) {
+      const pdx = player.x - target.x, pdz = player.z - target.z, pd = Math.hypot(pdx, pdz) || 1;
+      player.vx = (pdx / pd) * 28; player.vz = (pdz / pd) * 28;
+    }
     spawnShockwave(target.x, target.y + 1.3, target.z, 17.0, 0.028, [3.0, 0.42, 0.30], 0.42, true, 0.45, false);
     setMissionBanner('OVERDRIVE // 赤曜领主狂暴二阶段', '能量护盾再生！切重炮 [2] 或太刀 [3] 碎盾！', '#ff5442', 3.2);
     audio.spaBurst();
     addShake(1.2);
+  }
+
+  // ANTI-STUNLOCK HYPER-ARMOR COUNTER: Boss / Samurai / Bastion breaks out after 3 consecutive melee hits!
+  if (isMelee && !isExecution && target.team === 'enemy' && target.staggeredT <= 0 && target.hp > 0 &&
+      (target.isBoss || target.role === 'samurai' || target.role === 'bastion')) {
+    target.meleeHitsTaken = (target.meleeHitsTaken || 0) + 1;
+    target.meleeHitsDecayT = 1.8;
+    if (target.meleeHitsTaken >= 3 && !target.bossAct) {
+      target.meleeHitsTaken = 0;
+      const counterYaw = attacker ? Math.atan2(attacker.x - target.x, attacker.z - target.z) : target.aimYaw;
+      // Backstep out of melee spam & cue an instant Golden-Glint Parryable Counter-Cleave!
+      target.vx = -Math.sin(counterYaw) * 22;
+      target.vz = -Math.cos(counterYaw) * 22;
+      target.bossAct = 'parry_cleave';
+      target.bossActDur = 0.58;
+      target.bossActT = 0.58;
+      target.bossActYaw = counterYaw;
+      target.parryWinT = 0.54;
+      spawnSparks(target.x, target.y + (target.isBoss ? 3.2 : 2.0), target.z, 14, [3.2, 2.4, 0.55], 18, true);
+      audio.warnBeep();
+      if (attacker && attacker.isPlayer && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 9.5) {
+        const pushD = Math.hypot(attacker.x - target.x, attacker.z - target.z) || 1;
+        attacker.vx = ((attacker.x - target.x) / pushD) * 18;
+        attacker.vz = ((attacker.z - target.z) / pushD) * 18;
+      }
+    }
   }
 
   if (attacker === player && isMelee && player.shieldBreakBuffT > 0 && lab.chips.has('swap_shred')) {
@@ -1838,12 +1877,19 @@ function triggerMelee(shooter, target, forcedMove = null) {
   }
 
   const meta = MELEE_MOVE_META[moveId] || MELEE_MOVE_META.combo_1;
+  if (shooter.isPlayer && moveId !== 'execution') {
+    // Deliberate melee stamina cost (14 Boost per swing) — prevents mindless infinite [J] mashing!
+    shooter.boost = Math.max(0, shooter.boost - 14);
+  }
   shooter.meleeMove = moveId;
   shooter.meleeStep = meta.step;
-  shooter.meleeDur = meta.dur / (moveId === 'execution' ? 1 : wProf.spdMul);
+  // Weighty, deliberate swing cadence (1.32x heavier timing + stricter commit frames!)
+  shooter.meleeDur = (meta.dur * 1.32) / (moveId === 'execution' ? 1 : wProf.spdMul);
   shooter.meleeT = shooter.meleeDur;
-  shooter.meleeCancelAt = meta.cancelAt;
+  shooter.meleeCancelAt = Math.max(0.78, meta.cancelAt);
   shooter.meleeWindowT = 1.05;
+  if (moveId === 'combo_5') shooter.meleeRecoverCd = 0.46;
+  else if (moveId === 'dash_flash') shooter.meleeRecoverCd = 0.24;
   shooter.meleeEventsDone = 0;
   shooter.meleeTargetId = target?.id ?? -1;
   shooter.meleeYaw = yaw;
@@ -1892,7 +1938,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
     });
     spawnElementalSlashFX(elId, 'thrust', shooter.x + fx * 2.2, shooter.y + 1.25, shooter.z + fz * 2.2, yaw, 9.2 * reachMul, 1);
     if (shooter.isPlayer) { audio.saberSlash(0); addShake(0.32); }
-    applyMeleeHitbox(shooter, { yaw, forwardOff: 3.0, radius: 6.4, dmg: 88, stagger: 38, knock: 12, boostGain: 0.32 });
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 3.0, radius: 6.4, dmg: 78, stagger: 32, knock: 12, boostGain: 0.08 });
   } else if (moveId === 'combo_2') {
     // 二式 · 逆撩破空 (Reverse rising diagonal sky-splitter!)
     const rush = Math.min(48, 22 + dist * 1.2);
@@ -1907,7 +1953,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
     });
     spawnElementalSlashFX(elId, 'arc', shooter.x + fx * 1.4, shooter.y + 1.55, shooter.z + fz * 1.4, yaw, 5.2 * reachMul, -1);
     if (shooter.isPlayer) { audio.saberSlash(1); addShake(0.38); }
-    applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.6, dmg: 96, stagger: 44, knock: 14, boostGain: 0.34 });
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.6, dmg: 86, stagger: 36, knock: 14, boostGain: 0.08 });
   } else if (moveId === 'combo_3') {
     // 三式 · 御风十字双斩 (Aerial X-Cross Twin Slash: Cut A now, Cut B at u >= 0.42!)
     const rush = Math.min(46, 20 + dist * 1.15);
@@ -1937,7 +1983,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
     });
     spawnElementalSlashFX(elId, 'arc', shooter.x, shooter.y + 1.60, shooter.z, yaw, 6.4 * reachMul, 1);
     if (shooter.isPlayer) { audio.saberSlash(2); addShake(0.62); }
-    applyMeleeHitbox(shooter, { yaw, forwardOff: 0, radius: 8.2, dmg: 122, stagger: 54, knock: 20, boostGain: 0.40 });
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 0, radius: 8.2, dmg: 105, stagger: 44, knock: 20, boostGain: 0.10 });
   } else if (moveId === 'combo_5') {
     // 终式 · 天坠开山纵劈 (Rocket leap overhead -> vertical mountain-splitter slam + elemental fissure wave at u >= 0.46!)
     const rush = Math.min(48, 22 + dist * 1.1);
@@ -2402,10 +2448,10 @@ function stepPlayer(dt) {
     }
   }
 
-  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Just-Parry + Zero-Latency 5-Hit Xianxia Combo + Free-Aim/Hard-Lock!
+  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Just-Parry + Weighty Stamina-Gated 5-Hit Combo + Free-Aim/Hard-Lock!
   const execReady = findStaggerExecutionTarget(player, softTarget);
   const curMeleeU = player.meleeT > 0 ? clamp(1 - player.meleeT / Math.max(0.01, player.meleeDur), 0, 1) : 1;
-  const canChainMelee = player.meleeT <= 0.02 || curMeleeU >= (player.meleeCancelAt ?? 0.52);
+  const canChainMelee = player.meleeRecoverCd <= 0 && (player.meleeT <= 0.02 || curMeleeU >= (player.meleeCancelAt ?? 0.78));
 
   if (input.attackQueued && player.heldSlot === 'melee' && tryTriggerJustParry()) {
     input.attackQueued = false;
@@ -2416,11 +2462,14 @@ function stepPlayer(dt) {
     triggerMelee(player, execReady);
   } else if (player.heldSlot === 'melee') {
     if (input.attackQueued) {
-      if (canChainMelee) {
+      if (canChainMelee && player.boost >= 12) {
         input.attackQueued = false;
         player.iaidoCharging = false;
         player.iaidoCharge = 0;
         triggerMelee(player, softTarget);
+      } else if (canChainMelee && player.boost < 12) {
+        input.attackQueued = false;
+        if (player.dryClickT <= 0) { player.dryClickT = 0.35; audio.reloadClick(false); }
       }
     }
     // Hold-[J] Iaido Sheath Charge: zero latency on initial tap; holding [J] >= 0.32s seamlessly coils into Iaijutsu Sheath Stance, releasing unleashes giant crescent wave!
@@ -2560,8 +2609,8 @@ function stepAIMech(m, dt) {
     if (d < bestD) { bestD = d; target = f; }
   }
 
-  // BOSS SIGNATURE TELEGRAPHED SUPER ATTACKS (Red-Line Sniper Beam & High-Altitude Leap Slam!)
-  if (m.isBoss && m.staggeredT <= 0) {
+  // BOSS & ELITE SIGNATURE TELEGRAPHED SUPER ATTACKS (Active, Relentless, Anti-Stunlock!)
+  if ((m.isBoss || m.bossAct === 'parry_cleave') && m.staggeredT <= 0) {
     if (m.bossAct) {
       m.bossActT -= dt;
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
@@ -2678,35 +2727,41 @@ function stepAIMech(m, dt) {
         }
         return;
       }
-    } else if (target) {
+    } else if (target && m.isBoss) {
       m.bossSpecCd -= dt;
       if (m.bossSpecCd <= 0) {
         const distToP = Math.hypot(target.x - m.x, target.z - m.z);
         const fastMul = m.bossPhase >= 2 ? 0.72 : 1.0;
-        m.bossSpecCd = (5.8 + Math.random() * 2.4) * fastMul;
+        // Relentless, readable Boss pattern cadence (2.3-3.5s instead of lazy 6-8s!)
+        m.bossSpecCd = (2.3 + Math.random() * 1.2) * fastMul;
         audio.warnBeep();
         const diffCfg = DIFFICULTY_PRESETS[lab.difficulty] || DIFFICULTY_PRESETS.N1;
-        if (distToP < 16 && Math.random() < 0.42) {
+        if (distToP < 18 && Math.random() < 0.48) {
           // Golden-Glint Parryable Heavy Cleave! Player tapping [J] with blade triggers JUST PARRY!
           m.bossAct = 'parry_cleave';
-          m.bossActDur = 0.62;
+          m.bossActDur = 0.60;
           m.bossActT = m.bossActDur;
           m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
           m.parryWinT = 0.56;
-          spawnSparks(m.x, m.y + 2.5, m.z, 10, [3.2, 2.5, 0.65], 16, true);
-        } else if (distToP > 20 || Math.random() < 0.52) {
+          spawnSparks(m.x, m.y + 3.2, m.z, 12, [3.2, 2.5, 0.65], 16, true);
+        } else if (distToP > 22 || Math.random() < 0.46) {
           m.bossAct = 'sniper_charge';
-          m.bossActDur = 1.25 * (m.bossPhase >= 2 ? 0.88 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
+          m.bossActDur = 1.15 * (m.bossPhase >= 2 ? 0.88 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
           m.bossActT = m.bossActDur;
           m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
-        } else {
+        } else if (Math.random() < 0.65) {
           m.bossAct = 'leap_slam';
-          m.bossActDur = 1.18 * (m.bossPhase >= 2 ? 0.90 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
+          m.bossActDur = 1.10 * (m.bossPhase >= 2 ? 0.90 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
           m.bossActT = m.bossActDur;
           m.bossActTx = target.x;
           m.bossActTz = target.z;
-          // N2/N3 extra move: fire 3 tracking micro-missiles while leaping!
-          if (diffCfg.bossExtraMoves) fireMissileSalvo(m, 3);
+          if (diffCfg.bossExtraMoves || m.bossPhase >= 2) fireMissileSalvo(m, 4);
+        } else {
+          // High-speed lateral boost + 5-missile fan barrage!
+          const sideAng = Math.atan2(target.x - m.x, target.z - m.z) + m.aiStrafe * 1.35;
+          m.vx = Math.sin(sideAng) * 32; m.vz = Math.cos(sideAng) * 32;
+          m.dashT = 0.32;
+          fireMissileSalvo(m, 5);
         }
         return;
       }
@@ -2722,18 +2777,35 @@ function stepAIMech(m, dt) {
 
     m.aiStateT -= dt;
     if (m.aiStateT <= 0) {
-      m.aiStateT = 2.6 + Math.random() * 2.2;
+      m.aiStateT = m.role === 'hound' ? (1.1 + Math.random() * 0.9) : (1.6 + Math.random() * 1.4);
       m.aiStrafe = -m.aiStrafe;
-      // Deliberate tactical Boost-Skate or Backstep Dash (weighty, readable 26 m/s!)
-      if (m.boost >= 26 && Math.random() < 0.45) {
-        m.boost -= 18; m.dashT = 0.28;
-        const retreat = dist < 15;
-        m.boostDir = retreat ? -1 : 1;
-        const dAng = retreat ? aim + Math.PI : aim + m.aiStrafe * (1.05 + Math.random() * 0.35);
-        m.vx = Math.sin(dAng) * 26; m.vz = Math.cos(dAng) * 26;
-        if (retreat) m.brakeT = 0.30;
+      // Aggressive Hound Pounce / Samurai Parryable Rush / Tactical Flank Dash!
+      if (m.role === 'hound' && dist < 14 && !m.bossAct) {
+        m.bossAct = 'parry_cleave';
+        m.bossActDur = 0.56; m.bossActT = 0.56;
+        m.bossActYaw = aim; m.parryWinT = 0.50;
+        spawnSparks(m.x, m.y + 1.4, m.z, 8, [3.2, 2.3, 0.5], 14, true);
+        audio.warnBeep();
+        return;
       }
-      if (Math.random() < 0.26) {
+      if (m.role === 'samurai' && dist < 16 && Math.random() < 0.6 && !m.bossAct) {
+        m.bossAct = 'parry_cleave';
+        m.bossActDur = 0.58; m.bossActT = 0.58;
+        m.bossActYaw = aim; m.parryWinT = 0.54;
+        spawnSparks(m.x, m.y + 2.0, m.z, 10, [3.2, 2.4, 0.55], 16, true);
+        audio.warnBeep();
+        return;
+      }
+      if (m.boost >= 22 && Math.random() < 0.65) {
+        m.boost -= 16; m.dashT = 0.28;
+        const retreat = (m.role !== 'hound' && m.role !== 'samurai') && dist < 14;
+        m.boostDir = retreat ? -1 : 1;
+        const dAng = retreat ? aim + Math.PI : (m.role === 'hound' ? aim + m.aiStrafe * 0.45 : aim + m.aiStrafe * (0.95 + Math.random() * 0.35));
+        const dSpd = m.role === 'hound' ? 30 : 27;
+        m.vx = Math.sin(dAng) * dSpd; m.vz = Math.cos(dAng) * dSpd;
+        if (retreat) m.brakeT = 0.26;
+      }
+      if (!m.isBoss && m.role !== 'hound' && Math.random() < 0.26) {
         m.aiTargetMesa = m.aiTargetMesa ? null : MESAS[(Math.random() * MESAS.length) | 0];
       }
     }
@@ -2914,6 +2986,11 @@ function stepSimulation(dt) {
     if (m.parryWinT > 0) m.parryWinT = Math.max(0, m.parryWinT - dt);
     if (m.evadeBuffT > 0) m.evadeBuffT = Math.max(0, m.evadeBuffT - dt);
     if (m.shieldBreakBuffT > 0) m.shieldBreakBuffT = Math.max(0, m.shieldBreakBuffT - dt);
+    if (m.meleeRecoverCd > 0) m.meleeRecoverCd = Math.max(0, m.meleeRecoverCd - dt);
+    if (m.meleeHitsDecayT > 0) {
+      m.meleeHitsDecayT -= dt;
+      if (m.meleeHitsDecayT <= 0) m.meleeHitsTaken = 0;
+    }
   }
   // Shield Generator Pylons regenerate enemy shields within 36m until destroyed!
   for (const py of pylons) {
@@ -4882,8 +4959,8 @@ btnShockwave.onclick = () => {
   btnShockwave.classList.toggle('on', settings.shockwaveDistortion);
 };
 btnBattleMode.onclick = () => {
-  settings.battleMode = settings.battleMode === '3v3' ? '1v1' : '3v3';
-  btnBattleMode.textContent = settings.battleMode === '3v3' ? '3v3 混战' : '1v1 硬核单挑';
+  settings.battleMode = settings.battleMode === 'solo' ? '3v3' : 'solo';
+  btnBattleMode.textContent = settings.battleMode === 'solo' ? '单人硬核 (无僚机)' : '3v3 演习 (含僚机)';
   initBattle(false);
 };
 btnHudMode.onclick = () => {

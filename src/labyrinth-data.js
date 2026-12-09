@@ -4,21 +4,21 @@
 export const DIFFICULTY_PRESETS = {
   N1: {
     id: 'N1', label: 'N1 · 侦察标准', badge: 'N1',
-    enemyHpMul: 1.0, enemyDmgMul: 1.0, bossHp: 2100, bossShield: 720,
-    telegraphMul: 1.0, safeTimeSec: 32,
-    desc: '标准预警窗口 · Boss 单道激光与跳斩 · 适合熟悉双反制与撤退节奏',
+    enemyHpMul: 1.15, enemyDmgMul: 1.15, bossHp: 3800, bossShield: 1100,
+    telegraphMul: 1.0, safeTimeSec: 30, bossExtraMoves: false,
+    desc: '单人硬核标准 · Boss 会霸体反击与多招轮换 · 考验闪避与弹刀',
   },
   N2: {
     id: 'N2', label: 'N2 · 硬核要塞', badge: 'N2',
-    enemyHpMul: 1.25, enemyDmgMul: 1.25, bossHp: 2650, bossShield: 920,
-    telegraphMul: 0.90, safeTimeSec: 26,
-    desc: 'Boss 解锁 120° 激光横扫 + 二阶段猎犬增援 · 轨道炮倒计时更紧',
+    enemyHpMul: 1.38, enemyDmgMul: 1.35, bossHp: 4600, bossShield: 1350,
+    telegraphMul: 0.90, safeTimeSec: 25, bossExtraMoves: true,
+    desc: 'Boss 跳斩附带导弹齐射 + 更快出招节奏 · 轨道炮倒计时更紧',
   },
   N3: {
     id: 'N3', label: 'N3 · 噩梦魔神', badge: 'N3',
-    enemyHpMul: 1.50, enemyDmgMul: 1.50, bossHp: 3200, bossShield: 1150,
-    telegraphMul: 0.82, safeTimeSec: 22,
-    desc: 'Boss 解锁连环跳斩 + 肩炮导弹齐射 · 吃两下重击大破 · 极度考验闪避与弹刀',
+    enemyHpMul: 1.65, enemyDmgMul: 1.55, bossHp: 5400, bossShield: 1600,
+    telegraphMul: 0.82, safeTimeSec: 20, bossExtraMoves: true,
+    desc: '极限魔神战 · 吃两下重击大破 · 极度考验完美闪避与精准弹刀',
   },
 };
 
