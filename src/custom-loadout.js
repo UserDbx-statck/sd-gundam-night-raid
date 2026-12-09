@@ -25,17 +25,17 @@ export const MODULAR_SLOTS = [
 export const CHANNEL_KEYS = ['primary', 'secondary', 'frame', 'glow'];
 
 export const FINISH_PRESETS = {
-  flat:      { label: '纯色无光',     vec: [0.0, 1.0, 2.0], outline: 0 },
-  anime:     { label: '二次元赛璐璐', vec: [1.0, 1.0, 2.0], outline: 0 },
-  flat_ink:  { label: '纯色+黑描边',  vec: [0.0, 1.0, 2.0], outline: 0.022 },
   anime_ink: { label: '二次元+黑描边', vec: [1.0, 1.0, 2.0], outline: 0.022 },
+  flat_ink:  { label: '纯色+黑描边',  vec: [0.0, 1.0, 2.0], outline: 0.022 },
+  anime:     { label: '二次元赛璐璐', vec: [1.0, 1.0, 2.0], outline: 0 },
+  flat:      { label: '纯色无光',     vec: [0.0, 1.0, 2.0], outline: 0 },
   factory:   { label: '原厂',         vec: [0, 0, 0],       outline: 0 },
   matte:     { label: '哑光实战',     vec: [0.14, 0.72, 1.0], outline: 0 },
   metallic:  { label: '金属烤漆',     vec: [0.76, 0.26, 1.0], outline: 0 },
   chrome:    { label: '镜面电镀',     vec: [0.95, 0.12, 1.0], outline: 0 },
 };
 
-export function makeEmptyColors(defaultFinish = 'flat') {
+export function makeEmptyColors(defaultFinish = 'anime_ink') {
   const c = {};
   for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: defaultFinish };
   return c;
@@ -43,7 +43,7 @@ export function makeEmptyColors(defaultFinish = 'flat') {
 
 export function makeUniformColors(paintObj) {
   const c = {};
-  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'flat', ...paintObj };
+  for (const s of MODULAR_SLOTS) c[s.id] = { primary: null, secondary: null, frame: null, glow: null, finish: 'anime_ink', ...paintObj };
   return c;
 }
 
@@ -80,26 +80,26 @@ export const FULL_CRIMSON_BUILD = {
   weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire',
 };
 
-// Unified Squad & Enemy Faction Loadouts (100% consistent pure-solid flat matte White-SD × Crimson art direction!)
+// Unified Squad & Enemy Faction Loadouts (100% consistent Anime Cel + 3D Cartoon Black Outline art direction!)
 export const ALLY_LOADOUT_A = {
   build: { ...PURE_WHITE_BUILD, weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'ice' },
-  colors: makeUniformColors({ primary: '#e4ecf5', secondary: '#2563eb', frame: '#1e293b', glow: '#22e4ff', finish: 'flat' }),
+  colors: makeUniformColors({ primary: '#e4ecf5', secondary: '#2563eb', frame: '#1e293b', glow: '#22e4ff', finish: 'anime_ink' }),
 };
 export const ALLY_LOADOUT_B = {
   build: { ...PURE_WHITE_BUILD, weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'lightning' },
-  colors: makeUniformColors({ primary: '#dce3dc', secondary: '#059669', frame: '#1f2933', glow: '#10f59d', finish: 'flat' }),
+  colors: makeUniformColors({ primary: '#dce3dc', secondary: '#059669', frame: '#1f2933', glow: '#10f59d', finish: 'anime_ink' }),
 };
 export const ENEMY_GRUNT_LOADOUT_A = {
   build: { ...PURE_WHITE_BUILD, weapon: 'rifle_01', rifleId: 'rifle_01', cannonId: 'cannon_01', meleeId: 'saber_01', element: 'none' },
-  colors: makeUniformColors({ primary: '#252b35', secondary: '#c2410c', frame: '#0d1016', glow: '#ff2a44', finish: 'flat' }),
+  colors: makeUniformColors({ primary: '#252b35', secondary: '#c2410c', frame: '#0d1016', glow: '#ff2a44', finish: 'anime_ink' }),
 };
 export const ENEMY_GRUNT_LOADOUT_B = {
   build: { ...PURE_WHITE_BUILD, pauldrons: 'crimson', weapon: 'rifle_02', rifleId: 'rifle_02', cannonId: 'cannon_02', meleeId: 'saber_02', element: 'none' },
-  colors: makeUniformColors({ primary: '#31382e', secondary: '#b45309', frame: '#111418', glow: '#ff4824', finish: 'flat' }),
+  colors: makeUniformColors({ primary: '#31382e', secondary: '#b45309', frame: '#111418', glow: '#ff4824', finish: 'anime_ink' }),
 };
 export const ENEMY_CRIMSON_BOSS_LOADOUT = {
   build: { ...FULL_CRIMSON_BUILD, element: 'fire' },
-  colors: makeEmptyColors('flat'),
+  colors: makeEmptyColors('anime_ink'),
 };
 
 export function loadSavedLoadout() {
@@ -107,13 +107,13 @@ export function loadSavedLoadout() {
     const raw = localStorage.getItem(LOADOUT_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      const colors = makeEmptyColors('flat');
-      const needsFlatMigration = !parsed.flatV1Migrated;
+      const colors = makeEmptyColors('anime_ink');
+      const needsAnimeInkMigration = !parsed.animeInkV1Migrated;
       if (parsed.colors) {
         for (const s of MODULAR_SLOTS) {
           if (parsed.colors[s.id]) {
             colors[s.id] = { ...colors[s.id], ...parsed.colors[s.id] };
-            if (needsFlatMigration) colors[s.id].finish = 'flat';
+            if (needsAnimeInkMigration) colors[s.id].finish = 'anime_ink';
           }
         }
       }
@@ -123,13 +123,13 @@ export function loadSavedLoadout() {
         unlockedCrimson: Array.isArray(parsed.unlockedCrimson) ? parsed.unlockedCrimson : ['pauldrons', 'backpack'],
         freeShowcaseMode: parsed.freeShowcaseMode !== false,
       };
-      if (needsFlatMigration) saveLoadout(loaded);
+      if (needsAnimeInkMigration) saveLoadout(loaded);
       return loaded;
     }
   } catch (_) {}
   return {
     build: { ...DEFAULT_BUILD },
-    colors: makeEmptyColors('flat'),
+    colors: makeEmptyColors('anime_ink'),
     unlockedCrimson: ['pauldrons', 'backpack'],
     freeShowcaseMode: true,
   };
@@ -143,6 +143,7 @@ export function saveLoadout(data) {
       unlockedCrimson: data.unlockedCrimson || [],
       freeShowcaseMode: data.freeShowcaseMode !== false,
       flatV1Migrated: true,
+      animeInkV1Migrated: true,
     }));
   } catch (_) {}
 }
@@ -339,9 +340,9 @@ export function createHQMechaRenderer(gl) {
 
   function drawBucketGroup(engine, groupMap, prefix, slotId, mat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
     if (!groupMap) return;
-    const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'flat' };
-    const finishKey = colCfg.finish || 'flat';
-    const finPreset = FINISH_PRESETS[finishKey] || FINISH_PRESETS.flat;
+    const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'anime_ink' };
+    const finishKey = colCfg.finish || 'anime_ink';
+    const finPreset = FINISH_PRESETS[finishKey] || FINISH_PRESETS.anime_ink;
     const fin = finPreset.vec;
     const isFlat = fin[2] > 1.5;
     const outline = finPreset.outline || 0;

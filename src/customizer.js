@@ -86,11 +86,11 @@ const PRESETS = {
   },
   white_crimson: {
     build: { head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson', pauldrons: 'crimson', arms: 'crimson', legs: 'crimson', boots: 'crimson', backpack: 'crimson', wings: 'crimson', shield: 'crimson', weapon: 'saber_04', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'saber_04', element: 'ice' },
-    uniformPaint: { primary: '#eae6dc', secondary: '#f59e0b', frame: '#28313e', glow: '#22e4ff', finish: 'flat' },
+    uniformPaint: { primary: '#eae6dc', secondary: '#f59e0b', frame: '#28313e', glow: '#22e4ff', finish: 'anime_ink' },
   },
   obsidian_gold: {
     build: { head: 'crimson', plumes: 'crimson', torso: 'white_sd', pelvis: 'white_sd', pauldrons: 'crimson', arms: 'white_sd', legs: 'white_sd', boots: 'crimson', backpack: 'crimson', wings: 'crimson', shield: 'crimson', weapon: 'cannon_04', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber', element: 'lightning' },
-    uniformPaint: { primary: '#1c212b', secondary: '#fbbf24', frame: '#0d1016', glow: '#ff2a44', finish: 'flat' },
+    uniformPaint: { primary: '#1c212b', secondary: '#fbbf24', frame: '#0d1016', glow: '#ff2a44', finish: 'anime_ink' },
   },
   full_crimson: {
     build: { head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson', pauldrons: 'crimson', arms: 'crimson', legs: 'crimson', boots: 'crimson', backpack: 'crimson', wings: 'crimson', shield: 'crimson', weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire' },
@@ -708,8 +708,8 @@ function renderRightPanel() {
     container.appendChild(block);
   }
 
-  const finKey = cfg.finish || 'flat';
-  document.getElementById('finish-tag').textContent = (FINISH_PRESETS[finKey] || FINISH_PRESETS.flat).label;
+  const finKey = cfg.finish || 'anime_ink';
+  document.getElementById('finish-tag').textContent = (FINISH_PRESETS[finKey] || FINISH_PRESETS.anime_ink).label;
   document.querySelectorAll('#finish-pills .pill').forEach((b) => b.classList.toggle('on', b.dataset.finish === finKey));
   renderStats();
 }
@@ -717,19 +717,27 @@ function renderRightPanel() {
 document.getElementById('btn-unlock-mode').onclick = () => { state.freeShowcaseMode = !state.freeShowcaseMode; persist(); renderLeftPanel(); };
 document.getElementById('btn-sortie').onclick = () => { persist(); };
 document.querySelectorAll('#preset-pills .pill').forEach((b) => { b.onclick = () => applyPreset(b.dataset.preset); });
-document.querySelectorAll('#finish-pills .pill').forEach((b) => { b.onclick = () => { state.colors[state.selectedSlot].finish = b.dataset.finish; persist(); renderRightPanel(); }; });
+// Clicking any shading/outline style applies cleanly to the ENTIRE mecha (all 12 slots: body + weapons) in 1 click!
+document.querySelectorAll('#finish-pills .pill').forEach((b) => {
+  b.onclick = () => {
+    const fin = b.dataset.finish;
+    for (const s of MODULAR_SLOTS) state.colors[s.id].finish = fin;
+    persist();
+    renderRightPanel();
+  };
+});
 const btnFinishAll = document.getElementById('btn-finish-all');
 if (btnFinishAll) {
   btnFinishAll.onclick = () => {
-    const fin = state.colors[state.selectedSlot].finish || 'flat';
+    const fin = state.colors[state.selectedSlot].finish || 'anime_ink';
     for (const s of MODULAR_SLOTS) state.colors[s.id].finish = fin;
     persist();
     renderRightPanel();
   };
 }
 document.getElementById('btn-sync-all').onclick = () => { const src = state.colors[state.selectedSlot]; for (const s of MODULAR_SLOTS) state.colors[s.id] = { ...src }; persist(); renderLeftPanel(); renderRightPanel(); };
-document.getElementById('btn-reset-slot').onclick = () => { state.colors[state.selectedSlot] = { primary: null, secondary: null, frame: null, glow: null, finish: 'flat' }; persist(); renderLeftPanel(); renderRightPanel(); };
-document.getElementById('btn-reset-all').onclick = () => { state.colors = makeEmptyColors('flat'); persist(); renderLeftPanel(); renderRightPanel(); };
+document.getElementById('btn-reset-slot').onclick = () => { const fin = state.colors[state.selectedSlot].finish || 'anime_ink'; state.colors[state.selectedSlot] = { primary: null, secondary: null, frame: null, glow: null, finish: fin }; persist(); renderLeftPanel(); renderRightPanel(); };
+document.getElementById('btn-reset-all').onclick = () => { state.colors = makeEmptyColors('anime_ink'); persist(); renderLeftPanel(); renderRightPanel(); };
 
 const explodeSlider = document.getElementById('explode-slider');
 const explodeVal = document.getElementById('explode-val');
