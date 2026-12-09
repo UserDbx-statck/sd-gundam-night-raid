@@ -66,6 +66,27 @@ const envGlb = { mesa: null, rock: null };
 loadGLB(gl, './assets/models/env/mesa_plateau.glb').then((m) => { envGlb.mesa = m.groups.all; }).catch(() => {});
 loadGLB(gl, './assets/models/env/cover_rock.glb').then((m) => { envGlb.rock = m.groups.all; }).catch(() => {});
 
+// 《夜袭奇境 v1》5 High-Detail Enemy & Interactive Prop .glb Assets (Seamless fallback to procedural worldMeshes!)
+const labGlb = {
+  barrel: null,
+  pylon: null,
+  hound: null,
+  bastion: null,
+  warlord: null,
+};
+const classifyLabMech = (nodeName) => {
+  const n = (nodeName || '').toLowerCase();
+  if (n.includes('arm_r') || n.includes('weapon')) return 'arm_r';
+  if (n.includes('arm_l')) return 'arm_l';
+  if (n.includes('torso') || n.includes('head')) return 'torso';
+  return 'legs';
+};
+loadGLB(gl, './assets/models/labyrinth/energy_barrel.glb').then((m) => { labGlb.barrel = m; }).catch(() => {});
+loadGLB(gl, './assets/models/labyrinth/shield_pylon.glb').then((m) => { labGlb.pylon = m; }).catch(() => {});
+loadGLB(gl, './assets/models/labyrinth/skirmisher_hound.glb').then((m) => { labGlb.hound = m; }).catch(() => {});
+loadGLB(gl, './assets/models/labyrinth/bastion_elite.glb', { classify: (_g, nm) => classifyLabMech(nm) }).then((m) => { labGlb.bastion = m; }).catch(() => {});
+loadGLB(gl, './assets/models/labyrinth/warlord_boss.glb', { classify: (_g, nm) => classifyLabMech(nm) }).then((m) => { labGlb.warlord = m; }).catch(() => {});
+
 let lootToastTimer = null;
 function showLootToast(drop) {
   const el = document.getElementById('loot-toast');
@@ -3588,6 +3609,67 @@ function pushRibbon(points, r, g, b, baseAlpha, baseWidth, symmetric = false) {
 const _cdHandMat = new Float32Array(16);
 const _cdWpnMeta = { needsTail: false, kitKey: null };
 
+// Dedicated Articulated PBR Renderer for Labyrinth v1 Boss (warlord_boss.glb) & Bastion Elite (bastion_elite.glb)!
+function drawLabArticulatedGLB(m, pack, scale, waistY, shPivotR, shPivotL, shadowOnly = false) {
+  const minY = pack.bounds?.min?.[1] ?? 0;
+  const spd = Math.hypot(m.vx, m.vz);
+  const hoverBob = spd > 1.8 ? Math.sin(time * 4.2 + (m.id || 0)) * 0.08 : Math.sin(time * 2.2 + (m.id || 0)) * 0.04;
+  mat4Identity(mRoot);
+  mat4Translate(mRoot, mRoot, m.x, Math.max(0.02, m.y - 0.85) - minY * scale + hoverBob, m.z);
+  mat4RotateY(mRoot, mRoot, m.moveYaw);
+  mat4RotateZ(mRoot, mRoot, m.bank * 0.65);
+  mat4RotateX(mRoot, mRoot, m.pitch * 0.65);
+  mat4Scale(mRoot, mRoot, scale, scale, scale);
+
+  const isAnime = settings.visualStyle === 'anime';
+  const opts = shadowOnly ? {} : {
+    hitFlash: m.flashT > 0 ? 0.38 : 0.0,
+    pbrOverride: isAnime ? [1.0, 0.92, 0.0] : [0.0, 0.92, 0.0],
+    outline: isAnime ? 0.024 : 0,
+  };
+
+  // Lower Body (pelvis + legs)
+  if (pack.groups.legs) engine.drawPBRMesh(pack.groups.legs, mRoot, opts);
+
+  // Upper Torso + Head twist smoothly toward aimYaw!
+  const twist = wrapAngle(m.aimYaw - m.moveYaw);
+  mat4Translate(mTorso, mRoot, 0, waistY, 0);
+  mat4RotateY(mTorso, mTorso, twist);
+  mat4Translate(mTorso, mTorso, 0, -waistY, 0);
+  if (pack.groups.torso) engine.drawPBRMesh(pack.groups.torso, mTorso, opts);
+
+  // Right Weapon / Greatsword / Twin-Cannon Arm Animation!
+  let rPitch = 0, rYaw = 0;
+  if (m.bossAct === 'parry_cleave') {
+    const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+    rPitch = u < 0.72 ? -1.45 * (u / 0.72) : -1.45 + 2.35 * ((u - 0.72) / 0.28);
+    rYaw = u < 0.72 ? -0.35 : 0.45;
+  } else if (m.bossAct === 'leap_slam') {
+    rPitch = -1.25;
+  } else if (m.bossAct === 'sniper_charge' || m.fireAimT > 0) {
+    rPitch = -0.68 - (m.recoilKick || 0) * 0.22;
+  } else if (m.meleeT > 0) {
+    const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1);
+    rPitch = -1.1 + u * 2.1;
+  }
+  if (pack.groups.arm_r) {
+    mat4Translate(mPart, mTorso, shPivotR[0], shPivotR[1], shPivotR[2]);
+    mat4RotateX(mPart, mPart, rPitch);
+    mat4RotateY(mPart, mPart, rYaw);
+    mat4Translate(mPart, mPart, -shPivotR[0], -shPivotR[1], -shPivotR[2]);
+    engine.drawPBRMesh(pack.groups.arm_r, mPart, opts);
+  }
+
+  // Left Shield / Off-Hand Arm Animation!
+  if (pack.groups.arm_l) {
+    const lPitch = (m.fireAimT > 0 || m.shield > 0) ? -0.35 : -0.10;
+    mat4Translate(mPart, mTorso, shPivotL[0], shPivotL[1], shPivotL[2]);
+    mat4RotateX(mPart, mPart, lPitch);
+    mat4Translate(mPart, mPart, -shPivotL[0], -shPivotL[1], -shPivotL[2]);
+    engine.drawPBRMesh(pack.groups.arm_l, mPart, opts);
+  }
+}
+
 function drawMechGLB(m) {
   const glbScale = 0.85 * m.scale;
   engine.beginPBRMeshes();
@@ -3815,8 +3897,41 @@ function render() {
       mat4Identity(mWorld); mat4Translate(mWorld, mWorld, wk.x, wk.y, wk.z); mat4RotateY(mWorld, mWorld, wk.yaw);
       engine.drawMesh(worldMeshes.mechWreckage, mWorld, { outline: 0 });
     }
+    if (labGlb.barrel || labGlb.pylon || labGlb.hound || labGlb.bastion || labGlb.warlord) {
+      engine.beginPBRMeshes();
+      if (labGlb.barrel) {
+        for (const br of barrels) {
+          if (!br.alive) continue;
+          mat4Identity(mWorld); mat4Translate(mWorld, mWorld, br.x, br.y, br.z);
+          engine.drawPBRMesh(labGlb.barrel.groups.all, mWorld);
+        }
+      }
+      if (labGlb.pylon) {
+        for (const py of pylons) {
+          if (!py.alive) continue;
+          mat4Identity(mWorld); mat4Translate(mWorld, mWorld, py.x, py.y, py.z);
+          engine.drawPBRMesh(labGlb.pylon.groups.all, mWorld);
+        }
+      }
+      for (const m of mechs) {
+        if (!m.alive) continue;
+        if (m.role === 'hound' && labGlb.hound) {
+          mat4Identity(mWorld); mat4Translate(mWorld, mWorld, m.x, Math.max(0.02, m.y - 0.85), m.z);
+          mat4RotateY(mWorld, mWorld, m.moveYaw); mat4Scale(mWorld, mWorld, 1.15, 1.15, 1.15);
+          engine.drawPBRMesh(labGlb.hound.groups.all, mWorld);
+        } else if (m.role === 'bastion' && labGlb.bastion) {
+          drawLabArticulatedGLB(m, labGlb.bastion, 0.92, 2.15, [-0.99, 3.55, 0], [0.99, 3.55, 0], true);
+        } else if (m.isBoss && labGlb.warlord) {
+          drawLabArticulatedGLB(m, labGlb.warlord, 0.95, 2.95, [-1.42, 4.82, 0], [1.42, 4.82, 0], true);
+        }
+      }
+    }
     if (modularReady) {
-      for (const m of mechs) if (m.alive) drawMechGLB(m);
+      for (const m of mechs) {
+        if (!m.alive) continue;
+        if (m.role === 'hound' || (m.role === 'bastion' && labGlb.bastion) || (m.isBoss && labGlb.warlord)) continue;
+        drawMechGLB(m);
+      }
     }
     engine.endShadowPass();
   }
@@ -3847,6 +3962,52 @@ function render() {
       }
     }
   }
+  // High-Detail Labyrinth v1 Interactive Props & Custom Enemy .GLB Models (PBR + Cartoon Black Outlines!)
+  if (labGlb.barrel || labGlb.pylon || labGlb.hound || labGlb.bastion || labGlb.warlord) {
+    engine.beginPBRMeshes();
+    const propOpts = {
+      pbrOverride: isAnime ? [1.0, 0.92, 0.0] : [0.0, 0.92, 0.0],
+      outline: isAnime ? 0.020 : 0,
+    };
+    if (labGlb.barrel) {
+      for (const br of barrels) {
+        if (!br.alive) continue;
+        mat4Identity(mWorld); mat4Translate(mWorld, mWorld, br.x, br.y, br.z);
+        engine.drawPBRMesh(labGlb.barrel.groups.all, mWorld, propOpts);
+      }
+    }
+    if (labGlb.pylon) {
+      for (const py of pylons) {
+        if (!py.alive) continue;
+        mat4Identity(mWorld); mat4Translate(mWorld, mWorld, py.x, py.y, py.z);
+        mat4RotateY(mWorld, mWorld, py.kind === 'shield_gen' ? time * 0.55 : 0);
+        engine.drawPBRMesh(labGlb.pylon.groups.all, mWorld, propOpts);
+      }
+    }
+    for (const m of mechs) {
+      if (!m.alive) continue;
+      if (m.role === 'hound' && labGlb.hound) {
+        const spd = Math.hypot(m.vx, m.vz);
+        const hop = spd > 2.0 ? Math.abs(Math.sin(time * 10 + (m.id || 0))) * 0.22 : 0;
+        mat4Identity(mWorld);
+        mat4Translate(mWorld, mWorld, m.x, Math.max(0.02, m.y - 0.85) + hop, m.z);
+        mat4RotateY(mWorld, mWorld, m.moveYaw);
+        mat4RotateZ(mWorld, mWorld, m.bank);
+        mat4RotateX(mWorld, mWorld, m.pitch);
+        mat4Scale(mWorld, mWorld, 1.15, 1.15, 1.15);
+        engine.drawPBRMesh(labGlb.hound.groups.all, mWorld, {
+          ...propOpts,
+          hitFlash: m.flashT > 0 ? 0.38 : 0.0,
+          outline: isAnime ? 0.022 : 0,
+        });
+      } else if (m.role === 'bastion' && labGlb.bastion) {
+        drawLabArticulatedGLB(m, labGlb.bastion, 0.92, 2.15, [-0.99, 3.55, 0], [0.99, 3.55, 0], false);
+      } else if (m.isBoss && labGlb.warlord) {
+        drawLabArticulatedGLB(m, labGlb.warlord, 0.95, 2.95, [-1.42, 4.82, 0], [1.42, 4.82, 0], false);
+      }
+    }
+  }
+
   engine.beginMeshes();
   if (!envGlb.mesa) {
     for (const ms of MESAS) {
@@ -3864,20 +4025,23 @@ function render() {
     mat4Identity(mWorld); mat4Translate(mWorld, mWorld, wk.x, wk.y, wk.z); mat4RotateY(mWorld, mWorld, wk.yaw);
     engine.drawMesh(worldMeshes.mechWreckage, mWorld, { outline: 0 });
   }
-  // Interactive Energy Barrels (explosive orange-red barrels!)
-  for (const br of barrels) {
-    if (!br.alive) continue;
-    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, br.x, br.y, br.z);
-    const pulse = 0.85 + 0.15 * Math.sin(time * 5.2 + br.x);
-    engine.drawMesh(worldMeshes.energyBarrel, mWorld, { tint: [1.15 * pulse, 0.85, 0.75], outline: 0.015 });
+  // Fallback Procedural Energy Barrels & Shield Pylons while GLB loads (<20ms)
+  if (!labGlb.barrel) {
+    for (const br of barrels) {
+      if (!br.alive) continue;
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, br.x, br.y, br.z);
+      const pulse = 0.85 + 0.15 * Math.sin(time * 5.2 + br.x);
+      engine.drawMesh(worldMeshes.energyBarrel, mWorld, { tint: [1.15 * pulse, 0.85, 0.75], outline: 0.015 });
+    }
   }
-  // Interactive Shield Generator Pylons & Destructible Boss Cover Pillars!
-  for (const py of pylons) {
-    if (!py.alive) continue;
-    mat4Identity(mWorld); mat4Translate(mWorld, mWorld, py.x, py.y, py.z);
-    mat4RotateY(mWorld, mWorld, py.kind === 'shield_gen' ? time * 0.65 : 0);
-    const tint = py.kind === 'shield_gen' ? [0.75, 1.15, 1.3] : [0.85, 0.95, 1.05];
-    engine.drawMesh(worldMeshes.shieldPylon, mWorld, { tint, outline: 0.016 });
+  if (!labGlb.pylon) {
+    for (const py of pylons) {
+      if (!py.alive) continue;
+      mat4Identity(mWorld); mat4Translate(mWorld, mWorld, py.x, py.y, py.z);
+      mat4RotateY(mWorld, mWorld, py.kind === 'shield_gen' ? time * 0.65 : 0);
+      const tint = py.kind === 'shield_gen' ? [0.75, 1.15, 1.3] : [0.85, 0.95, 1.05];
+      engine.drawMesh(worldMeshes.shieldPylon, mWorld, { tint, outline: 0.016 });
+    }
   }
   // Emerald-Green Extraction Portal Gate!
   const curRoomRender = LABYRINTH_ROOMS[lab.roomId];
@@ -3887,16 +4051,18 @@ function render() {
     const eTint = lab.exitOpen ? [0.45, 1.55, 1.05] : [0.35, 0.42, 0.48];
     engine.drawMesh(worldMeshes.extractionGate, mWorld, { tint: eTint, outline: 0.015 });
   }
-  // Agile Mechanical Skirmisher Hounds (rendered via dedicated 3D quad-hound mesh!)
-  for (const m of mechs) {
-    if (!m.alive || !m.isHound) continue;
-    mat4Identity(mWorld);
-    mat4Translate(mWorld, mWorld, m.x, Math.max(0.05, m.y - 0.72), m.z);
-    mat4RotateY(mWorld, mWorld, m.moveYaw);
-    mat4RotateZ(mWorld, mWorld, m.bank);
-    mat4RotateX(mWorld, mWorld, m.pitch);
-    const hTint = m.flashT > 0 ? [1.6, 1.3, 1.2] : [1.0, 0.82, 0.82];
-    engine.drawMesh(worldMeshes.skirmisherHound, mWorld, { tint: hTint, outline: 0.018 });
+  // Fallback Mechanical Hounds while GLB loads
+  if (!labGlb.hound) {
+    for (const m of mechs) {
+      if (!m.alive || m.role !== 'hound') continue;
+      mat4Identity(mWorld);
+      mat4Translate(mWorld, mWorld, m.x, Math.max(0.05, m.y - 0.72), m.z);
+      mat4RotateY(mWorld, mWorld, m.moveYaw);
+      mat4RotateZ(mWorld, mWorld, m.bank);
+      mat4RotateX(mWorld, mWorld, m.pitch);
+      const hTint = m.flashT > 0 ? [1.6, 1.3, 1.2] : [1.0, 0.82, 0.82];
+      engine.drawMesh(worldMeshes.skirmisherHound, mWorld, { tint: hTint, outline: 0.018 });
+    }
   }
   for (const dr of drones) {
     mat4Identity(mPart); mat4Translate(mPart, mPart, dr.x, dr.y, dr.z); mat4RotateY(mPart, mPart, time * 4.5);
@@ -3917,7 +4083,11 @@ function render() {
     }
   }
   if (modularReady) {
-    for (const m of mechs) if (m.alive && !m.isHound) drawMechGLB(m);
+    for (const m of mechs) {
+      if (!m.alive) continue;
+      if (m.role === 'hound' || (m.role === 'bastion' && labGlb.bastion) || (m.isBoss && labGlb.warlord)) continue;
+      drawMechGLB(m);
+    }
   }
 
   // 2. SNAPSHOT OPAQUE SCENE DEPTH (Zero-feedback-loop blit for AAA Depth-Softened Volumetric Smoke & Fire!)
