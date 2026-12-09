@@ -340,8 +340,20 @@ export function createHQMechaRenderer(gl) {
     return true;
   });
 
+  let curAlpha = 1.0;
+  let curGhostTint = null;
+
   function drawBucketGroup(engine, groupMap, prefix, slotId, mat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
     if (!groupMap) return;
+    if (curAlpha < 0.98) {
+      const tint = curGhostTint || [0.32, 1.55, 2.15];
+      for (const ch of ['primary', 'secondary', 'frame', 'blade', 'glow']) {
+        const bucket = groupMap[`${prefix}__${ch}`];
+        if (!bucket) continue;
+        engine.drawPBRMesh(bucket, mat, { tint, alpha: curAlpha, outline: 0 });
+      }
+      return;
+    }
     const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'anime_ink' };
     const finishKey = colCfg.finish || 'anime_ink';
     const finPreset = FINISH_PRESETS[finishKey] || FINISH_PRESETS.anime_ink;
@@ -400,6 +412,8 @@ export function createHQMechaRenderer(gl) {
 
   function drawHQMecha(engine, assets, mRoot, mTorso, build, colors, anim = {}, opts = {}) {
     if (!ready) return false;
+    curAlpha = opts.alpha ?? 1.0;
+    curGhostTint = opts.ghostTint || null;
     const b = build || DEFAULT_BUILD;
     const e = opts.explode || 0;
     const hitFlash = opts.hitFlash || 0;
@@ -515,7 +529,7 @@ export function createHQMechaRenderer(gl) {
 
     // 6. Stowed / Holstered Backup Weapons on Back X-Rack (Rifle Left + Cannon Right) & Left Hip Scabbard (Saber / 6.4m Odachi)!
     // Holstered weapons stay un-ignited ('none') until drawn into the right hand so elemental aura ignites on draw!
-    if (opts.showHolsters !== false) {
+    if (opts.showHolsters !== false && curAlpha >= 0.98) {
       const zBack = b.backpack === 'crimson' ? -1.14 : -0.84;
 
       // 6a. Stowed Rifle on Back-Left Diagonal Rack (symmetric Gundam X-Rack with Cannon, zero ground/head clipping!)

@@ -498,7 +498,7 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillText(cEmpty ? 'EMPTY' : pl.heReloadT > 0 ? 'LOAD' : `${String(pl.heAmmo).padStart(2, '0')} / ${pl.heReserve}`, rx, baseY + 58 * s);
     ctx.globalAlpha = 1.0;
 
-    // Row 4: [3] Melee Blade (Strong vs BOTH Shield & HP · Zero Ammo + Boost/Ammo Refill!)
+    // Row 4: [3] Melee Blade (5-Hit Xianxia Sword-Immortal Stance + Iaido Indicator!)
     const mActive = held === 'melee';
     drawActiveRowBg(baseY + 69 * s, mActive, '#ffe45e');
     ctx.globalAlpha = mActive || pl.canExecute ? 1.0 : 0.52;
@@ -508,12 +508,41 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillText('3', sx, baseY + 81 * s);
     drawWeaponIcon(ctx, 'blade', sx + 26 * s, baseY + 78 * s, 0.90 * s, mActive || pl.canExecute ? '#ffe45e' : '#d6ecff');
     ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
-    ctx.fillStyle = mActive ? '#fff2a6' : '#cfe6f6';
-    ctx.fillText(pl.meleeLabel || '太刀', sx + 48 * s, baseY + 81 * s);
+    ctx.fillStyle = pl.iaidoCharging ? '#fff5a2' : mActive ? '#fff2a6' : '#cfe6f6';
+    ctx.fillText(pl.meleeMoveLabel || pl.meleeLabel || '太刀', sx + 48 * s, baseY + 81 * s);
     ctx.textAlign = 'right';
-    ctx.fillStyle = mActive ? '#7ef4ff' : '#8cb2ca';
-    ctx.fillText('双克·补给', rx, baseY + 81 * s);
+    if (mActive && pl.meleeComboStep > 0 && !pl.iaidoCharging) {
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = i < pl.meleeComboStep ? (i === 4 ? '#ff8b42' : '#ffe45e') : 'rgba(255, 228, 94, 0.22)';
+        ctx.fillRect(rx - (5 - i) * 11 * s + 2 * s, baseY + 74 * s, 8 * s, 6 * s);
+      }
+    } else {
+      ctx.fillStyle = mActive ? '#7ef4ff' : '#8cb2ca';
+      ctx.fillText(pl.iaidoCharging ? `${Math.round((pl.iaidoCharge || 0) * 100)}%` : '双克·补给', rx, baseY + 81 * s);
+    }
     ctx.globalAlpha = 1.0;
+
+    // Around-Mech Sleek Iaido Charge Arc (appears ONLY while holding [J] to coil Iaijutsu Sheath Stance!)
+    if (pl.iaidoCharging && pl.screenPos) {
+      const sp = pl.screenPos;
+      const pct = Math.max(0, Math.min(1, pl.iaidoCharge || 0));
+      const full = pct >= 0.95;
+      const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 28);
+      const ar = 34 * s;
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.strokeStyle = 'rgba(255, 230, 118, 0.22)';
+      ctx.lineWidth = 3.2 * s;
+      ctx.beginPath(); ctx.arc(0, 0, ar, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = full ? (pulse > 0.45 ? '#ffffff' : '#ffe45e') : '#7ef4ff';
+      ctx.lineWidth = (full ? 4.4 : 3.4) * s;
+      ctx.beginPath(); ctx.arc(0, 0, ar, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * pct); ctx.stroke();
+      ctx.font = `900 ${Math.round(10 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = full ? '#fff6a8' : '#b2f4ff';
+      ctx.fillText(full ? '✦ 松开 [J] 居合拔刀斩' : '居合蓄势...', 0, ar + 14 * s);
+      ctx.restore();
+    }
 
     // Execution-Ready Golden Pill above bottom-right cluster when a staggered enemy is in [J] auto-draw range!
     if (pl.canExecute) {

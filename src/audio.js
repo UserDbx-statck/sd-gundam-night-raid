@@ -510,6 +510,45 @@ export function createAudio() {
     explosion(true);
   }
 
+  function iaidoChargeChime() {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    // Razor-sharp katana tsuba-lock metallic ping!
+    [1760, 2637, 3520].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.014);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, now + 0.24);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.11 / (i + 1), now + i * 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28 + i * 0.03);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now + i * 0.014); osc.stop(now + 0.32);
+    });
+  }
+
+  function swordQiWave(isCrescent = false) {
+    if (!ensure()) return;
+    const now = ctx.currentTime;
+    const dur = isCrescent ? 0.36 : 0.30;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(isCrescent ? 2400 : 1450, now);
+    f.frequency.exponentialRampToValueAtTime(280, now + dur);
+    f.Q.value = 3.2;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(isCrescent ? 720 : 420, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.19, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(f); f.connect(g); osc.connect(g); g.connect(ctx.destination);
+    src.start(now); osc.start(now); src.stop(now + dur + 0.02); osc.stop(now + dur + 0.02);
+  }
+
   return {
     unlock: ensure,
     setThruster,
@@ -537,6 +576,8 @@ export function createAudio() {
     reloadClick,
     armorCrunch,
     executionFinish,
+    iaidoChargeChime,
+    swordQiWave,
     toggleMute() {
       muted = !muted;
       if (muted && thrusterGain && ctx) thrusterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);

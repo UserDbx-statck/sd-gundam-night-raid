@@ -18,7 +18,7 @@ import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
-import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
+import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
@@ -182,6 +182,8 @@ let projectiles = [];
 let missiles = [];
 let drones = [];
 let slashes = [];
+let swordWaves = [];   // Flying 3D elemental sword-qi crescent waves & ground-splitting fissures!
+let afterimages = [];  // Translucent 3D holographic mecha afterimages (Flash-Step & Execution!)
 let smokes = [];       // AAA lit FBM volumetric smoke / sand dust / bead missile smoke / wreckage soot
 let fireballs = [];    // AAA blackbody volumetric fireballs
 let sparks = [];       // Bright metallic ricochets & velocity-stretched blast sparks
@@ -322,7 +324,10 @@ function makeMech(cfg) {
     droneEnergy: 40, maxDroneEnergy: 40, droneCd: 0,
     empCd: 0, empMaxCd: cfg.empMaxCd ?? 4.5,
     fireCd: 0, dashT: 0, dashCd: 0, iframeT: 0,
-    meleeT: 0, meleeDur: 0.24, meleeStep: 0, meleeWindowT: 0,
+    meleeT: 0, meleeDur: 0.30, meleeStep: 0, meleeMove: 'combo_1', meleeCancelAt: 0.50, meleeWindowT: 0,
+    meleeEventsDone: 0, meleeTargetId: -1, meleeYaw: cfg.yaw ?? 0,
+    iaidoHoldT: 0, iaidoCharging: false, iaidoCharge: 0, iaidoChimed: false,
+    dashMeleeWindowT: 0,
     muzzleT: 0, muzzleCol: [2.6, 1.9, 0.75], recoilT: 0, flashT: 0,
     trackT: 0, dustT: 0, thrusterTrail: [],
     // AI High-Mobility Tactical Brain + Boss Telegraph State Machine
@@ -401,7 +406,7 @@ function initBattle(clearField = true, startPhase = 1) {
     engine.clearDecals();
     wreckages = [];
   }
-  projectiles = []; missiles = []; drones = []; slashes = []; bossBeams = [];
+  projectiles = []; missiles = []; drones = []; slashes = []; swordWaves = []; afterimages = []; bossBeams = [];
   smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = [];
   mechs = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
 
@@ -1013,136 +1018,110 @@ function findStaggerExecutionTarget(shooter, locked) {
   return best;
 }
 
-function triggerMelee(shooter, target) {
-  if (shooter.isPlayer && shooter.heldSlot !== 'melee') {
-    // Auto quick-draw melee blade for seamless gun-to-blade Stagger Execution!
-    const nextWpn = getWeaponIdForSlot(shooter, 'melee');
-    shooter.heldSlot = 'melee';
-    if (shooter.loadout?.build) shooter.loadout.build.weapon = nextWpn;
-    shooter.swapT = 0;
-    audio.weaponSwap('saber');
-    spawnSparks(shooter.x, shooter.y + 1.30, shooter.z, 10, [0.55, 2.35, 3.1], 14, true);
+function getMeleeWeaponProfile(wpnId) {
+  if (wpnId === 'long_saber') {
+    return { spdMul: 0.88, hitstopMul: 1.32, waveSpeedMul: 1.15, waveWidthMul: 1.38, waveRangeMul: 1.32 };
   }
+  if (wpnId === 'crimson') {
+    return { spdMul: 0.90, hitstopMul: 1.25, waveSpeedMul: 1.10, waveWidthMul: 1.26, waveRangeMul: 1.22 };
+  }
+  if (wpnId === 'saber_04' || wpnId === 'saber_03') {
+    return { spdMul: 0.97, hitstopMul: 1.10, waveSpeedMul: 1.04, waveWidthMul: 1.14, waveRangeMul: 1.10 };
+  }
+  return { spdMul: 1.08, hitstopMul: 0.92, waveSpeedMul: 1.0, waveWidthMul: 0.96, waveRangeMul: 1.0 };
+}
 
+function spawnAfterimage(m, tint = null, life = 0.28) {
+  if (!m || !modularReady) return;
+  const pose = m.meleeT > 0
+    ? evalMeleePose(m.meleeMove, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
+    : null;
+  const elId = m.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const defTint = elId === 'none'
+    ? [0.38, 1.55, 2.25]
+    : [elCfg.slashCol[0] * 0.65, elCfg.slashCol[1] * 0.65, elCfg.slashCol[2] * 0.65];
+  afterimages.push({
+    x: m.x, y: m.y, z: m.z,
+    moveYaw: m.moveYaw, aimYaw: m.aimYaw,
+    pitch: m.pitch, bank: m.bank, scale: m.scale,
+    loadout: m.loadout, activeWpnId: m.activeWpnId,
+    pose, wingOpen: m.wingOpen,
+    tint: tint || defTint,
+    life, maxLife: life,
+  });
+  if (afterimages.length > 12) afterimages.shift();
+}
+
+function spawnSwordWave(shooter, opts) {
   const elId = shooter.loadout?.build?.element || 'none';
   const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const wProf = getMeleeWeaponProfile(shooter.activeWpnId);
+  const yaw = opts.yaw ?? shooter.aimYaw;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const spd = (opts.speed || 46) * wProf.waveSpeedMul;
+  const range = (opts.range || 28) * wProf.waveRangeMul;
+  swordWaves.push({
+    kind: opts.kind || 'fissure', // 'fissure' (vertical ground wave) | 'crescent' (wide horizontal iaido moon wave)
+    team: shooter.team,
+    owner: shooter,
+    x: (opts.x ?? shooter.x) + fx * 2.2,
+    y: opts.y ?? (shooter.y + 1.15),
+    z: (opts.z ?? shooter.z) + fz * 2.2,
+    vx: fx * spd, vz: fz * spd,
+    yaw,
+    width: (opts.width || 4.2) * wProf.waveWidthMul,
+    height: (opts.height || 3.8) * wProf.waveWidthMul,
+    dmg: opts.dmg || 145,
+    stagger: opts.stagger || 52,
+    knock: opts.knock || 24,
+    col: opts.col || elCfg.slashCol,
+    element: elId,
+    life: range / Math.max(10, spd),
+    maxLife: range / Math.max(10, spd),
+    hitIds: new Set(),
+    decalT: 0,
+  });
+  if (shooter.isPlayer && audio.swordQiWave) audio.swordQiWave(opts.kind === 'crescent');
+}
+
+function applyMeleeHitbox(shooter, opts) {
+  const elId = shooter.loadout?.build?.element || 'none';
   const reachMul = shooter.stats?.meleeReachMul || 1.0;
   const mDmgMul = shooter.stats?.meleeDmgMul || 1.0;
   const sMul = shooter.stats?.staggerMul || 1.0;
-
-  // CHECK FOR HIGH-IMPACT STAGGER EXECUTION WINDOW!
-  const execTarget = findStaggerExecutionTarget(shooter, target);
-  if (execTarget) {
-    const yaw = Math.atan2(execTarget.x - shooter.x, execTarget.z - shooter.z);
-    const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    // Flash-step blink trail from launch point right to execution strike position!
-    spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 7.5, 0.018, [0.55, 2.4, 3.0], 0.24, true);
-    shooter.x = execTarget.x - fx * 2.4;
-    shooter.z = execTarget.z - fz * 2.4;
-    shooter.y = Math.max(sampleGroundHeight(shooter.x, shooter.z, execTarget.y) + 0.85, execTarget.y);
-    shooter.aimYaw = yaw; shooter.moveYaw = yaw;
-    shooter.vx = fx * 22; shooter.vz = fz * 22;
-    shooter.iframeT = Math.max(shooter.iframeT, 0.55);
-    shooter.meleeStep = 2;
-    shooter.meleeDur = 0.62;
-    shooter.meleeT = 0.62;
-    shooter.meleeWindowT = 0.9;
-
-    // Twin Cross-Slash + Full-Moon Execution Wave!
-    for (const tilt of [-0.46, 0.46, 0]) {
-      slashes.push({
-        x: execTarget.x, y: execTarget.y + 1.65, z: execTarget.z,
-        yaw, sweepDir: tilt < 0 ? 1 : -1, tilt,
-        radius: (tilt === 0 ? 8.2 : 6.4) * reachMul,
-        span: tilt === 0 ? Math.PI * 2 : 3.2,
-        col: tilt === 0 ? [3.2, 2.25, 0.45] : elCfg.slashCol,
-        width: tilt === 0 ? 2.2 : 1.55, coreW: 0.72,
-        life: 0.46, maxLife: 0.46,
-      });
-    }
-
-    // Consume stagger window & detonate execution payload!
-    execTarget.staggeredT = 0;
-    execTarget.stagger = 0;
-    damageMech(execTarget, 310 * mDmgMul, shooter, {
-      kx: fx * 42, kz: fz * 42, staggerDmg: 0,
-      isMelee: true, isHeavy: true, isExecution: true, element: elId,
-      hitX: execTarget.x, hitY: execTarget.y + 1.4, hitZ: execTarget.z,
-    });
-
-    // Full Combat Loop Reward: 100% Boost Refill + Tactical Ammo Resupply (+45 Rifle / +3 HE)!
-    shooter.boost = shooter.maxBoost;
-    shooter.reloadT = 0;
-    shooter.heReloadT = 0;
-    const needR = shooter.maxAmmo - shooter.ammo;
-    shooter.ammo = shooter.maxAmmo;
-    shooter.reserveAmmo = Math.min(240, shooter.reserveAmmo + Math.max(15, 45 - needR));
-    shooter.heAmmo = Math.min(shooter.maxHeAmmo, shooter.heAmmo + 2);
-    shooter.heReserve = Math.min(20, shooter.heReserve + 2);
-    addPopup(shooter.x, shooter.y + 2.4, shooter.z, 'BOOST MAX · 弹药补给!', '#7ef4ff', true);
-
-    // Visceral Cinema Crunch: 125ms Hitstop + SlowMo + Zoom Punch + Optical Shockwave!
-    audio.executionFinish();
-    triggerHitstop(0.125, 1.35);
-    slowMo = Math.max(slowMo, 0.34);
-    cam.zoomPunch = 1.0;
-    chroma = Math.max(chroma, 0.85);
-    screenFlash = Math.max(screenFlash, 0.20);
-    addShake(1.75);
-    spawnShockwave(execTarget.x, execTarget.y + 1.2, execTarget.z, 17.5, 0.036, [3.2, 2.3, 0.55], 0.46, true);
-    return;
-  }
-
-  // STANDARD ZERO-AMMO 3-HIT MAGNETIC MELEE COMBO!
-  let yaw = shooter.aimYaw, dist = 18;
-  if (target && target.alive) {
-    yaw = Math.atan2(target.x - shooter.x, target.z - shooter.z);
-    dist = Math.hypot(target.x - shooter.x, target.z - shooter.z);
-  }
-  shooter.meleeStep = shooter.meleeWindowT > 0 ? (shooter.meleeStep + 1) % 3 : 0;
-  const heavy = shooter.meleeStep === 2;
-  shooter.aimYaw = yaw; shooter.moveYaw = yaw;
-  shooter.meleeDur = shooter.meleeStep === 0 ? 0.34 : shooter.meleeStep === 1 ? 0.36 : 0.56;
-  shooter.meleeT = shooter.meleeDur;
-  shooter.meleeWindowT = 0.90;
-
+  const wProf = getMeleeWeaponProfile(shooter.activeWpnId);
+  const yaw = opts.yaw ?? shooter.aimYaw;
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
-  const rush = Math.min(56, 25 + dist * 1.45);
-  shooter.vx = fx * rush; shooter.vz = fz * rush;
-
-  slashes.push({
-    x: shooter.x + (heavy ? 0 : fx * 1.5), y: shooter.y + (shooter.meleeStep === 1 ? 1.65 : heavy ? 1.85 : 1.45), z: shooter.z + (heavy ? 0 : fz * 1.5),
-    yaw, sweepDir: shooter.meleeStep === 1 ? -1 : 1,
-    tilt: shooter.meleeStep === 0 ? -0.34 : shooter.meleeStep === 1 ? -0.38 : 0,
-    radius: (heavy ? 6.8 : 4.8) * reachMul, span: heavy ? Math.PI * 2 : 2.8,
-    col: elCfg.slashCol, width: heavy ? 1.85 : 1.25, coreW: heavy ? 0.72 : 0.45,
-    life: heavy ? 0.36 : 0.24, maxLife: heavy ? 0.36 : 0.24,
-  });
-  if (shooter.isPlayer) { audio.saberSlash(shooter.meleeStep); addShake(heavy ? 0.92 : 0.38); }
+  const cx = opts.cx ?? (shooter.x + fx * (opts.forwardOff ?? 1.2));
+  const cz = opts.cz ?? (shooter.z + fz * (opts.forwardOff ?? 1.2));
+  const rad = (opts.radius ?? 6.4) * reachMul;
+  const heavy = !!opts.heavy;
+  const isFinisher = !!opts.finisher;
 
   let hitAny = false;
   for (const e of getEnemiesOf(shooter.team)) {
-    const d = Math.hypot(e.x - shooter.x, e.z - shooter.z);
-    if (d <= (heavy ? 8.5 : 6.4) * reachMul + e.radius && Math.abs(e.y - shooter.y) < 5.5) {
+    const d = Math.hypot(e.x - cx, e.z - cz);
+    if (d <= rad + e.radius && Math.abs(e.y - shooter.y) < (opts.vertTol ?? 5.8)) {
       hitAny = true;
-      damageMech(e, (heavy ? 175 : 98) * mDmgMul, shooter, {
-        kx: fx * (heavy ? 32 : 14), kz: fz * (heavy ? 32 : 14),
-        staggerDmg: (heavy ? 88 : 44) * sMul, isMelee: true, isHeavy: heavy, element: elId,
-        hitX: e.x - fx * 0.6, hitY: e.y + 1.2, hitZ: e.z - fz * 0.6,
+      damageMech(e, (opts.dmg ?? 96) * mDmgMul, shooter, {
+        kx: fx * (opts.knock ?? (heavy ? 32 : 14)),
+        kz: fz * (opts.knock ?? (heavy ? 32 : 14)),
+        staggerDmg: (opts.stagger ?? (heavy ? 82 : 42)) * sMul,
+        isMelee: true, isHeavy: heavy, isExecution: !!opts.isExecution, element: elId,
+        hitX: e.x - fx * 0.6, hitY: e.y + 1.25, hitZ: e.z - fz * 0.6,
       });
     }
   }
-  // Melee slashes can cleave enemy floating drones straight out of the air!
   for (let i = drones.length - 1; i >= 0; i--) {
     const dr = drones[i];
-    if (dr.team !== shooter.team && Math.hypot(dr.x - shooter.x, dr.z - shooter.z) <= (heavy ? 9.5 : 7.5) * reachMul && Math.abs(dr.y - shooter.y) < 6.5) {
+    if (dr.team !== shooter.team && Math.hypot(dr.x - cx, dr.z - cz) <= rad + 1.4 && Math.abs(dr.y - shooter.y) < 6.8) {
       hitAny = true;
       destroyDrone(i, shooter.team);
     }
   }
   if (hitAny) {
-    // Melee Reward Loop: Light slash refills +45% Boost; 3rd Finisher refills 100% Boost & salvages +15 Rifle rounds!
-    if (heavy) {
+    if (isFinisher) {
       shooter.boost = shooter.maxBoost;
       if (shooter.isPlayer) {
         shooter.reserveAmmo = Math.min(240, shooter.reserveAmmo + 15);
@@ -1153,18 +1132,464 @@ function triggerMelee(shooter, target) {
           shooter.reloadT = 0;
           audio.reloadClick(true);
         }
-        addPopup(shooter.x, shooter.y + 2.3, shooter.z, 'BOOST MAX · +15弹药', '#7ef4ff', false);
+        addPopup(shooter.x, shooter.y + 2.35, shooter.z, 'BOOST MAX · +15弹药', '#7ef4ff', false);
       }
     } else {
-      shooter.boost = Math.min(shooter.maxBoost, shooter.boost + Math.round(shooter.maxBoost * 0.45));
+      shooter.boost = Math.min(shooter.maxBoost, shooter.boost + Math.round(shooter.maxBoost * (opts.boostGain ?? 0.34)));
     }
     if (shooter.isPlayer) {
-      triggerHitstop(heavy ? 0.082 : 0.045, heavy ? 0.92 : 0.45);
+      const hs = (heavy ? 0.082 : 0.044) * wProf.hitstopMul;
+      triggerHitstop(hs, heavy ? 0.95 : 0.45);
       if (heavy) {
         cam.zoomPunch = Math.max(cam.zoomPunch, 0.42);
         chroma = Math.max(chroma, 0.38);
-        spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 12.2, 0.028, [0.55, 2.4, 2.8], 0.32, true);
       }
+    }
+  }
+  return hitAny;
+}
+
+function triggerIaidoRelease(shooter, target, chargeAmt = 1.0) {
+  const full = chargeAmt >= 0.85;
+  const elId = shooter.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const reachMul = shooter.stats?.meleeReachMul || 1.0;
+  const wProf = getMeleeWeaponProfile(shooter.activeWpnId);
+  let yaw = shooter.aimYaw;
+  if (target && target.alive) yaw = Math.atan2(target.x - shooter.x, target.z - shooter.z);
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+
+  shooter.iaidoCharging = false;
+  shooter.iaidoCharge = 0;
+  shooter.iaidoHoldT = 0;
+  shooter.iaidoChimed = false;
+  shooter.aimYaw = yaw;
+  shooter.moveYaw = yaw;
+  shooter.meleeMove = 'iaido_release';
+  shooter.meleeStep = 4;
+  shooter.meleeDur = MELEE_MOVE_META.iaido_release.dur / wProf.spdMul;
+  shooter.meleeT = shooter.meleeDur;
+  shooter.meleeCancelAt = MELEE_MOVE_META.iaido_release.cancelAt;
+  shooter.meleeWindowT = 0.85;
+  shooter.meleeEventsDone = 0;
+  shooter.meleeYaw = yaw;
+  shooter.vx = fx * (full ? 34 : 24);
+  shooter.vz = fz * (full ? 34 : 24);
+
+  if (full) spawnAfterimage(shooter, null, 0.30);
+
+  // Giant horizontal draw-cut arc + flying crescent moon sword-qi wave!
+  slashes.push({
+    shape: 'arc',
+    x: shooter.x + fx * 1.4, y: shooter.y + 1.35, z: shooter.z + fz * 1.4,
+    yaw, sweepDir: -1, tilt: -0.06,
+    radius: (full ? 8.4 : 6.4) * reachMul, span: full ? 4.2 : 3.2,
+    col: full ? [3.2, 2.5, 0.85] : elCfg.slashCol,
+    width: full ? 2.25 : 1.55, coreW: full ? 0.82 : 0.52,
+    life: 0.36, maxLife: 0.36,
+  });
+
+  spawnSwordWave(shooter, {
+    kind: 'crescent',
+    yaw,
+    speed: full ? 56 : 44,
+    range: full ? 34 : 22,
+    width: full ? 12.2 : 8.2,
+    height: 1.4,
+    dmg: full ? 215 : 138,
+    stagger: full ? 82 : 48,
+    knock: full ? 30 : 18,
+    col: elCfg.slashCol,
+  });
+
+  if (shooter.isPlayer) {
+    audio.saberSlash(2);
+    addShake(full ? 1.05 : 0.55);
+    if (full) {
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.46);
+      chroma = Math.max(chroma, 0.42);
+      spawnShockwave(shooter.x + fx * 1.5, shooter.y + 1.1, shooter.z + fz * 1.5, 11.5, 0.024, elCfg.slashCol, 0.30, true);
+      addPopup(shooter.x, shooter.y + 2.45, shooter.z, '奥义 · 居合拔刀斩!', '#ffe675', true);
+    }
+  }
+
+  applyMeleeHitbox(shooter, {
+    yaw, forwardOff: 2.2, radius: full ? 8.8 : 6.8,
+    dmg: full ? 195 : 122, stagger: full ? 86 : 48, knock: full ? 32 : 18,
+    heavy: full, finisher: full, boostGain: 0.50,
+  });
+}
+
+function triggerMelee(shooter, target, forcedMove = null) {
+  if (shooter.isPlayer && shooter.heldSlot !== 'melee') {
+    const nextWpn = getWeaponIdForSlot(shooter, 'melee');
+    shooter.heldSlot = 'melee';
+    if (shooter.loadout?.build) shooter.loadout.build.weapon = nextWpn;
+    shooter.activeWpnId = nextWpn;
+    shooter.swapT = 0;
+    audio.weaponSwap('saber');
+    spawnSparks(shooter.x, shooter.y + 1.30, shooter.z, 10, [0.55, 2.35, 3.1], 14, true);
+  }
+
+  const elId = shooter.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const reachMul = shooter.stats?.meleeReachMul || 1.0;
+  const mDmgMul = shooter.stats?.meleeDmgMul || 1.0;
+  const wProf = getMeleeWeaponProfile(shooter.activeWpnId);
+
+  // 1. CHECK FOR DEDICATED STAGGER EXECUTION ("破防处决 · 瞬闪三连十字斩")!
+  const execTarget = !forcedMove ? findStaggerExecutionTarget(shooter, target) : null;
+  if (execTarget) {
+    const yaw = Math.atan2(execTarget.x - shooter.x, execTarget.z - shooter.z);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    // Leave 1st cold-hologram afterimage at blink departure point!
+    spawnAfterimage(shooter, [0.45, 1.85, 2.65], 0.38);
+    spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 7.5, 0.018, [0.55, 2.4, 3.0], 0.24, true);
+    shooter.x = execTarget.x - fx * 2.6;
+    shooter.z = execTarget.z - fz * 2.6;
+    shooter.y = Math.max(sampleGroundHeight(shooter.x, shooter.z, execTarget.y) + 0.85, execTarget.y);
+    shooter.aimYaw = yaw; shooter.moveYaw = yaw;
+    shooter.vx = fx * 20; shooter.vz = fz * 20;
+    shooter.iframeT = Math.max(shooter.iframeT, 0.80);
+    shooter.meleeMove = 'execution';
+    shooter.meleeStep = 4;
+    shooter.meleeDur = MELEE_MOVE_META.execution.dur;
+    shooter.meleeT = shooter.meleeDur;
+    shooter.meleeCancelAt = MELEE_MOVE_META.execution.cancelAt;
+    shooter.meleeWindowT = 0.95;
+    shooter.meleeEventsDone = 0;
+    shooter.meleeTargetId = execTarget.id;
+    shooter.meleeYaw = yaw;
+
+    // Strike 1 of Phantom Triple-Cross Execution: Diagonal Cut #1!
+    slashes.push({
+      shape: 'arc',
+      x: execTarget.x, y: execTarget.y + 1.65, z: execTarget.z,
+      yaw, sweepDir: 1, tilt: -0.46,
+      radius: 6.4 * reachMul, span: 3.1,
+      col: elCfg.slashCol, width: 1.55, coreW: 0.65,
+      life: 0.36, maxLife: 0.36,
+    });
+    audio.saberSlash(0);
+    damageMech(execTarget, 90 * mDmgMul, shooter, {
+      kx: fx * 6, kz: fz * 6, staggerDmg: 0,
+      isMelee: true, isHeavy: false, element: elId,
+      hitX: execTarget.x, hitY: execTarget.y + 1.35, hitZ: execTarget.z,
+    });
+    if (shooter.isPlayer) {
+      slowMo = Math.max(slowMo, 0.42);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.72);
+      addPopup(execTarget.x, execTarget.y + 2.8, execTarget.z, '处决 · 瞬闪三连十字斩!', '#ffe675', true);
+    }
+    return;
+  }
+
+  let yaw = shooter.aimYaw, dist = 16;
+  if (target && target.alive) {
+    yaw = Math.atan2(target.x - shooter.x, target.z - shooter.z);
+    dist = Math.hypot(target.x - shooter.x, target.z - shooter.z);
+  }
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const floorY = sampleGroundHeight(shooter.x, shooter.z, shooter.y);
+  const isAirborne = shooter.y > floorY + 2.25;
+
+  // 2. DETERMINE EXACT XIANXIA SWORD MOVE (Contextual Dash-Flash / Air-Plunge / 5-Hit Ground Combo!)
+  let moveId = forcedMove;
+  if (!moveId) {
+    if (shooter.isPlayer && (shooter.dashT > 0 || shooter.dashMeleeWindowT > 0)) {
+      moveId = 'dash_flash';
+      shooter.dashMeleeWindowT = 0;
+    } else if (shooter.isPlayer && isAirborne) {
+      moveId = 'air_plunge';
+    } else {
+      const nextIdx = shooter.meleeWindowT > 0 ? (shooter.meleeStep + 1) % 5 : 0;
+      const seq = ['combo_1', 'combo_2', 'combo_3', 'combo_4', 'combo_5'];
+      moveId = seq[nextIdx];
+    }
+  }
+
+  const meta = MELEE_MOVE_META[moveId] || MELEE_MOVE_META.combo_1;
+  shooter.meleeMove = moveId;
+  shooter.meleeStep = meta.step;
+  shooter.meleeDur = meta.dur / (moveId === 'execution' ? 1 : wProf.spdMul);
+  shooter.meleeT = shooter.meleeDur;
+  shooter.meleeCancelAt = meta.cancelAt;
+  shooter.meleeWindowT = 1.05;
+  shooter.meleeEventsDone = 0;
+  shooter.meleeTargetId = target?.id ?? -1;
+  shooter.meleeYaw = yaw;
+  shooter.aimYaw = yaw;
+  shooter.moveYaw = yaw;
+
+  // ── DISPATCH MOVE-SPECIFIC KINETICS, 3D SLASH GEOMETRY & IMMEDIATE HITBOX ──
+  if (moveId === 'dash_flash') {
+    // 身法 · 一闪穿身突刺 (Supersonic pierce right THROUGH the enemy with 3D holographic afterimages!)
+    const rush = Math.min(68, 42 + dist * 1.15);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    shooter.iframeT = Math.max(shooter.iframeT, 0.24);
+    spawnAfterimage(shooter, null, 0.28);
+    slashes.push({
+      shape: 'thrust',
+      x: shooter.x + fx * 0.6, y: shooter.y + 1.25, z: shooter.z + fz * 0.6,
+      yaw, len: 13.5 * reachMul, width: 1.45, coreW: 0.56,
+      col: elCfg.slashCol, life: 0.28, maxLife: 0.28,
+    });
+    if (shooter.isPlayer) {
+      audio.saberSlash(1);
+      audio.boostDash();
+      addShake(0.55);
+      spawnShockwave(shooter.x, shooter.y + 1.1, shooter.z, 7.2, 0.016, elCfg.slashCol, 0.22, true);
+    }
+    applyMeleeHitbox(shooter, {
+      yaw, forwardOff: 4.2, radius: 7.4, dmg: 118, stagger: 56, knock: 16,
+      heavy: false, boostGain: 0.42,
+    });
+  } else if (moveId === 'air_plunge') {
+    // 身法 · 凌空坠星下劈 (Dive straight down toward target/terrain — impact detonates in stepMeleeTimedEvents!)
+    const rush = Math.min(34, 14 + dist * 0.75);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    shooter.vy = Math.min(shooter.vy, -24);
+    if (shooter.isPlayer) audio.saberSlash(0);
+  } else if (moveId === 'combo_1') {
+    // 一式 · 掠影突刺 (Fast low linear piercing thrust!)
+    const rush = Math.min(54, 26 + dist * 1.35);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    slashes.push({
+      shape: 'thrust',
+      x: shooter.x + fx * 2.2, y: shooter.y + 1.25, z: shooter.z + fz * 2.2,
+      yaw, len: 9.8 * reachMul, width: 1.15, coreW: 0.46,
+      col: elCfg.slashCol, life: 0.22, maxLife: 0.22,
+    });
+    if (shooter.isPlayer) { audio.saberSlash(0); addShake(0.32); }
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 3.0, radius: 6.4, dmg: 88, stagger: 38, knock: 12, boostGain: 0.32 });
+  } else if (moveId === 'combo_2') {
+    // 二式 · 逆撩破空 (Reverse rising diagonal sky-splitter!)
+    const rush = Math.min(48, 22 + dist * 1.2);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    slashes.push({
+      shape: 'arc',
+      x: shooter.x + fx * 1.4, y: shooter.y + 1.55, z: shooter.z + fz * 1.4,
+      yaw, sweepDir: -1, tilt: -0.44,
+      radius: 5.4 * reachMul, span: 2.9,
+      col: elCfg.slashCol, width: 1.35, coreW: 0.50,
+      life: 0.26, maxLife: 0.26,
+    });
+    if (shooter.isPlayer) { audio.saberSlash(1); addShake(0.38); }
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.6, dmg: 96, stagger: 44, knock: 14, boostGain: 0.34 });
+  } else if (moveId === 'combo_3') {
+    // 三式 · 御风十字双斩 (Aerial X-Cross Twin Slash: Cut A now, Cut B at u >= 0.42!)
+    const rush = Math.min(46, 20 + dist * 1.15);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    slashes.push({
+      shape: 'arc',
+      x: shooter.x + fx * 1.5, y: shooter.y + 1.65, z: shooter.z + fz * 1.5,
+      yaw, sweepDir: 1, tilt: -0.42,
+      radius: 5.6 * reachMul, span: 2.8,
+      col: elCfg.slashCol, width: 1.28, coreW: 0.48,
+      life: 0.26, maxLife: 0.26,
+    });
+    if (shooter.isPlayer) { audio.saberSlash(0); addShake(0.36); }
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.8, dmg: 68, stagger: 32, knock: 8, boostGain: 0.24 });
+  } else if (moveId === 'combo_4') {
+    // 四式 · 腾云 360° 旋风斩 (Cloud-Tread 360° Boost Spin Hurricane Cleave!)
+    const rush = Math.min(44, 18 + dist * 1.0);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    slashes.push({
+      shape: 'arc',
+      x: shooter.x, y: shooter.y + 1.60, z: shooter.z,
+      yaw, sweepDir: 1, tilt: 0,
+      radius: 6.8 * reachMul, span: Math.PI * 2,
+      col: elCfg.slashCol, width: 1.75, coreW: 0.65,
+      life: 0.34, maxLife: 0.34,
+    });
+    if (shooter.isPlayer) { audio.saberSlash(2); addShake(0.62); }
+    applyMeleeHitbox(shooter, { yaw, forwardOff: 0, radius: 8.2, dmg: 122, stagger: 54, knock: 20, boostGain: 0.40 });
+  } else if (moveId === 'combo_5') {
+    // 终式 · 天坠开山纵劈 (Rocket leap overhead -> vertical mountain-splitter slam + elemental fissure wave at u >= 0.46!)
+    const rush = Math.min(48, 22 + dist * 1.1);
+    shooter.vx = fx * rush; shooter.vz = fz * rush;
+    if (shooter.isPlayer) audio.boostDash();
+  }
+}
+
+function stepMeleeTimedEvents(m, dt) {
+  if (m.meleeT <= 0) return;
+  const u = clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1);
+  const yaw = m.meleeYaw ?? m.aimYaw;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const elId = m.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const reachMul = m.stats?.meleeReachMul || 1.0;
+  const mDmgMul = m.stats?.meleeDmgMul || 1.0;
+
+  if (m.meleeMove === 'combo_3' && m.meleeEventsDone === 0 && u >= 0.42) {
+    // 2nd opposing slash of 御风十字双斩 forming crisp 'X' cross!
+    m.meleeEventsDone = 1;
+    slashes.push({
+      shape: 'arc',
+      x: m.x + fx * 1.5, y: m.y + 1.65, z: m.z + fz * 1.5,
+      yaw, sweepDir: -1, tilt: 0.44,
+      radius: 5.8 * reachMul, span: 2.9,
+      col: elCfg.slashCol, width: 1.38, coreW: 0.54,
+      life: 0.28, maxLife: 0.28,
+    });
+    if (m.isPlayer) { audio.saberSlash(1); addShake(0.45); }
+    applyMeleeHitbox(m, { yaw, forwardOff: 1.8, radius: 7.0, dmg: 76, stagger: 38, knock: 14, boostGain: 0.26 });
+  } else if (m.meleeMove === 'combo_5' && m.meleeEventsDone === 0 && u >= 0.48) {
+    // Impact frame of 终式 · 天坠开山纵劈: Vertical crescent blade curtain + travelling ground-splitting fissure sword-qi wave!
+    m.meleeEventsDone = 1;
+    const gY = sampleGroundHeight(m.x, m.z, m.y);
+    m.squat = Math.max(m.squat, 0.85);
+    m.squatVel = 1.8;
+    slashes.push({
+      shape: 'vertical',
+      x: m.x + fx * 1.2, y: gY + 1.2, z: m.z + fz * 1.2,
+      yaw, radius: 6.4 * reachMul, width: 2.0, coreW: 0.72,
+      col: elCfg.slashCol, life: 0.36, maxLife: 0.36,
+    });
+    spawnSwordWave(m, {
+      kind: 'fissure',
+      yaw, x: m.x, y: gY + 1.25, z: m.z,
+      speed: 48, range: 26, width: 3.6, height: 4.4,
+      dmg: 145, stagger: 64, knock: 26, col: elCfg.slashCol,
+    });
+    if (gY < 0.5) engine.stampScorchBlast(m.x + fx * 3.4, m.z + fz * 3.4, 3.6, 0.78);
+    spawnShockwave(m.x + fx * 2.5, gY + 0.6, m.z + fz * 2.5, 11.8, 0.026, elCfg.slashCol, 0.34, true);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      pushSmoke(m.x + fx * 2.4 + Math.cos(a) * 1.2, gY + 0.4, m.z + fz * 2.4 + Math.sin(a) * 1.2, Math.cos(a) * 7.5, 1.4, Math.sin(a) * 7.5, 1.7, 2.3, 0.46, 0.39, 0.31, 0.52, 0.82);
+    }
+    if (m.isPlayer) {
+      audio.saberSlash(2);
+      audio.hitImpact(true);
+      addShake(1.05);
+      addPopup(m.x, m.y + 2.45, m.z, '终式 · 天坠开山劈!', '#ffdf78', true);
+    }
+    applyMeleeHitbox(m, {
+      yaw, forwardOff: 2.8, radius: 8.4, dmg: 185, stagger: 92, knock: 34,
+      heavy: true, finisher: true,
+    });
+  } else if (m.meleeMove === 'dash_flash') {
+    if (m.meleeEventsDone === 0 && u >= 0.16) {
+      m.meleeEventsDone = 1;
+      spawnAfterimage(m, null, 0.26);
+    } else if (m.meleeEventsDone === 1 && u >= 0.36) {
+      m.meleeEventsDone = 2;
+      spawnAfterimage(m, null, 0.24);
+    }
+  } else if (m.meleeMove === 'air_plunge') {
+    const gY = sampleGroundHeight(m.x, m.z, m.y);
+    const landed = m.y <= gY + 1.35;
+    if (!landed && u < 0.52) {
+      m.vy = -34;
+    }
+    if (m.meleeEventsDone === 0 && (landed || u >= 0.46)) {
+      m.meleeEventsDone = 1;
+      m.y = Math.max(gY + 0.85, m.y);
+      m.vy = 0;
+      m.squat = Math.max(m.squat, 0.95);
+      m.squatVel = 2.2;
+      slashes.push({
+        shape: 'vertical',
+        x: m.x + fx * 1.0, y: gY + 1.1, z: m.z + fz * 1.0,
+        yaw, radius: 6.2 * reachMul, width: 2.1, coreW: 0.78,
+        col: elCfg.slashCol, life: 0.36, maxLife: 0.36,
+      });
+      if (gY < 0.5) engine.stampScorchBlast(m.x + fx * 1.8, m.z + fz * 1.8, 4.2, 0.82);
+      spawnShockwave(m.x + fx * 1.5, gY + 0.5, m.z + fz * 1.5, 13.0, 0.028, elCfg.slashCol, 0.36, true);
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        pushSmoke(m.x + Math.cos(a) * 1.4, gY + 0.42, m.z + Math.sin(a) * 1.4, Math.cos(a) * 9.0, 1.6, Math.sin(a) * 9.0, 1.8, 2.5, 0.48, 0.40, 0.32, 0.56, 0.90);
+      }
+      if (m.isPlayer) {
+        audio.saberSlash(2);
+        audio.hitImpact(true);
+        addShake(1.15);
+        addPopup(m.x, m.y + 2.4, m.z, '身法 · 坠星下劈!', '#7ef4ff', true);
+      }
+      applyMeleeHitbox(m, {
+        yaw, forwardOff: 1.5, radius: 9.0, dmg: 165, stagger: 84, knock: 28,
+        heavy: true, finisher: true,
+      });
+    }
+  } else if (m.meleeMove === 'execution') {
+    const execTarget = mechs.find((e) => e.id === m.meleeTargetId && e.alive);
+    const tx = execTarget ? execTarget.x : (m.x + fx * 2.5);
+    const ty = execTarget ? execTarget.y : m.y;
+    const tz = execTarget ? execTarget.z : (m.z + fz * 2.5);
+    if (m.meleeEventsDone === 0 && u >= 0.30) {
+      // Strike 2: Blink to opposite flank leaving afterimage #2 + rising counter-cross cut!
+      m.meleeEventsDone = 1;
+      spawnAfterimage(m, [0.45, 1.85, 2.65], 0.36);
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+      m.x = tx + rx * 2.6;
+      m.z = tz + rz * 2.6;
+      m.aimYaw = Math.atan2(tx - m.x, tz - m.z);
+      m.moveYaw = m.aimYaw;
+      slashes.push({
+        shape: 'arc',
+        x: tx, y: ty + 1.75, z: tz,
+        yaw: m.aimYaw, sweepDir: -1, tilt: 0.46,
+        radius: 6.8 * reachMul, span: 3.2,
+        col: elCfg.slashCol, width: 1.65, coreW: 0.70,
+        life: 0.38, maxLife: 0.38,
+      });
+      audio.saberSlash(1);
+      if (execTarget) {
+        damageMech(execTarget, 95 * mDmgMul, m, {
+          kx: 0, kz: 0, staggerDmg: 0, isMelee: true, isHeavy: false, element: elId,
+          hitX: tx, hitY: ty + 1.45, hitZ: tz,
+        });
+      }
+    } else if (m.meleeEventsDone === 1 && u >= 0.58) {
+      // Strike 3: Final Blink Behind Target leaving afterimage #3 + Golden Guillotine Cross Detonation + Full Boost/Ammo Refill!
+      m.meleeEventsDone = 2;
+      spawnAfterimage(m, [2.6, 2.0, 0.55], 0.42);
+      m.x = tx + fx * 3.4;
+      m.z = tz + fz * 3.4;
+      m.aimYaw = yaw;
+      m.moveYaw = yaw;
+      slashes.push({
+        shape: 'vertical',
+        x: tx, y: ty + 1.35, z: tz,
+        yaw, radius: 7.8 * reachMul, width: 2.3, coreW: 0.85,
+        col: [3.2, 2.3, 0.48], life: 0.46, maxLife: 0.46,
+      });
+      slashes.push({
+        shape: 'arc',
+        x: tx, y: ty + 1.65, z: tz,
+        yaw, sweepDir: 1, tilt: 0,
+        radius: 8.4 * reachMul, span: Math.PI * 2,
+        col: [3.2, 2.25, 0.45], width: 2.1, coreW: 0.72,
+        life: 0.46, maxLife: 0.46,
+      });
+      if (execTarget) {
+        execTarget.staggeredT = 0;
+        execTarget.stagger = 0;
+        damageMech(execTarget, 225 * mDmgMul, m, {
+          kx: fx * 42, kz: fz * 42, staggerDmg: 0,
+          isMelee: true, isHeavy: true, isExecution: true, element: elId,
+          hitX: tx, hitY: ty + 1.4, hitZ: tz,
+        });
+      }
+      // Full Execution Reward: 100% Boost Refill + Tactical Ammo Resupply!
+      m.boost = m.maxBoost;
+      m.reloadT = 0;
+      m.heReloadT = 0;
+      const needR = m.maxAmmo - m.ammo;
+      m.ammo = m.maxAmmo;
+      m.reserveAmmo = Math.min(240, m.reserveAmmo + Math.max(15, 45 - needR));
+      m.heAmmo = Math.min(m.maxHeAmmo, m.heAmmo + 2);
+      m.heReserve = Math.min(20, m.heReserve + 2);
+      addPopup(m.x, m.y + 2.45, m.z, 'BOOST MAX · 弹药补给!', '#7ef4ff', true);
+      audio.executionFinish();
+      triggerHitstop(0.125, 1.35);
+      slowMo = Math.max(slowMo, 0.34);
+      cam.zoomPunch = 1.0;
+      chroma = Math.max(chroma, 0.85);
+      screenFlash = Math.max(screenFlash, 0.20);
+      addShake(1.75);
+      spawnShockwave(tx, ty + 1.2, tz, 17.5, 0.036, [3.2, 2.3, 0.55], 0.46, true);
     }
   }
 }
@@ -1388,6 +1813,13 @@ function stepPlayer(dt) {
   if (input.dashQueued) {
     input.dashQueued = false;
     if (player.dashCd <= 0 && player.boost >= 16) {
+      // EXVS / DMC Boost-Cancel: pressing [Shift] IMMEDIATELY cancels any melee recovery or iaido charge!
+      player.meleeT = 0;
+      player.iaidoCharging = false;
+      player.iaidoCharge = 0;
+      player.iaidoHoldT = 0;
+      player.iaidoChimed = false;
+      player.dashMeleeWindowT = 0.44;
       player.boost -= 16; player.dashT = 0.30; player.dashCd = 0.52; player.iframeT = Math.max(player.iframeT, 0.24);
       const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
       const align = dx * Math.sin(player.aimYaw) + dz * Math.cos(player.aimYaw);
@@ -1424,16 +1856,62 @@ function stepPlayer(dt) {
     }
   }
 
-  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Dispatches by Currently Held Weapon (Rifle / Cannon / Blade)!
-  // Bonus: Close-Range Auto-Draw Execution! Even while holding a gun or reloading, pressing [J] near a STAGGERED foe auto-draws blade & executes!
+  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Zero-Latency 5-Hit Xianxia Combo + Shift Flash-Step + Air Plunge + Hold-J Iaido + Auto-Draw Execution!
   const execReady = findStaggerExecutionTarget(player, locked);
-  if (input.attackQueued && execReady && player.meleeT <= 0.04) {
+  const curMeleeU = player.meleeT > 0 ? clamp(1 - player.meleeT / Math.max(0.01, player.meleeDur), 0, 1) : 1;
+  const canChainMelee = player.meleeT <= 0.02 || curMeleeU >= (player.meleeCancelAt ?? 0.52);
+
+  if (input.attackQueued && execReady && canChainMelee) {
     input.attackQueued = false;
+    player.iaidoCharging = false;
+    player.iaidoCharge = 0;
     triggerMelee(player, execReady);
   } else if (player.heldSlot === 'melee') {
     if (input.attackQueued) {
-      input.attackQueued = false;
-      if (player.meleeT <= 0.04) triggerMelee(player, locked);
+      if (canChainMelee) {
+        input.attackQueued = false;
+        player.iaidoCharging = false;
+        player.iaidoCharge = 0;
+        triggerMelee(player, locked);
+      }
+    }
+    // Hold-[J] Iaido Sheath Charge: zero latency on initial tap; holding [J] >= 0.32s seamlessly coils into Iaijutsu Sheath Stance, releasing unleashes giant crescent wave!
+    if (input.attackHeld) {
+      player.iaidoHoldT += dt;
+      if (!player.iaidoCharging && player.iaidoHoldT >= 0.32 && (player.meleeT <= 0.04 || curMeleeU >= 0.58)) {
+        player.iaidoCharging = true;
+        player.iaidoCharge = 0;
+        player.iaidoChimed = false;
+        player.meleeT = 0;
+      }
+      if (player.iaidoCharging) {
+        player.iaidoCharge = Math.min(1, player.iaidoCharge + dt / 0.46);
+        const elId = player.loadout?.build?.element || 'none';
+        const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+        if (Math.random() < 0.55) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 1.6 + (1 - player.iaidoCharge) * 1.4;
+          sparks.push({
+            x: player.x + Math.cos(ang) * rad, y: player.y + 0.9 + Math.random() * 1.0, z: player.z + Math.sin(ang) * rad,
+            vx: -Math.cos(ang) * 7.5, vy: 0.8, vz: -Math.sin(ang) * 7.5,
+            r: elCfg.slashCol[0], g: elCfg.slashCol[1], b: elCfg.slashCol[2],
+            size: 0.24, life: 0.18, maxLife: 0.18, streak: true,
+          });
+        }
+        if (player.iaidoCharge >= 1.0 && !player.iaidoChimed) {
+          player.iaidoChimed = true;
+          if (audio.iaidoChargeChime) audio.iaidoChargeChime();
+          spawnShockwave(player.x, player.y + 1.15, player.z, 5.4, 0.014, elCfg.slashCol, 0.22, true);
+        }
+      }
+    } else {
+      if (player.iaidoCharging) {
+        triggerIaidoRelease(player, locked, player.iaidoCharge);
+      }
+      player.iaidoHoldT = 0;
+      player.iaidoCharging = false;
+      player.iaidoCharge = 0;
+      player.iaidoChimed = false;
     }
   } else if (player.heldSlot === 'cannon') {
     if (input.attackQueued || input.attackHeld) {
@@ -1507,8 +1985,8 @@ function stepPlayer(dt) {
   else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 30 * regenMul * dt);
 
   // Heavy 10-Ton Momentum Drift Physics: real lateral slide inertia when turning or braking at speed!
-  const accel = (player.dashT > 0 ? 40 : 62) * spdMul;
-  const drag = player.dashT > 0 ? 2.15 : (player.isBraking ? 5.2 : 3.25);
+  const accel = (player.dashT > 0 ? 40 : player.iaidoCharging ? 28 : 62) * spdMul;
+  const drag = player.dashT > 0 ? 2.15 : (player.isBraking ? 5.2 : player.iaidoCharging ? 5.5 : 3.25);
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
   player.vx *= damp; player.vz *= damp;
@@ -1722,8 +2200,12 @@ function stepSimulation(dt) {
     if (m.dashT > 0) m.dashT -= dt;
     if (m.dashCd > 0) m.dashCd -= dt;
     if (m.iframeT > 0) m.iframeT -= dt;
-    if (m.meleeT > 0) m.meleeT -= dt;
+    if (m.meleeT > 0) {
+      m.meleeT = Math.max(0, m.meleeT - dt);
+      stepMeleeTimedEvents(m, dt);
+    }
     if (m.meleeWindowT > 0) m.meleeWindowT -= dt;
+    if (m.dashMeleeWindowT > 0) m.dashMeleeWindowT = Math.max(0, m.dashMeleeWindowT - dt);
     if (m.dryClickT > 0) m.dryClickT -= dt;
     if (m.swapT > 0) m.swapT = Math.max(0, m.swapT - dt);
     if (m.muzzleT > 0) m.muzzleT = Math.max(0, m.muzzleT - dt);
@@ -2065,6 +2547,65 @@ function stepSimulation(dt) {
     }
   }
   for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
+  for (let i = afterimages.length - 1; i >= 0; i--) { afterimages[i].life -= dt; if (afterimages[i].life <= 0) afterimages.splice(i, 1); }
+  // Step Flying 3D Elemental Sword-Qi Waves (5th-hit Ground Fissure Wave & Iaido Flying Crescent Wave!)
+  for (let i = swordWaves.length - 1; i >= 0; i--) {
+    const sw = swordWaves[i];
+    sw.life -= dt;
+    if (sw.life <= 0) { swordWaves.splice(i, 1); continue; }
+    sw.x += sw.vx * dt; sw.z += sw.vz * dt;
+    const gY = sampleGroundHeight(sw.x, sw.z, sw.y + 1.5);
+    if (sw.kind === 'fissure') {
+      sw.y += (gY + 1.1 - sw.y) * Math.min(1, dt * 14);
+      sw.decalT -= dt;
+      if (sw.decalT <= 0) {
+        sw.decalT = 0.04;
+        if (gY < 0.5) engine.stampScorchBlast(sw.x, sw.z, 1.85, 0.55);
+        spawnSparks(sw.x, gY + 0.45, sw.z, 2, sw.col, 12, true);
+        pushSmoke(sw.x, gY + 0.45, sw.z, (Math.random() - 0.5) * 3, 2.2, (Math.random() - 0.5) * 3, 1.4, 2.1, 0.42, 0.36, 0.30, 0.38, 0.55);
+      }
+    } else {
+      // Iaido crescent wave skims cleanly over low terrain & sparks along edges
+      sw.y = Math.max(gY + 1.15, sw.y);
+      sw.decalT -= dt;
+      if (sw.decalT <= 0) {
+        sw.decalT = 0.05;
+        const rx = Math.cos(sw.yaw), rz = -Math.sin(sw.yaw);
+        const side = (Math.random() - 0.5) * sw.width * 0.85;
+        spawnSparks(sw.x + rx * side, sw.y, sw.z + rz * side, 1, sw.col, 9, true);
+      }
+    }
+    const hitRad = sw.kind === 'crescent' ? sw.width * 0.52 : sw.width * 0.65;
+    for (const e of getEnemiesOf(sw.team)) {
+      if (sw.hitIds.has(e.id)) continue;
+      if (Math.hypot(e.x - sw.x, e.z - sw.z) <= hitRad + e.radius && Math.abs(e.y + 1.0 - sw.y) < 5.5) {
+        sw.hitIds.add(e.id);
+        const fx = Math.sin(sw.yaw), fz = Math.cos(sw.yaw);
+        damageMech(e, sw.dmg * (sw.owner?.stats?.meleeDmgMul || 1.0), sw.owner, {
+          kx: fx * sw.knock, kz: fz * sw.knock,
+          staggerDmg: sw.stagger * (sw.owner?.stats?.staggerMul || 1.0),
+          isMelee: true, isHeavy: true, element: sw.element,
+          hitX: e.x, hitY: e.y + 1.25, hitZ: e.z,
+        });
+      }
+    }
+    // Sword-qi crescent waves also cleave enemy drones & incoming enemy missiles cleanly out of the sky!
+    for (let j = drones.length - 1; j >= 0; j--) {
+      const dr = drones[j];
+      if (dr.team !== sw.team && Math.hypot(dr.x - sw.x, dr.z - sw.z) <= hitRad + 1.5) {
+        destroyDrone(j, sw.team);
+      }
+    }
+    if (sw.kind === 'crescent') {
+      for (let j = missiles.length - 1; j >= 0; j--) {
+        const ms = missiles[j];
+        if (ms.team !== sw.team && Math.hypot(ms.x - sw.x, ms.z - sw.z) <= hitRad + 1.2) {
+          spawnSparks(ms.x, ms.y, ms.z, 6, sw.col, 16, true);
+          missiles.splice(j, 1);
+        }
+      }
+    }
+  }
   for (let i = bossBeams.length - 1; i >= 0; i--) { bossBeams[i].life -= dt; if (bossBeams[i].life <= 0) bossBeams.splice(i, 1); }
   for (let i = rings.length - 1; i >= 0; i--) { rings[i].life -= dt; if (rings[i].life <= 0) rings.splice(i, 1); }
   for (let i = shockwaves.length - 1; i >= 0; i--) { shockwaves[i].life -= dt; if (shockwaves[i].life <= 0) shockwaves.splice(i, 1); }
@@ -2217,8 +2758,10 @@ function drawMechGLB(m) {
     : 0;
 
   const meleePose = m.meleeT > 0
-    ? evalMeleeComboPose(m.meleeStep, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
-    : null;
+    ? evalMeleePose(m.meleeMove, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
+    : m.iaidoCharging
+      ? evalIaidoChargePose(m.iaidoCharge, time)
+      : null;
   const sq = clamp(m.squat || 0, 0, 1.15);
   const squatDrop = -sq * 0.32;
   const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15;
@@ -2288,7 +2831,8 @@ function drawMechGLB(m) {
   let legAngWpn = 0, legAngShd = 0, kneeAngWpn = 0, kneeAngShd = 0;
   if (meleePose) {
     legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd;
-    kneeAngWpn = 0.28; kneeAngShd = 0.36;
+    kneeAngWpn = meleePose.kneeAngWpn ?? 0.34;
+    kneeAngShd = meleePose.kneeAngShd ?? 0.38;
   } else if (m.isBraking) {
     // Hard braking: front leg braces forward with bent knee digging heels into desert sand!
     legAngWpn = -0.58; legAngShd = -0.44;
@@ -2504,6 +3048,46 @@ function render() {
   // 2. SNAPSHOT OPAQUE SCENE DEPTH (Zero-feedback-loop blit for AAA Depth-Softened Volumetric Smoke & Fire!)
   if (settings.aaaVolumetricVfx) engine.snapshotDepth();
 
+  // 2.5 Translucent 3D Holographic Mecha Afterimages (Flash-Step & Phantom Execution!)
+  if (modularReady && afterimages.length > 0) {
+    for (const g of afterimages) {
+      const k = g.life / Math.max(0.01, g.maxLife);
+      const p = g.pose;
+      const glbScale = 0.85 * g.scale;
+      mat4Identity(mRoot);
+      mat4Translate(mRoot, mRoot, g.x, Math.max(0.04, g.y - 0.72 + (p ? p.yOff : 0)), g.z);
+      mat4RotateY(mRoot, mRoot, g.moveYaw);
+      mat4RotateZ(mRoot, mRoot, g.bank + (p ? p.bodyBank : 0));
+      mat4RotateX(mRoot, mRoot, g.pitch + (p ? p.bodyPitch : 0));
+      mat4Scale(mRoot, mRoot, glbScale, glbScale, glbScale);
+      const tTwist = wrapAngle(g.aimYaw - g.moveYaw) + (p ? p.torsoYaw : 0);
+      mat4Translate(mTorso, mRoot, 0, 1.42, -0.03);
+      mat4RotateY(mTorso, mTorso, tTwist);
+      mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
+      hqRenderer.drawHQMecha(
+        engine, assets, mRoot, mTorso, g.loadout?.build, g.loadout?.colors,
+        {
+          legAngWpn: p ? p.legAngWpn : 0.45,
+          legAngShd: p ? p.legAngShd : 0.25,
+          kneeAngWpn: p?.kneeAngWpn ?? 0.55,
+          kneeAngShd: p?.kneeAngShd ?? 0.45,
+          legSplay: p ? p.legSplay : 0.16,
+          wingFlare: 0.14 + ((g.wingOpen || 0.5) + (p ? p.wingBoost : 0)) * 0.48,
+          armPitch: p ? p.armPitch : -0.35,
+          armYaw: p ? p.armYaw : -0.15,
+          armRoll: p ? p.armRoll : 0,
+          wristYaw: p ? p.wristYaw : 0,
+          wristPitch: p ? p.wristPitch : 0,
+          shPitch: p ? p.shPitch : 0.35,
+          shYaw: p ? p.shYaw : 0.35,
+          shRoll: p ? p.shRoll : 0,
+          weaponOverride: g.activeWpnId,
+        },
+        { alpha: k * 0.52, ghostTint: g.tint, showHolsters: false }
+      );
+    }
+  }
+
   // 3. Soft Contact Shadows beneath mechs (projects onto Mesa top OR ground!)
   engine.fxReset();
   for (const m of mechs) {
@@ -2563,18 +3147,110 @@ function render() {
     pushBeamQuad(bx, by + 0.03, bz, p.x, p.y + 0.03, p.z, p.width * 0.52, 1.85, 1.78, 1.65, 0.92);
   }
   for (const s of slashes) {
-    const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.95, segs = s.span > 5 ? 30 : 18;
-    const a0 = s.yaw - s.span * 0.5 * s.sweepDir, a1 = s.yaw + s.span * 0.5 * s.sweepDir, rad = s.radius * (0.85 + 0.22 * u);
-    const ptsO = [], ptsC = [];
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs, a = a0 + (a1 - a0) * t, taper = s.span > 5 ? 0.55 + 0.45 * Math.sin(t * Math.PI) : Math.sin(t * Math.PI);
-      const relA = (t - 0.5) * s.span * s.sweepDir;
-      const sy = Math.max(0.28, s.y + (s.tilt ? Math.sin(relA) * rad * s.tilt : 0));
-      ptsO.push({ x: s.x + Math.sin(a) * rad, y: sy, z: s.z + Math.cos(a) * rad, w: s.width * taper });
-      ptsC.push({ x: s.x + Math.sin(a) * rad, y: sy + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
+    const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.96;
+    if (s.shape === 'thrust') {
+      // Piercing Lance Needle + Twin Sonic Shock Chevrons (① 掠影突刺 & 身法 · 一闪穿身!)
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
+      const len = s.len * (0.45 + 0.65 * Math.min(1, u * 2.2));
+      const x1 = s.x + fx * len, z1 = s.z + fz * len;
+      pushBeamQuad(s.x, s.y, s.z, x1, s.y, z1, s.width * (1.0 - u * 0.55), s.col[0], s.col[1], s.col[2], alpha);
+      pushBeamQuad(s.x, s.y + 0.06, s.z, x1, s.y + 0.06, z1, s.coreW * (1.0 - u * 0.45), 3.1, 3.0, 3.0, alpha);
+      // Twin swept-back aerodynamic sonic chevrons along the piercing axis
+      for (const frac of [0.35, 0.72]) {
+        const cx = s.x + fx * len * frac, cz = s.z + fz * len * frac;
+        const spread = (1.35 + u * 1.4) * (frac > 0.5 ? 1.0 : 0.75);
+        const back = spread * 1.35;
+        pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back + rx * spread, s.y + 0.05, cz - fz * back + rz * spread, s.width * 0.34, s.col[0], s.col[1], s.col[2], alpha * 0.85);
+        pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back - rx * spread, s.y + 0.05, cz - fz * back - rz * spread, s.width * 0.34, s.col[0], s.col[1], s.col[2], alpha * 0.85);
+      }
+    } else if (s.shape === 'vertical') {
+      // True 3D Vertical Overhead Crescent Sword-Curtain (⑤ 天坠开山纵劈 & 坠星下劈 & 处决终斩!)
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      const segs = 20;
+      const rad = s.radius * (0.82 + 0.28 * u);
+      const a0 = -0.35, a1 = 1.72; // Overhead arc slamming straight into ground ahead
+      const ptsO = [], ptsI = [], ptsC = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const ang = a0 + (a1 - a0) * t;
+        const sinA = Math.sin(ang), cosA = Math.cos(ang);
+        const taper = Math.sin(t * Math.PI);
+        const w = s.width * taper;
+        const rIn = Math.max(0.4, rad - w);
+        const rMid = Math.max(0.4, rad - s.coreW * taper);
+        ptsO.push([s.x + fx * sinA * rad, Math.max(0.18, s.y + cosA * rad), s.z + fz * sinA * rad]);
+        ptsI.push([s.x + fx * sinA * rIn, Math.max(0.18, s.y + cosA * rIn), s.z + fz * sinA * rIn]);
+        ptsC.push([s.x + fx * sinA * rMid, Math.max(0.22, s.y + cosA * rMid), s.z + fz * sinA * rMid]);
+      }
+      for (let i = 1; i <= segs; i++) {
+        const tA = Math.sin((i / segs) * Math.PI);
+        engine.fxQuad(ptsI[i - 1], ptsO[i - 1], ptsO[i], ptsI[i], s.col[0], s.col[1], s.col[2], alpha * (0.45 + 0.55 * tA));
+        engine.fxQuad(ptsC[i - 1], ptsO[i - 1], ptsO[i], ptsC[i], 3.1, 3.0, 3.0, alpha * (0.5 + 0.5 * tA));
+      }
+      // Glowing ground fissure line directly beneath the vertical cleave!
+      pushBeamQuad(s.x, Math.max(0.22, s.y - 0.9), s.z, s.x + fx * rad * 1.18, Math.max(0.22, s.y - 0.9), s.z + fz * rad * 1.18, s.width * 0.72, s.col[0], s.col[1], s.col[2], alpha * 0.85);
+    } else {
+      const segs = s.span > 5 ? 30 : 18;
+      const a0 = s.yaw - s.span * 0.5 * s.sweepDir, a1 = s.yaw + s.span * 0.5 * s.sweepDir, rad = s.radius * (0.85 + 0.22 * u);
+      const ptsO = [], ptsC = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs, a = a0 + (a1 - a0) * t, taper = s.span > 5 ? 0.55 + 0.45 * Math.sin(t * Math.PI) : Math.sin(t * Math.PI);
+        const relA = (t - 0.5) * s.span * s.sweepDir;
+        const sy = Math.max(0.28, s.y + (s.tilt ? Math.sin(relA) * rad * s.tilt : 0));
+        ptsO.push({ x: s.x + Math.sin(a) * rad, y: sy, z: s.z + Math.cos(a) * rad, w: s.width * taper });
+        ptsC.push({ x: s.x + Math.sin(a) * rad, y: sy + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
+      }
+      pushRibbon(ptsO, s.col[0], s.col[1], s.col[2], alpha, s.width);
+      pushRibbon(ptsC, 3.0, 2.9, 3.0, alpha, s.coreW);
     }
-    pushRibbon(ptsO, s.col[0], s.col[1], s.col[2], alpha, s.width);
-    pushRibbon(ptsC, 3.0, 2.9, 3.0, alpha, s.coreW);
+  }
+  // FLYING 3D ELEMENTAL SWORD-QI WAVES (Fissure Ground-Splitting Wave & Giant Iaido Crescent Moon Wave!)
+  for (const sw of swordWaves) {
+    const k = clamp(sw.life / Math.max(0.01, sw.maxLife), 0, 1);
+    const alpha = Math.min(1, k * 2.2) * 0.96;
+    const fx = Math.sin(sw.yaw), fz = Math.cos(sw.yaw);
+    if (sw.kind === 'fissure') {
+      // Travelling vertical crescent blade crest slicing along the terrain!
+      const segs = 12;
+      const h = sw.height * (0.75 + 0.35 * (1 - k));
+      const ptsO = [], ptsI = [], ptsC = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const ang = -0.30 + t * 1.90;
+        const forwardOff = Math.sin(ang) * h * 0.95;
+        const yPos = Math.max(0.18, sw.y - 0.95 + Math.cos(ang - 0.35) * h);
+        const thick = 1.65 * Math.sin(t * Math.PI);
+        ptsO.push([sw.x + fx * forwardOff, yPos, sw.z + fz * forwardOff]);
+        ptsI.push([sw.x + fx * (forwardOff - thick), Math.max(0.18, yPos - thick * 0.3), sw.z + fz * (forwardOff - thick)]);
+        ptsC.push([sw.x + fx * (forwardOff - thick * 0.38), yPos, sw.z + fz * (forwardOff - thick * 0.38)]);
+      }
+      for (let i = 1; i <= segs; i++) {
+        engine.fxQuad(ptsI[i - 1], ptsO[i - 1], ptsO[i], ptsI[i], sw.col[0], sw.col[1], sw.col[2], alpha);
+        engine.fxQuad(ptsC[i - 1], ptsO[i - 1], ptsO[i], ptsC[i], 3.1, 3.0, 3.0, alpha);
+      }
+      // Glowing ground energy wake trail behind fissure crest
+      pushBeamQuad(sw.x - fx * 4.5, Math.max(0.20, sw.y - 0.92), sw.z - fz * 4.5, sw.x + fx * 1.2, Math.max(0.20, sw.y - 0.92), sw.z + fz * 1.2, sw.width * 0.55, sw.col[0], sw.col[1], sw.col[2], alpha * 0.80);
+    } else {
+      // Giant Horizontal Flying Crescent Moon Wave (奥义 · 居合拔刀斩!)
+      const segs = 16;
+      const rx = Math.cos(sw.yaw), rz = -Math.sin(sw.yaw);
+      const halfW = sw.width * 0.5 * (0.88 + 0.24 * (1 - k));
+      const bow = halfW * 0.42;
+      const ptsO = [], ptsC = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const sPos = (t - 0.5) * 2; // -1 .. +1
+        const curve = (1 - sPos * sPos) * bow;
+        const taper = Math.sin(t * Math.PI);
+        const px = sw.x + rx * sPos * halfW + fx * curve;
+        const pz = sw.z + rz * sPos * halfW + fz * curve;
+        ptsO.push({ x: px, y: sw.y, z: pz, w: 1.55 * taper });
+        ptsC.push({ x: px, y: sw.y + 0.08, z: pz, w: 0.52 * taper });
+      }
+      pushRibbon(ptsO, sw.col[0], sw.col[1], sw.col[2], alpha, 1.55);
+      pushRibbon(ptsC, 3.2, 3.1, 3.0, alpha, 0.52);
+    }
   }
   // BOSS TELEGRAPH RED LASER SIGHT & ACTIVE MEGA PARTICLE BEAMS!
   for (const m of mechs) {
@@ -2772,6 +3448,15 @@ function renderHud() {
       empCd: player.empCd, empMaxCd: player.empMaxCd,
       heldSlot: player.heldSlot,
       meleeLabel: SD_WEAPON_CATALOG[getWeaponIdForSlot(player, 'melee')]?.short || '军刀',
+      meleeMoveLabel: player.iaidoCharging
+        ? (player.iaidoCharge >= 0.95 ? '✦ 居合蓄满' : '居合蓄势')
+        : (player.meleeT > 0 || player.meleeWindowT > 0.15)
+          ? (MELEE_MOVE_META[player.meleeMove]?.label || '')
+          : '',
+      meleeComboStep: (player.meleeT > 0 || player.meleeWindowT > 0.15) ? (player.meleeStep + 1) : 0,
+      iaidoCharging: player.iaidoCharging,
+      iaidoCharge: player.iaidoCharge,
+      screenPos: projectPoint(vpMat, player.x, player.y + 1.25, player.z, viewW, viewH),
       canExecute: !!execTarget,
     } : null,
     showTelemetry: !settings.minimalHud,
