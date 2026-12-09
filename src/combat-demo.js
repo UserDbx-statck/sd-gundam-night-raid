@@ -237,7 +237,6 @@ function resupplyPlayer(rifleAdd = 0, heAdd = 0, misAdd = 0, label = '') {
   if (rifleAdd > 0) player.reserveAmmo = Math.min(240, player.reserveAmmo + rifleAdd);
   if (heAdd > 0) player.heReserve = Math.min(20, player.heReserve + heAdd);
   if (misAdd > 0) player.missiles = Math.min(player.maxMissiles, player.missiles + misAdd);
-  if (label) addPopup(player.x, player.y + 2.5, player.z, label, '#74ffaa', false);
 }
 
 function hideMissionModal() {
@@ -455,14 +454,16 @@ function initBattle(clearField = true, startPhase = 1) {
 function addShake(mag) { cam.shakeMag = Math.min(3.2, cam.shakeMag + mag); }
 
 function addPopup(x, y, z, text, color = '#fff', big = false) {
+  // Keep combat screen crystal-clear: max 4 simultaneous sleek numbers, never stacking on the mech!
+  if (popups.length >= 4) popups.shift();
   let yOff = 0;
-  for (let i = popups.length - 1; i >= 0 && i >= popups.length - 6; i--) {
+  for (let i = popups.length - 1; i >= 0; i--) {
     const p = popups[i];
-    if (Math.hypot(p.x - x, p.z - z) < 4.5 && Math.abs((y + yOff) - p.y) < 0.72) {
-      yOff += 0.82;
+    if (Math.hypot(p.x - x, p.z - z) < 5.0 && Math.abs((y + yOff) - p.y) < 0.85) {
+      yOff += 0.90;
     }
   }
-  popups.push({ x, y: y + yOff, z, text, color, big, life: big ? 0.95 : 0.65, maxLife: big ? 0.95 : 0.65 });
+  popups.push({ x, y: y + yOff, z, text, color, big, life: big ? 0.68 : 0.48, maxLife: big ? 0.68 : 0.48 });
 }
 
 function pushSmoke(x, y, z, vx, vy, vz, size, grow, r, g, b, alpha, life) {
@@ -621,8 +622,12 @@ function triggerHitstop(dur, jitterMag = 0.65) {
   hitstopJitter = Math.max(hitstopJitter, jitterMag);
 }
 
-function spawnShockwave(x, y, z, maxRad, str = 0.022, ringCol = [1.45, 1.55, 1.65], life = 0.28, crispEmp = false, ringAlpha = 0.46) {
-  rings.push({ x, y, z, r0: 0.8, r1: maxRad, col: ringCol, life, maxLife: life, crispEmp, alpha: ringAlpha });
+// Visible expanding ground ring is reserved STRICTLY for [L/H] EMP shockwave (showRing=true)!
+// All other impacts/skills use clean optical air refraction ONLY -> ZERO ground circle clutter!
+function spawnShockwave(x, y, z, maxRad, str = 0.022, ringCol = [1.45, 1.55, 1.65], life = 0.28, crispEmp = false, ringAlpha = 0.46, showRing = false) {
+  if (showRing) {
+    rings.push({ x, y, z, r0: 0.8, r1: maxRad, col: ringCol, life, maxLife: life, crispEmp, alpha: ringAlpha });
+  }
   if (settings.shockwaveDistortion) {
     shockwaves.push({ x, y, z, maxRad, str: str * 0.72, life, maxLife: life });
   }
@@ -796,13 +801,13 @@ function damageMech(target, dmg, attacker, opts = {}) {
     spawnArmorDebris(hitX, hitY, hitZ, shardCount, hitShield ? [0.35, 0.85, 1.0] : getArmorDebrisTint(target), dirX, dirZ, isExecution ? 22 : isMelee || isHeavy ? 16 : 11);
   }
 
-  // SHIELD BREAK! Crisp cyan shockwave + bonus stagger (lifts popup above head!)
+  // SHIELD BREAK! Clean air distortion + short crisp callout (no giant floor circle!)
   const popY = target.y + (target.isBoss ? 4.4 : 2.6);
   if (shieldBroken) {
     mission.shieldBreaks++;
     effStagger += 60;
-    spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 10.5 : 7.5, 0.020, [0.40, 1.85, 2.35], 0.32, true, 0.58);
-    addPopup(target.x, popY + 0.5, target.z, '⚡ SHIELD BREAK!', '#64f0ff', true);
+    spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 10.5 : 7.5, 0.018, [0.40, 1.85, 2.35], 0.28, true, 0.50, false);
+    addPopup(target.x, popY + 0.4, target.z, 'BREAK', '#64f0ff', true);
     if (attacker === player) {
       audio.staggerBreak();
       triggerHitstop(0.068, 0.72);
@@ -811,20 +816,18 @@ function damageMech(target, dmg, attacker, opts = {}) {
     }
   }
 
-  if (attacker === player) {
+  if (attacker === player && !opts.isBurnDot) {
     if (isExecution) {
       mission.executions++;
-      addPopup(target.x, popY + 0.9, target.z, `⚡ EXECUTION! -${effDmg}`, '#ffe658', true);
+      addPopup(target.x, popY + 0.5, target.z, `-${effDmg}`, '#ffe658', true);
     } else if (hitShield && !shieldBroken) {
       if (weaponKind === 'cannon' || weaponKind === 'melee') {
-        addPopup(target.x, popY, target.z, `破盾 -${effDmg}`, '#64f0ff', weaponKind === 'cannon');
-      } else if (Math.random() < 0.22) {
-        addPopup(target.x, popY, target.z, `护盾减伤 -${effDmg}`, '#88c6e0', false);
+        addPopup(target.x, popY, target.z, `-${effDmg}`, '#64f0ff', false);
       }
-    } else if (isDirectHit && (isMelee || isHeavy || Math.random() < 0.35)) {
-      addPopup(target.x, popY, target.z, `DIRECT -${effDmg}`, '#ffd85e', isMelee || isHeavy);
+    } else if (isDirectHit && (isMelee || isHeavy)) {
+      addPopup(target.x, popY, target.z, `-${effDmg}`, '#ffd85e', true);
     } else if (isMelee || isHeavy) {
-      addPopup(target.x, popY, target.z, `-${effDmg}`, isMelee ? '#8ef4ff' : '#ffb862', false);
+      addPopup(target.x, popY, target.z, `-${effDmg}`, isMelee ? '#a8f6ff' : '#ffb862', false);
     }
     if (isMelee && !isExecution) {
       audio.hitImpact(isHeavy);
@@ -844,8 +847,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
     target.shield = Math.round(target.maxShield * 0.65);
     target.bossAct = null;
     target.bossSpecCd = 1.6;
-    spawnShockwave(target.x, target.y + 1.3, target.z, 17.0, 0.032, [3.0, 0.42, 0.30], 0.48, true);
-    addPopup(target.x, target.y + 2.9, target.z, '🔥 BOSS OVERDRIVE · 护盾再生！', '#ff5442', true);
+    spawnShockwave(target.x, target.y + 1.3, target.z, 17.0, 0.028, [3.0, 0.42, 0.30], 0.42, true, 0.45, false);
     setMissionBanner('OVERDRIVE // 赤曜领主狂暴二阶段', '能量护盾再生！切重炮 [2] 或太刀 [3] 碎盾！', '#ff5442', 3.2);
     audio.spaBurst();
     addShake(1.2);
@@ -861,14 +863,10 @@ function damageMech(target, dmg, attacker, opts = {}) {
       target.staggerSparkT = 0;
       target.bossAct = null; // Interrupts Boss telegraphed super attack!
       target.vx *= 0.25; target.vz *= 0.25;
-      spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.5 : 10.5, 0.028, [3.0, 2.2, 0.45], 0.42, true);
-      spawnSparks(target.x, target.y + 1.4, target.z, 24, [3.2, 2.3, 0.45], 28, true);
-      spawnArmorDebris(target.x, target.y + 1.3, target.z, 10, getArmorDebrisTint(target), 0, 0, 19);
-      addPopup(
-        target.x, target.y + 2.5, target.z,
-        target.isBoss ? '⚡ BOSS STAGGER! [J] 处决' : (element === 'lightning' ? '⚡ EMP STAGGER!' : 'STAGGER! [J] 处决'),
-        '#ffe45e', true
-      );
+      spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.5 : 10.5, 0.024, [3.0, 2.2, 0.45], 0.36, true, 0.45, false);
+      spawnSparks(target.x, target.y + 1.4, target.z, 18, [2.6, 1.9, 0.45], 26, true);
+      spawnArmorDebris(target.x, target.y + 1.3, target.z, 8, getArmorDebrisTint(target), 0, 0, 18);
+      addPopup(target.x, popY + 0.4, target.z, 'STAGGER', '#ffe45e', true);
       if (attacker === player || target.isBoss) {
         audio.staggerBreak();
         audio.armorCrunch(true);
@@ -904,18 +902,15 @@ function damageMech(target, dmg, attacker, opts = {}) {
         const drop = unlockRandomCrimsonPart();
         mission.lastDrop = drop;
         mission.state = 'victory';
-        addPopup(target.x, target.y + 2.8, target.z, 'CRIMSON BOSS DESTROYED!', '#ffe45e', true);
         showLootToast(drop);
         triggerHitstop(0.14, 1.3);
         slowMo = 0.65;
         setTimeout(() => { if (mission.state === 'victory') showMissionModal(true, drop); }, 1350);
       } else {
-        addPopup(target.x, target.y + 2.4, target.z, 'DESTROYED', '#ff8c42', true);
         if (attacker === player) { triggerHitstop(0.085, 0.95); slowMo = Math.max(slowMo, 0.22); }
       }
     } else if (target.isPlayer) {
       mission.state = 'defeat';
-      addPopup(target.x, target.y + 2.4, target.z, 'UNIT DOWN // 机体大破', '#ff4a38', true);
       setTimeout(() => { if (mission.state === 'defeat') showMissionModal(false, null); }, 1200);
     }
   }
@@ -1054,7 +1049,6 @@ function destroyDrone(idx, killerTeam = 'player') {
   pushSmoke(dr.x, dr.y, dr.z, 0, 1.4, 0, 1.9, 2.2, 0.35, 0.32, 0.30, 0.62, 0.75);
   if (killerTeam === 'player' && dr.team === 'enemy') {
     audio.armorCrunch(false);
-    addPopup(dr.x, dr.y + 0.9, dr.z, '💥 僚机击毁!', '#7ef4ff', false);
   }
   drones.splice(idx, 1);
 }
@@ -1251,7 +1245,6 @@ function applyMeleeHitbox(shooter, opts) {
           shooter.reloadT = 0;
           audio.reloadClick(true);
         }
-        addPopup(shooter.x, shooter.y + 2.35, shooter.z, 'BOOST MAX · +15弹药', '#7ef4ff', false);
       }
     } else {
       shooter.boost = Math.min(shooter.maxBoost, shooter.boost + Math.round(shooter.maxBoost * (opts.boostGain ?? 0.34)));
@@ -1326,10 +1319,9 @@ function triggerIaidoRelease(shooter, target, chargeAmt = 1.0) {
     audio.saberSlash(2);
     addShake(full ? 1.05 : 0.55);
     if (full) {
-      cam.zoomPunch = Math.max(cam.zoomPunch, 0.46);
-      chroma = Math.max(chroma, 0.42);
-      spawnShockwave(shooter.x + fx * 1.5, shooter.y + 1.1, shooter.z + fz * 1.5, 11.5, 0.024, elCfg.slashCol, 0.30, true);
-      addPopup(shooter.x, shooter.y + 2.45, shooter.z, '奥义 · 居合拔刀斩!', '#ffe675', true);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.42);
+      chroma = Math.max(chroma, 0.32);
+      spawnShockwave(shooter.x + fx * 1.5, shooter.y + 1.1, shooter.z + fz * 1.5, 11.5, 0.022, elCfg.slashCol, 0.28, true, 0.45, false);
     }
   }
 
@@ -1398,8 +1390,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
     });
     if (shooter.isPlayer) {
       slowMo = Math.max(slowMo, 0.42);
-      cam.zoomPunch = Math.max(cam.zoomPunch, 0.72);
-      addPopup(execTarget.x, execTarget.y + 2.8, execTarget.z, '处决 · 瞬闪三连十字斩!', '#ffe675', true);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.65);
     }
     return;
   }
@@ -1589,8 +1580,7 @@ function stepMeleeTimedEvents(m, dt) {
     if (m.isPlayer) {
       audio.saberSlash(2);
       audio.hitImpact(true);
-      addShake(1.05);
-      addPopup(m.x, m.y + 2.45, m.z, '终式 · 天坠开山劈!', '#ffdf78', true);
+      addShake(0.95);
     }
     applyMeleeHitbox(m, {
       yaw, forwardOff: 2.8, radius: 8.4, dmg: 185, stagger: 92, knock: 34,
@@ -1631,8 +1621,7 @@ function stepMeleeTimedEvents(m, dt) {
       if (m.isPlayer) {
         audio.saberSlash(2);
         audio.hitImpact(true);
-        addShake(1.15);
-        addPopup(m.x, m.y + 2.4, m.z, '身法 · 坠星下劈!', '#7ef4ff', true);
+        addShake(1.0);
       }
       applyMeleeHitbox(m, {
         yaw, forwardOff: 1.5, radius: 9.0, dmg: 165, stagger: 84, knock: 28,
@@ -1708,7 +1697,6 @@ function stepMeleeTimedEvents(m, dt) {
       m.reserveAmmo = Math.min(240, m.reserveAmmo + Math.max(15, 45 - needR));
       m.heAmmo = Math.min(m.maxHeAmmo, m.heAmmo + 2);
       m.heReserve = Math.min(20, m.heReserve + 2);
-      addPopup(m.x, m.y + 2.45, m.z, 'BOOST MAX · 弹药补给!', '#7ef4ff', true);
       audio.executionFinish();
       triggerHitstop(0.125, 1.35);
       slowMo = Math.max(slowMo, 0.34);
@@ -1731,7 +1719,8 @@ function triggerEmpShockwave(shooter) {
     chroma = Math.max(chroma, 0.65);
     hitstop = Math.max(hitstop, 0.045);
   }
-  spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 15.5, 0.026, [1.55, 1.65, 1.78], 0.38, true);
+  // Signature EMP Shockwave Burst ([L/H]) — The ONLY skill that projects the signature crisp white expanding ground ring!
+  spawnShockwave(shooter.x, shooter.y + 1.0, shooter.z, 15.5, 0.026, [1.55, 1.65, 1.78], 0.36, true, 0.72, true);
   // Vaporize incoming enemy projectiles & missiles inside 15m radius + push back close foes!
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
@@ -2217,14 +2206,12 @@ function stepAIMech(m, dt) {
           m.bossActDur = 1.25 * (m.bossPhase >= 2 ? 0.88 : 1.0);
           m.bossActT = m.bossActDur;
           m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
-          addPopup(m.x, m.y + 2.8, m.z, '⚠ 红线狙击预警 · [Shift] 闪避!', '#ff5648', true);
         } else {
           m.bossAct = 'leap_slam';
           m.bossActDur = 1.18 * (m.bossPhase >= 2 ? 0.90 : 1.0);
           m.bossActT = m.bossActDur;
           m.bossActTx = target.x;
           m.bossActTz = target.z;
-          addPopup(m.x, m.y + 2.8, m.z, '⚠ 跳斩震地预警 · [Space] 起跳!', '#ff5648', true);
         }
         return;
       }
@@ -2379,7 +2366,7 @@ function stepSimulation(dt) {
           hitX: m.x, hitY: m.y + 1.3, hitZ: m.z,
         });
         if (m.burnOwner === player && m.alive) {
-          addPopup(m.x, m.y + (m.isBoss ? 4.2 : 2.5), m.z, `🔥 -${burnDmg}`, '#ff7b38', false);
+          addPopup(m.x, m.y + (m.isBoss ? 4.2 : 2.5), m.z, `-${burnDmg}`, '#ff7b38', false);
         }
         sparks.push({
           x: m.x + (Math.random() - 0.5) * 1.4, y: m.y + 1.0 + Math.random() * 1.0, z: m.z + (Math.random() - 0.5) * 1.4,
@@ -3801,7 +3788,6 @@ document.getElementById('btn-jump-mesa').onclick = () => {
     player.x = MESAS[0].x + 2.5; player.z = MESAS[0].z + 2.2; player.y = MESAS[0].height + 5.5;
     player.vx = 0; player.vz = 0; player.vy = -4;
     audio.boostDash();
-    addPopup(player.x, player.y + 1.5, player.z, 'HIGH GROUND +6m', '#7ef4ff', true);
   }
 };
 const btnJumpBoss = document.getElementById('btn-jump-boss');

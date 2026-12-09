@@ -331,19 +331,21 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 4. Floating Hit Sparks / EMP / Kill Callouts (suppressed in Cold Hardcore video-faithful mode!)
+  // 4. Sleek Off-Center Micro Damage Numbers (offset upper-right so text NEVER covers mechs or Bosses!)
   if (!isHardcore) {
     ctx.save();
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     for (const p of hud.popups || []) {
-      ctx.globalAlpha = p.alpha;
-      ctx.font = `italic 900 ${Math.round((p.big ? 17 : 11.5) * s)}px "DIN Alternate", "SF Mono", monospace`;
-      ctx.lineWidth = 2.6 * s;
-      ctx.strokeStyle = 'rgba(6, 8, 12, 0.88)';
-      ctx.strokeText(p.text, p.x, p.y);
+      ctx.globalAlpha = p.alpha * 0.88;
+      ctx.font = `italic 800 ${Math.round((p.big ? 13 : 10.5) * s)}px "DIN Alternate", "SF Mono", monospace`;
+      ctx.lineWidth = 2.0 * s;
+      ctx.strokeStyle = 'rgba(6, 8, 12, 0.82)';
+      const ox = p.x + 26 * s;
+      const oy = p.y - 12 * s;
+      ctx.strokeText(p.text, ox, oy);
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, p.x, p.y);
+      ctx.fillText(p.text, ox, oy);
     }
     ctx.restore();
   }
