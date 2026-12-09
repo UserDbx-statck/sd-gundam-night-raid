@@ -195,49 +195,49 @@ export function createElementalWeaponVFX() {
     if (elementId === 'fire') {
       for (let i = 0; i < count; i++) {
         const p = randOnZone();
-        if (flames.length < 130 && Math.random() < 0.72) {
+        if (flames.length < 85 && Math.random() < 0.56) {
           flames.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 0.7, vy: 1.3 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 0.7,
-            size: 0.28 + Math.random() * 0.22, grow: 0.42,
-            r: 0.85, g: 0.62, b: 0.35,
-            life: 0.24 + Math.random() * 0.18, maxLife: 0.40, seed: (Math.random() * 250) | 0,
+            vx: (Math.random() - 0.5) * 0.30, vy: 0.70 + Math.random() * 0.78, vz: (Math.random() - 0.5) * 0.30,
+            size: 0.14 + Math.random() * 0.11, grow: 0.15,
+            r: 0.80, g: 0.50, b: 0.22,
+            life: 0.14 + Math.random() * 0.09, maxLife: 0.23, seed: (Math.random() * 250) | 0,
           });
         }
-        if (sparks.length < 220) {
+        if (sparks.length < 120 && Math.random() < 0.62) {
           sparks.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 2.4, vy: 1.9 + Math.random() * 2.6, vz: (Math.random() - 0.5) * 2.4,
-            g: -1.5, r: 3.1, gr: 1.25, b: 0.22,
-            size: 0.10 + Math.random() * 0.09, life: 0.34 + Math.random() * 0.24, maxLife: 0.56,
+            vx: (Math.random() - 0.5) * 1.35, vy: 1.15 + Math.random() * 1.45, vz: (Math.random() - 0.5) * 1.35,
+            g: -1.5, r: 2.2, gr: 0.92, b: 0.18,
+            size: 0.065 + Math.random() * 0.05, life: 0.20 + Math.random() * 0.14, maxLife: 0.34,
           });
         }
       }
     } else if (elementId === 'ice') {
       for (let i = 0; i < count; i++) {
         const p = randOnZone();
-        if (mists.length < 140 && Math.random() < 0.76) {
+        if (mists.length < 80 && Math.random() < 0.52) {
           mists.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 0.6, vy: -0.50 - Math.random() * 0.6, vz: (Math.random() - 0.5) * 0.6,
-            size: 0.34 + Math.random() * 0.26, grow: 0.72,
-            r: 0.45, g: 0.88, b: 1.0, alpha: 0.44,
-            life: 0.44 + Math.random() * 0.26, maxLife: 0.68, seed: (Math.random() * 250) | 0,
+            vx: (Math.random() - 0.5) * 0.32, vy: -0.32 - Math.random() * 0.38, vz: (Math.random() - 0.5) * 0.32,
+            size: 0.19 + Math.random() * 0.14, grow: 0.32,
+            r: 0.45, g: 0.88, b: 1.0, alpha: 0.25,
+            life: 0.26 + Math.random() * 0.15, maxLife: 0.41, seed: (Math.random() * 250) | 0,
           });
         }
-        if (sparks.length < 220 && Math.random() < 0.78) {
+        if (sparks.length < 120 && Math.random() < 0.60) {
           sparks.push({
             x: p[0], y: p[1], z: p[2],
-            vx: (Math.random() - 0.5) * 1.2, vy: -0.95 - Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.2,
-            g: -2.2, r: 0.72, gr: 2.45, b: 3.2,
-            size: 0.09 + Math.random() * 0.08, life: 0.46 + Math.random() * 0.28, maxLife: 0.74,
+            vx: (Math.random() - 0.5) * 0.82, vy: -0.70 - Math.random() * 0.82, vz: (Math.random() - 0.5) * 0.82,
+            g: -2.0, r: 0.65, gr: 1.95, b: 2.55,
+            size: 0.065 + Math.random() * 0.05, life: 0.28 + Math.random() * 0.16, maxLife: 0.44,
           });
         }
       }
     } else if (elementId === 'lightning') {
       // Spawn crackling 3D jagged lightning bolts leaping strictly along the weapon's glowBounds (scales to full 5.5m blade!)
-      const maxBolts = zSpan > 3.5 ? 10 : 6;
-      if (bolts.length < maxBolts && Math.random() < dt * 28 * densityMul) {
+      const maxBolts = zSpan > 3.5 ? 6 : 4;
+      if (bolts.length < maxBolts && Math.random() < dt * 20 * densityMul) {
         const segs = Math.max(6, Math.min(16, Math.round(5 + zSpan * 2.5)));
         const z0 = bMin[2] + (bMax[2] - bMin[2]) * (Math.random() * 0.22);
         const z1 = bMin[2] + (bMax[2] - bMin[2]) * (0.68 + Math.random() * 0.32);
@@ -357,18 +357,18 @@ export function createElementalWeaponVFX() {
         const a = Math.max(0, bt.life / bt.maxLife);
         for (let i = 1; i < bt.pts.length; i++) {
           const p0 = bt.pts[i - 1], p1 = bt.pts[i];
-          const wO = 0.055, wC = 0.020;
+          const wO = 0.036, wC = 0.014;
           const ox = camUp[0] * wO, oy = camUp[1] * wO, oz = camUp[2] * wO;
           const cx = camUp[0] * wC, cy = camUp[1] * wC, cz = camUp[2] * wC;
           engine.fxQuad(
             [p0[0] - ox, p0[1] - oy, p0[2] - oz], [p1[0] - ox, p1[1] - oy, p1[2] - oz],
             [p1[0] + ox, p1[1] + oy, p1[2] + oz], [p0[0] + ox, p0[1] + oy, p0[2] + oz],
-            bt.col[0], bt.col[1], bt.col[2], a * 0.92
+            bt.col[0] * 0.75, bt.col[1] * 0.75, bt.col[2] * 0.75, a * 0.76
           );
           engine.fxQuad(
             [p0[0] - cx, p0[1] - cy, p0[2] - cz], [p1[0] - cx, p1[1] - cy, p1[2] - cz],
             [p1[0] + cx, p1[1] + cy, p1[2] + cz], [p0[0] + cx, p0[1] + cy, p0[2] + cz],
-            2.9, 2.9, 3.2, a
+            2.1, 2.1, 2.4, a * 0.85
           );
         }
       }

@@ -340,7 +340,7 @@ function makeMech(cfg) {
     bossAct: null, // null | 'sniper_charge' | 'leap_slam'
     bossActT: 0, bossActDur: 1.15, bossActYaw: 0, bossActTx: 0, bossActTz: 0, bossSpecCd: 3.4,
     dryClickT: 0,
-    scale: cfg.scale ?? 1.06, radius: cfg.isBoss ? 1.55 : 1.35, alive: true,
+    scale: cfg.scale ?? 1.06, radius: cfg.isBoss ? 2.25 : 1.35, alive: true,
   };
 }
 
@@ -382,11 +382,11 @@ function spawnPhaseWave(phaseNum) {
     audio.warnBeep();
     enemyConfigs = settings.battleMode === '3v3'
       ? [
-          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.24, startMesa: MESAS[0] },
+          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.72, startMesa: MESAS[0] },
           { name: 'ROYAL-GUARD', loadout: ENEMY_GRUNT_LOADOUT_B, x: 26, y: 12, z: -12, yaw: -0.6, hp: 520, shield: 240, startMesa: MESAS[2] },
         ]
       : [
-          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.24, startMesa: MESAS[0] },
+          { name: 'CRIMSON-BOSS', isBoss: true, loadout: ENEMY_CRIMSON_BOSS_LOADOUT, x: 0, y: 14, z: -4, yaw: 0.1, hp: 1880, shield: 660, scale: 1.72, startMesa: MESAS[0] },
         ];
     setMissionBanner('WARNING // 赤曜领主降临', '躲避红线狙击与跳斩预警圈 · 破盾破防后贴脸 [J] 处决！', '#ff5248', 4.4);
   }
@@ -531,60 +531,60 @@ function triggerHitstop(dur, jitterMag = 0.65) {
   hitstopJitter = Math.max(hitstopJitter, jitterMag);
 }
 
-function spawnShockwave(x, y, z, maxRad, str = 0.032, ringCol = [2.4, 2.5, 2.6], life = 0.38, crispEmp = false) {
-  rings.push({ x, y, z, r0: 0.8, r1: maxRad, col: ringCol, life, maxLife: life, crispEmp });
+function spawnShockwave(x, y, z, maxRad, str = 0.022, ringCol = [1.45, 1.55, 1.65], life = 0.28, crispEmp = false, ringAlpha = 0.46) {
+  rings.push({ x, y, z, r0: 0.8, r1: maxRad, col: ringCol, life, maxLife: life, crispEmp, alpha: ringAlpha });
   if (settings.shockwaveDistortion) {
-    shockwaves.push({ x, y, z, maxRad, str, life, maxLife: life });
+    shockwaves.push({ x, y, z, maxRad, str: str * 0.72, life, maxLife: life });
   }
 }
 
-// 5-Beat Video-Faithful Military Explosion (Sharp dark-orange core -> towering earthy desert dust plume -> charcoal soot -> metallic shrapnel!)
+// Restrained Military Explosion (Crisp brief orange core -> airy fast-clearing dust -> metallic shrapnel; NEVER swallows mech silhouettes!)
 function spawnHardcoreExplosion(x, y, z, big = false) {
   audio.explosion(big);
-  addShake(big ? 1.45 : 0.60);
+  addShake(big ? 1.15 : 0.45);
   if (big) {
-    screenFlash = Math.max(screenFlash, 0.10);
-    chroma = Math.max(chroma, 0.28);
+    screenFlash = Math.max(screenFlash, 0.06);
+    chroma = Math.max(chroma, 0.18);
   }
-  if (y < 2.2) engine.stampScorchBlast(x, z, big ? 4.8 : 2.8, big ? 0.88 : 0.65);
+  if (y < 2.2) engine.stampScorchBlast(x, z, big ? 4.4 : 2.4, big ? 0.82 : 0.58);
 
   // Beat 1: Subtle tight ground shockwave
-  spawnShockwave(x, Math.max(0.4, y), z, big ? 12.0 : 6.0, big ? 0.022 : 0.012, big ? [1.45, 0.82, 0.30] : [1.35, 0.72, 0.25], big ? 0.30 : 0.20, false);
+  spawnShockwave(x, Math.max(0.4, y), z, big ? 9.5 : 4.8, big ? 0.016 : 0.009, big ? [1.25, 0.72, 0.28] : [1.15, 0.65, 0.24], big ? 0.24 : 0.16, false, big ? 0.52 : 0.36);
 
-  // Beat 2: Sharp brief orange-blackbody fire core (0.24-0.40s — NOT lingering neon!)
-  const fbCount = big ? 5 : 3;
+  // Beat 2: Sharp brief orange-blackbody fire core (0.18-0.30s — crisp pop, zero lingering glare!)
+  const fbCount = big ? 4 : 2;
   for (let i = 0; i < fbCount; i++) {
     const a = (i / fbCount) * Math.PI * 2 + Math.random() * 0.6;
-    const rad = big ? Math.random() * 1.3 : Math.random() * 0.65;
+    const rad = big ? Math.random() * 1.1 : Math.random() * 0.45;
     pushFireball(
-      x + Math.cos(a) * rad, y + 0.45 + Math.random() * 0.8, z + Math.sin(a) * rad,
-      Math.cos(a) * (big ? 2.6 : 1.4), 2.2 + Math.random() * 3.0, Math.sin(a) * (big ? 2.6 : 1.4),
-      big ? 2.1 + Math.random() * 1.2 : 1.35 + Math.random() * 0.75,
-      big ? 3.2 : 2.1,
-      0.68, 0.56, 0.44,
-      big ? 0.42 + Math.random() * 0.16 : 0.26 + Math.random() * 0.10
+      x + Math.cos(a) * rad, y + 0.45 + Math.random() * 0.6, z + Math.sin(a) * rad,
+      Math.cos(a) * (big ? 2.2 : 1.1), 1.8 + Math.random() * 2.2, Math.sin(a) * (big ? 2.2 : 1.1),
+      big ? 1.65 + Math.random() * 0.85 : 0.95 + Math.random() * 0.50,
+      big ? 2.4 : 1.4,
+      0.64, 0.50, 0.38,
+      big ? 0.32 + Math.random() * 0.12 : 0.19 + Math.random() * 0.08
     );
   }
 
-  // Beat 3: Towering Billowing Desert Sand Dust & Charcoal Soot Mushroom Cloud (Video 00:00 / 00:10 signature!)
-  const smCount = big ? 11 : 6;
+  // Beat 3: Controlled Desert Dust & Soot Plume (clears quickly on small hits so combat stays crystal-clear!)
+  const smCount = big ? 8 : 4;
   for (let i = 0; i < smCount; i++) {
     const a = Math.random() * Math.PI * 2;
-    const sp = (big ? 5.2 : 3.2) * (0.25 + Math.random() * 0.85);
+    const sp = (big ? 4.6 : 2.8) * (0.25 + Math.random() * 0.85);
     const isSoot = i % 3 === 0;
     pushSmoke(
-      x + Math.cos(a) * (big ? 1.4 : 0.7), y + 0.4 + Math.random() * 1.0, z + Math.sin(a) * (big ? 1.4 : 0.7),
-      Math.cos(a) * sp, 1.8 + Math.random() * (big ? 4.4 : 2.8), Math.sin(a) * sp,
-      big ? 2.2 + Math.random() * 1.4 : 1.4 + Math.random() * 0.9,
-      big ? 2.8 : 1.9,
-      isSoot ? 0.13 : 0.44, isSoot ? 0.12 : 0.35, isSoot ? 0.12 : 0.25,
-      big ? 0.68 : 0.52,
-      big ? 2.1 + Math.random() * 0.9 : 1.35 + Math.random() * 0.55
+      x + Math.cos(a) * (big ? 1.2 : 0.55), y + 0.35 + Math.random() * 0.8, z + Math.sin(a) * (big ? 1.2 : 0.55),
+      Math.cos(a) * sp, 1.6 + Math.random() * (big ? 3.8 : 2.0), Math.sin(a) * sp,
+      big ? 1.85 + Math.random() * 1.0 : 1.05 + Math.random() * 0.65,
+      big ? 2.2 : 1.35,
+      isSoot ? 0.13 : 0.42, isSoot ? 0.12 : 0.34, isSoot ? 0.12 : 0.25,
+      big ? 0.56 : 0.40,
+      big ? 1.65 + Math.random() * 0.65 : 0.90 + Math.random() * 0.35
     );
   }
 
-  // Beat 4: Bouncing Metallic Shrapnel Sparks
-  spawnSparks(x, y + 0.7, z, big ? 18 : 8, [2.0, 1.2, 0.38], big ? 26 : 16);
+  // Beat 4: Crisp Bouncing Metallic Shrapnel Sparks
+  spawnSparks(x, y + 0.7, z, big ? 14 : 6, [1.85, 1.1, 0.34], big ? 24 : 15);
 }
 
 // ─── COMBAT ACTIONS (ZERO-LOCK SIMULTANEOUS AC6 WARFARE!) ─────────────────────
@@ -654,65 +654,66 @@ function damageMech(target, dmg, attacker, opts = {}) {
   }
 
   target.hpTrailDelay = 0.28;
-  target.flashT = isExecution ? 0.16 : isMelee || isHeavy ? 0.11 : 0.075;
+  target.flashT = isExecution ? 0.09 : isMelee || isHeavy ? 0.065 : 0.042;
   target.vx += kx; target.vz += kz;
 
   const kLen = Math.hypot(kx, kz) || 1;
   const dirX = kx / kLen, dirZ = kz / kLen;
 
-  // Elemental & Shield Impact Feedback
+  // Crisp Restrained Elemental & Shield Impact Feedback (zero face-obscuring fireball spam!)
   let sparkCol = hitShield
-    ? [0.42, 2.35, 3.2]
-    : (isExecution ? [3.2, 2.35, 0.55] : isMelee ? [0.65, 2.35, 3.0] : [2.9, 2.05, 0.85]);
+    ? [0.35, 1.75, 2.35]
+    : (isExecution ? [2.3, 1.75, 0.45] : isMelee ? [0.50, 1.75, 2.2] : [2.1, 1.55, 0.68]);
   let effStagger = staggerDmg * (hitShield && weaponKind === 'rifle' ? 0.45 : hitShield && weaponKind === 'cannon' ? 1.35 : 1.0);
   if (element === 'fire') {
-    if (!hitShield) sparkCol = [3.1, 1.05, 0.20];
-    if (Math.random() < 0.42 || isExecution) pushFireball(hitX, hitY, hitZ, 0, 1.5, 0, isExecution ? 2.2 : 1.0, 1.6, 0.72, 0.55, 0.35, 0.28);
+    if (!hitShield) sparkCol = [2.35, 0.85, 0.18];
+    if (isExecution) pushFireball(hitX, hitY, hitZ, 0, 1.2, 0, 1.35, 1.2, 0.68, 0.50, 0.32, 0.22);
   } else if (element === 'ice') {
-    sparkCol = [0.45, 2.45, 3.2];
+    sparkCol = [0.38, 1.85, 2.45];
     target.chillT = Math.max(target.chillT || 0, 2.6);
   } else if (element === 'lightning') {
-    sparkCol = [1.1, 1.6, 3.4];
+    sparkCol = [0.85, 1.25, 2.55];
     effStagger *= 1.35;
   }
 
-  // Directional Velocity-Stretched Ricochet Sparks + 3D Tumbling Armor Plate Shards!
-  const sparkCount = isExecution ? 34 : shieldBroken ? 28 : isMelee ? 18 : isHeavy ? 14 : 6;
-  spawnSparks(hitX, hitY, hitZ, sparkCount, sparkCol, isExecution ? 34 : isMelee ? 26 : 19, true, dirX, dirZ);
+  // Directional Velocity-Stretched Ricochet Sparks + 3D Tumbling Armor Plate Shards (clean & crisp!)
+  const sparkCount = isExecution ? 20 : shieldBroken ? 16 : isMelee ? 10 : isHeavy ? 9 : 4;
+  spawnSparks(hitX, hitY, hitZ, sparkCount, sparkCol, isExecution ? 30 : isMelee ? 24 : 18, true, dirX, dirZ);
 
-  const shardCount = hitShield && !shieldBroken ? (isHeavy || isMelee ? 3 : 0) : (isExecution ? 18 : isMelee ? 6 : isHeavy ? 6 : (Math.random() < 0.32 ? 2 : 0));
+  const shardCount = hitShield && !shieldBroken ? (isHeavy || isMelee ? 2 : 0) : (isExecution ? 12 : isMelee ? 4 : isHeavy ? 4 : (Math.random() < 0.25 ? 1 : 0));
   if (shardCount > 0) {
-    spawnArmorDebris(hitX, hitY, hitZ, shardCount, hitShield ? [0.35, 0.85, 1.0] : getArmorDebrisTint(target), dirX, dirZ, isExecution ? 24 : isMelee || isHeavy ? 17 : 12);
+    spawnArmorDebris(hitX, hitY, hitZ, shardCount, hitShield ? [0.35, 0.85, 1.0] : getArmorDebrisTint(target), dirX, dirZ, isExecution ? 22 : isMelee || isHeavy ? 16 : 11);
   }
 
-  // SHIELD BREAK! Huge cyan shockwave + bonus stagger + hitstop!
+  // SHIELD BREAK! Crisp cyan shockwave + bonus stagger (lifts popup above head!)
+  const popY = target.y + (target.isBoss ? 4.4 : 2.6);
   if (shieldBroken) {
     mission.shieldBreaks++;
     effStagger += 60;
-    spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.0 : 9.5, 0.026, [0.45, 2.55, 3.2], 0.40, true);
-    addPopup(target.x, target.y + 2.3, target.z, '⚡ SHIELD BREAK!', '#64f0ff', true);
+    spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 10.5 : 7.5, 0.020, [0.40, 1.85, 2.35], 0.32, true, 0.58);
+    addPopup(target.x, popY + 0.5, target.z, '⚡ SHIELD BREAK!', '#64f0ff', true);
     if (attacker === player) {
       audio.staggerBreak();
-      triggerHitstop(0.075, 0.85);
-      cam.zoomPunch = Math.max(cam.zoomPunch, 0.35);
-      chroma = Math.max(chroma, 0.36);
+      triggerHitstop(0.068, 0.72);
+      cam.zoomPunch = Math.max(cam.zoomPunch, 0.28);
+      chroma = Math.max(chroma, 0.22);
     }
   }
 
   if (attacker === player) {
     if (isExecution) {
       mission.executions++;
-      addPopup(hitX, hitY + 1.4, hitZ, `⚡ EXECUTION! -${effDmg}`, '#ffe658', true);
+      addPopup(target.x, popY + 0.9, target.z, `⚡ EXECUTION! -${effDmg}`, '#ffe658', true);
     } else if (hitShield && !shieldBroken) {
       if (weaponKind === 'cannon' || weaponKind === 'melee') {
-        addPopup(hitX, hitY + 0.9, hitZ, `破盾 -${effDmg}`, '#64f0ff', weaponKind === 'cannon');
-      } else if (Math.random() < 0.32) {
-        addPopup(hitX, hitY + 0.8, hitZ, `护盾减伤 -${effDmg}`, '#88c6e0', false);
+        addPopup(target.x, popY, target.z, `破盾 -${effDmg}`, '#64f0ff', weaponKind === 'cannon');
+      } else if (Math.random() < 0.22) {
+        addPopup(target.x, popY, target.z, `护盾减伤 -${effDmg}`, '#88c6e0', false);
       }
-    } else if (isDirectHit && (isMelee || isHeavy || Math.random() < 0.45)) {
-      addPopup(hitX, hitY + 0.9, hitZ, `DIRECT -${effDmg}`, '#ffd85e', isMelee || isHeavy);
+    } else if (isDirectHit && (isMelee || isHeavy || Math.random() < 0.35)) {
+      addPopup(target.x, popY, target.z, `DIRECT -${effDmg}`, '#ffd85e', isMelee || isHeavy);
     } else if (isMelee || isHeavy) {
-      addPopup(hitX, hitY + 0.8, hitZ, `-${effDmg}`, isMelee ? '#8ef4ff' : '#ffb862', false);
+      addPopup(target.x, popY, target.z, `-${effDmg}`, isMelee ? '#8ef4ff' : '#ffb862', false);
     }
     if (isMelee && !isExecution) {
       audio.hitImpact(isHeavy);
@@ -2644,12 +2645,12 @@ function stepCamera(dt) {
     cam.shakeMag *= Math.exp(-13 * dt);
   } else { cam.shakeX = 0; cam.shakeZ = 0; cam.shakeMag = 0; }
 
-  // 3-Way Oblique Elevated 3/4 Side-Angle Camera (shows full 3D mecha silhouette, front/side armor & cliff height!)
+  // 3-Way Elevated Camera Presets (Default 'side38' raised higher & wider so mechs & Bosses read crisply without VFX crowding!)
   const camPreset = settings.cameraMode === 'close28'
-    ? { h: 15.5, b: 24.5, sx: 11.5, fov: 40 }
+    ? { h: 17.5, b: 25.5, sx: 11.5, fov: 40 }
     : settings.cameraMode === 'tactical56'
-      ? { h: 48.0, b: 32.0, sx: 14.0, fov: 38 }
-      : { h: 23.5, b: 27.5, sx: 13.5, fov: 39 }; // Default 'side38': Heroic ~38° Elevated 3/4 Side View!
+      ? { h: 56.0, b: 38.0, sx: 16.0, fov: 39 }
+      : { h: 35.5, b: 37.5, sx: 16.5, fov: 40 }; // Default ~44° Elevated Wide Tactical-Heroic View!
 
   const zoomScale = 1.0 - cam.zoomPunch * 0.22;
   cam.pos[0] += (cam.x + camPreset.sx * zoomScale + cam.shakeX - cam.pos[0]) * Math.min(1, dt * 10);
@@ -2917,7 +2918,7 @@ function drawMechGLB(m) {
 
   hqRenderer.drawHQMecha(
     engine, assets, mRoot, mTorso, b, m.loadout?.colors, anim,
-    { hitFlash: m.flashT > 0 ? 1.0 : 0.0, element: b?.element || 'none', time }
+    { hitFlash: m.flashT > 0 ? 0.34 : 0.0, element: b?.element || 'none', time }
   );
   if (!m.handMat) m.handMat = new Float32Array(16);
   m.handMat.set(_cdHandMat);
@@ -3174,119 +3175,116 @@ function render() {
     pushBeamQuad(bx, by + 0.03, bz, p.x, p.y + 0.03, p.z, p.width * 0.52, 1.85, 1.78, 1.65, 0.92);
   }
   for (const s of slashes) {
-    const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.96;
+    const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.72;
+    const cR = s.col[0] * 0.68, cG = s.col[1] * 0.68, cB = s.col[2] * 0.68;
+    const sW = s.width * 0.58, sCore = s.coreW * 0.45;
     if (s.shape === 'thrust') {
-      // Piercing Lance Needle + Twin Sonic Shock Chevrons (① 掠影突刺 & 身法 · 一闪穿身!)
+      // Crisp Sleek Piercing Lance Needle + Fine Sonic Chevrons
       const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
       const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
-      const len = s.len * (0.45 + 0.65 * Math.min(1, u * 2.2));
+      const len = s.len * (0.45 + 0.62 * Math.min(1, u * 2.3));
       const x1 = s.x + fx * len, z1 = s.z + fz * len;
-      pushBeamQuad(s.x, s.y, s.z, x1, s.y, z1, s.width * (1.0 - u * 0.55), s.col[0], s.col[1], s.col[2], alpha);
-      pushBeamQuad(s.x, s.y + 0.06, s.z, x1, s.y + 0.06, z1, s.coreW * (1.0 - u * 0.45), 3.1, 3.0, 3.0, alpha);
-      // Twin swept-back aerodynamic sonic chevrons along the piercing axis
-      for (const frac of [0.35, 0.72]) {
+      pushBeamQuad(s.x, s.y, s.z, x1, s.y, z1, sW * (1.0 - u * 0.58), cR, cG, cB, alpha);
+      pushBeamQuad(s.x, s.y + 0.06, s.z, x1, s.y + 0.06, z1, sCore * (1.0 - u * 0.48), 2.1, 2.05, 2.05, alpha);
+      for (const frac of [0.38, 0.74]) {
         const cx = s.x + fx * len * frac, cz = s.z + fz * len * frac;
-        const spread = (1.35 + u * 1.4) * (frac > 0.5 ? 1.0 : 0.75);
+        const spread = (0.95 + u * 0.95) * (frac > 0.5 ? 1.0 : 0.72);
         const back = spread * 1.35;
-        pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back + rx * spread, s.y + 0.05, cz - fz * back + rz * spread, s.width * 0.34, s.col[0], s.col[1], s.col[2], alpha * 0.85);
-        pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back - rx * spread, s.y + 0.05, cz - fz * back - rz * spread, s.width * 0.34, s.col[0], s.col[1], s.col[2], alpha * 0.85);
+        pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back + rx * spread, s.y + 0.05, cz - fz * back + rz * spread, sW * 0.32, cR, cG, cB, alpha * 0.72);
+        pushBeamQuad(cx, s.y + 0.05, cz, cx - fx * back - rx * spread, s.y + 0.05, cz - fz * back - rz * spread, sW * 0.32, cR, cG, cB, alpha * 0.72);
       }
     } else if (s.shape === 'vertical') {
-      // True 3D Seamless Vertical Overhead Crescent Sword-Curtain (vUV.y = 0 inner -> 1 outer edge -> ZERO accordion stripes!)
+      // Razor-Clean 3D Vertical Overhead Crescent Sword-Curtain (slim & translucent so Boss stays crystal-clear!)
       const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
       const segs = 28;
-      const rad = s.radius * (0.82 + 0.28 * u);
+      const rad = s.radius * (0.82 + 0.24 * u);
       const a0 = -0.35, a1 = 1.66;
       const ptsO = [], ptsI = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const ang = a0 + (a1 - a0) * t;
         const sinA = Math.sin(ang), cosA = Math.cos(ang);
-        const taper = Math.pow(Math.sin(t * Math.PI), 0.78);
-        const w = s.width * 1.15 * taper;
+        const taper = Math.pow(Math.sin(t * Math.PI), 0.80);
+        const w = sW * 1.08 * taper;
         const rIn = Math.max(0.35, rad - w);
-        const rMid = Math.max(0.35, rad - s.coreW * 0.85 * taper);
+        const rMid = Math.max(0.35, rad - sCore * 0.85 * taper);
         ptsO.push([s.x + fx * sinA * rad, Math.max(0.18, s.y + cosA * rad), s.z + fz * sinA * rad]);
         ptsI.push([s.x + fx * sinA * rIn, Math.max(0.18, s.y + cosA * rIn), s.z + fz * sinA * rIn]);
         ptsC.push([s.x + fx * sinA * rMid, Math.max(0.22, s.y + cosA * rMid), s.z + fz * sinA * rMid]);
       }
       for (let i = 1; i <= segs; i++) {
         const tA = Math.sin(((i - 0.5) / segs) * Math.PI);
-        // Correct ribbon UV orientation: p0->p1 = inner edge (v=0), p3->p2 = outer razor edge (v=1)!
-        engine.fxQuad(ptsI[i - 1], ptsI[i], ptsO[i], ptsO[i - 1], s.col[0], s.col[1], s.col[2], alpha * (0.35 + 0.65 * tA));
-        engine.fxQuad(ptsC[i - 1], ptsC[i], ptsO[i], ptsO[i - 1], 3.1, 3.0, 3.0, alpha * (0.45 + 0.55 * tA));
+        engine.fxQuad(ptsI[i - 1], ptsI[i], ptsO[i], ptsO[i - 1], cR, cG, cB, alpha * (0.30 + 0.62 * tA));
+        engine.fxQuad(ptsC[i - 1], ptsC[i], ptsO[i], ptsO[i - 1], 2.15, 2.1, 2.05, alpha * (0.40 + 0.50 * tA));
       }
-      // Razor-tapered elemental ground fissure crack (sharp tips at both ends — NO flat square plank!)
       const fy = Math.max(0.22, s.y - 0.92);
       const crackPts = [], crackCore = [];
       const rx = Math.cos(s.yaw), rz = -Math.sin(s.yaw);
       for (let i = 0; i <= 12; i++) {
         const t = i / 12;
-        const dist = (t - 0.08) * rad * 1.25;
-        const jag = (i > 0 && i < 12) ? Math.sin(i * 2.5 + s.yaw) * 0.15 : 0;
+        const dist = (t - 0.08) * rad * 1.22;
+        const jag = (i > 0 && i < 12) ? Math.sin(i * 2.5 + s.yaw) * 0.13 : 0;
         const taper = Math.pow(Math.sin(t * Math.PI), 0.85);
-        crackPts.push({ x: s.x + fx * dist + rx * jag, y: fy, z: s.z + fz * dist + rz * jag, w: 0.68 * taper });
-        crackCore.push({ x: s.x + fx * dist + rx * jag, y: fy + 0.04, z: s.z + fz * dist + rz * jag, w: 0.20 * taper });
+        crackPts.push({ x: s.x + fx * dist + rx * jag, y: fy, z: s.z + fz * dist + rz * jag, w: 0.44 * taper });
+        crackCore.push({ x: s.x + fx * dist + rx * jag, y: fy + 0.04, z: s.z + fz * dist + rz * jag, w: 0.12 * taper });
       }
-      pushRibbon(crackPts, s.col[0], s.col[1], s.col[2], alpha * 0.85, 0.68, true);
-      pushRibbon(crackCore, 3.2, 3.1, 3.0, alpha * 0.92, 0.20, true);
+      pushRibbon(crackPts, cR, cG, cB, alpha * 0.78, 0.44, true);
+      pushRibbon(crackCore, 2.2, 2.15, 2.1, alpha * 0.85, 0.12, true);
     } else {
-      const segs = s.span > 5 ? 30 : 18;
-      const a0 = s.yaw - s.span * 0.5 * s.sweepDir, a1 = s.yaw + s.span * 0.5 * s.sweepDir, rad = s.radius * (0.85 + 0.22 * u);
+      const segs = s.span > 5 ? 30 : 20;
+      const a0 = s.yaw - s.span * 0.5 * s.sweepDir, a1 = s.yaw + s.span * 0.5 * s.sweepDir, rad = s.radius * (0.84 + 0.18 * u);
       const ptsO = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
-        const t = i / segs, a = a0 + (a1 - a0) * t, taper = s.span > 5 ? 0.55 + 0.45 * Math.sin(t * Math.PI) : Math.sin(t * Math.PI);
+        const t = i / segs, a = a0 + (a1 - a0) * t, taper = s.span > 5 ? 0.50 + 0.50 * Math.sin(t * Math.PI) : Math.sin(t * Math.PI);
         const relA = (t - 0.5) * s.span * s.sweepDir;
         const sy = Math.max(0.28, s.y + (s.tilt ? Math.sin(relA) * rad * s.tilt : 0));
-        ptsO.push({ x: s.x + Math.sin(a) * rad, y: sy, z: s.z + Math.cos(a) * rad, w: s.width * taper });
-        ptsC.push({ x: s.x + Math.sin(a) * rad, y: sy + 0.08, z: s.z + Math.cos(a) * rad, w: s.coreW * taper });
+        ptsO.push({ x: s.x + Math.sin(a) * rad, y: sy, z: s.z + Math.cos(a) * rad, w: sW * taper });
+        ptsC.push({ x: s.x + Math.sin(a) * rad, y: sy + 0.08, z: s.z + Math.cos(a) * rad, w: sCore * taper });
       }
-      pushRibbon(ptsO, s.col[0], s.col[1], s.col[2], alpha, s.width);
-      pushRibbon(ptsC, 3.0, 2.9, 3.0, alpha, s.coreW);
+      pushRibbon(ptsO, cR, cG, cB, alpha, sW);
+      pushRibbon(ptsC, 2.1, 2.05, 2.1, alpha, sCore);
     }
   }
-  // FLYING 3D ELEMENTAL SWORD-QI WAVES (Fissure Ground-Splitting Wave & Giant Iaido Crescent Moon Wave!)
+  // FLYING 3D ELEMENTAL SWORD-QI WAVES (Sleek Razor Crest & Crisp Translucent Iaido Crescent!)
   for (const sw of swordWaves) {
     const k = clamp(sw.life / Math.max(0.01, sw.maxLife), 0, 1);
-    const alpha = Math.min(1, k * 2.2) * 0.96;
+    const alpha = Math.min(1, k * 2.2) * 0.78;
+    const wR = sw.col[0] * 0.70, wG = sw.col[1] * 0.70, wB = sw.col[2] * 0.70;
     const fx = Math.sin(sw.yaw), fz = Math.cos(sw.yaw);
     if (sw.kind === 'fissure') {
-      // Seamless travelling vertical crescent blade crest slicing along the terrain!
       const segs = 20;
-      const h = sw.height * (0.75 + 0.35 * (1 - k));
+      const h = sw.height * (0.68 + 0.28 * (1 - k));
       const ptsO = [], ptsI = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const ang = -0.30 + t * 1.90;
-        const forwardOff = Math.sin(ang) * h * 0.95;
+        const forwardOff = Math.sin(ang) * h * 0.92;
         const yPos = Math.max(0.18, sw.y - 0.95 + Math.cos(ang - 0.35) * h);
-        const thick = 1.55 * Math.pow(Math.sin(t * Math.PI), 0.78);
+        const thick = 0.96 * Math.pow(Math.sin(t * Math.PI), 0.80);
         ptsO.push([sw.x + fx * forwardOff, yPos, sw.z + fz * forwardOff]);
         ptsI.push([sw.x + fx * (forwardOff - thick), Math.max(0.18, yPos - thick * 0.3), sw.z + fz * (forwardOff - thick)]);
-        ptsC.push([sw.x + fx * (forwardOff - thick * 0.35), yPos, sw.z + fz * (forwardOff - thick * 0.35)]);
+        ptsC.push([sw.x + fx * (forwardOff - thick * 0.32), yPos, sw.z + fz * (forwardOff - thick * 0.32)]);
       }
       for (let i = 1; i <= segs; i++) {
         const tA = Math.sin(((i - 0.5) / segs) * Math.PI);
-        engine.fxQuad(ptsI[i - 1], ptsI[i], ptsO[i], ptsO[i - 1], sw.col[0], sw.col[1], sw.col[2], alpha * (0.35 + 0.65 * tA));
-        engine.fxQuad(ptsC[i - 1], ptsC[i], ptsO[i], ptsO[i - 1], 3.1, 3.0, 3.0, alpha * (0.45 + 0.55 * tA));
+        engine.fxQuad(ptsI[i - 1], ptsI[i], ptsO[i], ptsO[i - 1], wR, wG, wB, alpha * (0.30 + 0.62 * tA));
+        engine.fxQuad(ptsC[i - 1], ptsC[i], ptsO[i], ptsO[i - 1], 2.15, 2.1, 2.05, alpha * (0.40 + 0.50 * tA));
       }
-      // Razor-tapered ground fissure wake behind crest (NO blunt rectangle!)
       const wy = Math.max(0.20, sw.y - 0.92);
       const wakeO = [], wakeC = [];
       for (let i = 0; i <= 10; i++) {
         const t = i / 10;
-        const dOff = -5.4 + t * 7.0;
+        const dOff = -4.6 + t * 6.0;
         const tap = Math.pow(Math.sin(t * Math.PI), 0.85);
-        wakeO.push({ x: sw.x + fx * dOff, y: wy, z: sw.z + fz * dOff, w: 0.64 * tap });
-        wakeC.push({ x: sw.x + fx * dOff, y: wy + 0.04, z: sw.z + fz * dOff, w: 0.18 * tap });
+        wakeO.push({ x: sw.x + fx * dOff, y: wy, z: sw.z + fz * dOff, w: 0.42 * tap });
+        wakeC.push({ x: sw.x + fx * dOff, y: wy + 0.04, z: sw.z + fz * dOff, w: 0.12 * tap });
       }
-      pushRibbon(wakeO, sw.col[0], sw.col[1], sw.col[2], alpha * 0.85, 0.64, true);
-      pushRibbon(wakeC, 3.2, 3.1, 3.0, alpha * 0.92, 0.18, true);
+      pushRibbon(wakeO, wR, wG, wB, alpha * 0.78, 0.42, true);
+      pushRibbon(wakeC, 2.2, 2.15, 2.1, alpha * 0.85, 0.12, true);
     } else {
-      // Giant Symmetric Horizontal Flying Crescent Moon Wave (奥义 · 居合拔刀斩!)
       const segs = 22;
       const rx = Math.cos(sw.yaw), rz = -Math.sin(sw.yaw);
-      const halfW = sw.width * 0.5 * (0.88 + 0.24 * (1 - k));
+      const halfW = sw.width * 0.45 * (0.88 + 0.22 * (1 - k));
       const bow = halfW * 0.42;
       const ptsO = [], ptsC = [];
       for (let i = 0; i <= segs; i++) {
@@ -3296,11 +3294,11 @@ function render() {
         const taper = Math.pow(Math.sin(t * Math.PI), 0.82);
         const px = sw.x + rx * sPos * halfW + fx * curve;
         const pz = sw.z + rz * sPos * halfW + fz * curve;
-        ptsO.push({ x: px, y: sw.y, z: pz, w: 1.45 * taper });
-        ptsC.push({ x: px, y: sw.y + 0.08, z: pz, w: 0.46 * taper });
+        ptsO.push({ x: px, y: sw.y, z: pz, w: 0.88 * taper });
+        ptsC.push({ x: px, y: sw.y + 0.08, z: pz, w: 0.24 * taper });
       }
-      pushRibbon(ptsO, sw.col[0], sw.col[1], sw.col[2], alpha, 1.45, true);
-      pushRibbon(ptsC, 3.2, 3.1, 3.0, alpha, 0.46, true);
+      pushRibbon(ptsO, wR, wG, wB, alpha, 0.88, true);
+      pushRibbon(ptsC, 2.2, 2.15, 2.1, alpha, 0.24, true);
     }
   }
   // BOSS TELEGRAPH RED LASER SIGHT & ACTIVE MEGA PARTICLE BEAMS!
@@ -3354,12 +3352,13 @@ function render() {
   // 7.5 Live 3D Elemental Weapon Auras (Fire Flames / Ice Frost Mist & Shards / 3D Lightning Arcs!)
   elemVfx.render(engine, vpMat, cam.right, cam.up, time);
 
-  // 8. Razor-Sharp EMP & Blast Shockwave Rings (Video 00:09 signature pure white crisp ring!)
+  // 8. Restrained Razor-Sharp EMP & Blast Shockwave Rings (translucent so Boss & mechs stay 100% readable!)
   engine.fxReset();
   for (const r of rings) {
     if (!r.crispEmp) continue;
     const u = 1 - r.life / r.maxLife, rad = r.r0 + (r.r1 - r.r0) * (1 - (1 - u) * (1 - u));
-    pushGroundQuad(r.x, r.y, r.z, rad, r.col[0], r.col[1], r.col[2], (1 - u * u) * 0.96);
+    const ra = r.alpha ?? 0.52;
+    pushGroundQuad(r.x, r.y, r.z, rad, r.col[0] * 0.72, r.col[1] * 0.72, r.col[2] * 0.72, (1 - u * u) * ra);
   }
   // Boss Leap-Slam Ground Red Danger Warning Rings!
   for (const m of mechs) {
@@ -3367,8 +3366,8 @@ function render() {
     const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
     const gY = sampleGroundHeight(m.bossActTx, m.bossActTz, 12) + 0.14;
     const pulse = 0.65 + 0.35 * Math.sin(time * 36);
-    pushGroundQuad(m.bossActTx, gY, m.bossActTz, 10.5, 3.0, 0.20, 0.15, 0.90 * pulse);
-    pushGroundQuad(m.bossActTx, gY + 0.04, m.bossActTz, 1.5 + u * 9.0, 3.2, 0.72, 0.25, 0.85);
+    pushGroundQuad(m.bossActTx, gY, m.bossActTz, 10.5, 2.4, 0.18, 0.14, 0.78 * pulse);
+    pushGroundQuad(m.bossActTx, gY + 0.04, m.bossActTz, 1.5 + u * 9.0, 2.6, 0.58, 0.22, 0.72);
   }
   engine.fxFlush(vpMat, 5, true);
 
@@ -3376,7 +3375,8 @@ function render() {
   for (const r of rings) {
     if (r.crispEmp) continue;
     const u = 1 - r.life / r.maxLife, rad = r.r0 + (r.r1 - r.r0) * (1 - (1 - u) * (1 - u));
-    pushGroundQuad(r.x, r.y, r.z, rad, r.col[0], r.col[1], r.col[2], (1 - u) * 0.82);
+    const ra = r.alpha ?? 0.42;
+    pushGroundQuad(r.x, r.y, r.z, rad, r.col[0] * 0.72, r.col[1] * 0.72, r.col[2] * 0.72, (1 - u) * ra);
   }
   engine.fxFlush(vpMat, 2, true);
 
@@ -3398,8 +3398,8 @@ function render() {
   }
 
   engine.endSceneAndPost({
-    pixelate: false, chroma, flash: screenFlash, slowMo: slowMo > 0 ? 0.5 : 0, time,
-    bloomScale: settings.visualStyle === 'hardcore' ? 0.24 : 0.34,
+    pixelate: false, chroma: chroma * 0.65, flash: screenFlash * 0.55, slowMo: slowMo > 0 ? 0.5 : 0, time,
+    bloomScale: settings.visualStyle === 'hardcore' ? 0.16 : 0.22,
     shockwaves: projShocks,
   });
 }
@@ -3570,7 +3570,7 @@ btnToggleDrawer.onclick = toggleDrawer;
 
 btnCamMode.onclick = () => {
   const order = ['side38', 'close28', 'tactical56'];
-  const labels = { side38: '38° 斜侧立体视角', close28: '28° 近景模型视角', tactical56: '56° 斜俯战术视角' };
+  const labels = { side38: '44° 宽广高空视角', close28: '28° 近景模型视角', tactical56: '56° 高空俯瞰视角' };
   settings.cameraMode = order[(order.indexOf(settings.cameraMode) + 1) % order.length];
   btnCamMode.textContent = labels[settings.cameraMode];
 };
