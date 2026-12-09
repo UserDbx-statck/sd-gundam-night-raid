@@ -135,9 +135,12 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNorm;
 layout(location=2) in vec3 aCol;
 layout(location=3) in vec3 aPbr; // x=metallic, y=roughness, z=emissive
+layout(location=4) in vec3 aSmoothNorm; // welded smooth normal for watertight 3D cartoon black outlines
 
 uniform mat4 uVP;
 uniform mat4 uModel;
+uniform vec3 uCamPos;
+uniform float uOutlineExpand;
 
 out vec3 vWorldPos;
 out vec3 vNorm;
@@ -146,8 +149,16 @@ out vec3 vPbr;
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
+  vec3 wn = normalize(mat3(uModel) * aNorm);
+  if (uOutlineExpand > 0.0001) {
+    vec3 sn = normalize(mat3(uModel) * aSmoothNorm);
+    float camDist = length(uCamPos - wp.xyz);
+    // Distance-compensated world thickness so ink line stays crisp both close-up & in bird's-eye 3v3 combat!
+    float distScale = clamp(camDist / 12.0, 0.72, 2.45);
+    wp.xyz += sn * (uOutlineExpand * distScale);
+  }
   vWorldPos = wp.xyz;
-  vNorm = normalize(mat3(uModel) * aNorm);
+  vNorm = wn;
   vCol = aCol;
   vPbr = aPbr;
   gl_Position = uVP * wp;
@@ -164,8 +175,9 @@ in vec3 vPbr;
 uniform vec3 uCamPos;
 uniform vec3 uTint;
 uniform vec4 uColorReplace; // rgb = target linear color, a = replace mix (0 = original)
-uniform vec3 uPbrOverride;  // x = metallic, y = roughness, z = override mix (0 = original)
+uniform vec3 uPbrOverride;  // x = metallic (or 1.0 = anime cel in flat mode), y = roughness, z = override mix (>1.5 = flat/anime)
 uniform float uEmissiveBoost; // extra HDR emissive intensity (0 = original, >0 = elemental glow!)
+uniform float uOutlineMode;
 uniform float uFlash;
 uniform float uAlpha;
 uniform int uLightCount;
@@ -191,6 +203,12 @@ vec3 evalPBR(vec3 N, vec3 V, vec3 L, vec3 lCol, vec3 albedo, float met, float ro
 }
 
 void main() {
+  if (uOutlineMode > 0.5) {
+    // Crisp deep anime ink outline (never blooms)
+    fragColor = vec4(0.008, 0.011, 0.018, 1.0);
+    return;
+  }
+
   vec3 N = normalize(vNorm);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(uCamPos - vWorldPos);
@@ -218,15 +236,28 @@ void main() {
     }
   }
 
-  // Pure Solid Flat Mode (纯色无光): zero specular, zero clearcoat, zero metallic sheen, zero rim glow, zero body emissive!
+  // Pure Solid Flat / Anime Cel Mode (纯色无光 / 二次元赛璐璐):
+  // Zero specular, zero clearcoat, zero metallic sheen, zero rim glow, zero body emissive!
   if (isFlatSolid) {
     vec3 Lkey = normalize(vec3(-0.35, 0.86, 0.44));
     vec3 Lfill = normalize(vec3(0.55, 0.25, -0.68));
-    float key = dot(N, Lkey) * 0.5 + 0.5;
-    float fill = max(dot(N, Lfill), 0.0);
-    // Clean neutral soft-diffuse ramp [0.50 .. 0.86] -> crisp readable 3D geometry in pure flat color, strictly below HDR bloom threshold!
-    float shade = 0.50 + key * 0.32 + fill * 0.04;
-    vec3 col = albedo * shade;
+    bool isAnimeCel = uPbrOverride.x > 0.5;
+    vec3 col;
+    if (isAnimeCel) {
+      // Crisp 2-tone Japanese Mecha Anime Cel-Shading (SD Gundam / Guilty Gear style):
+      // Razor-sharp light/shadow boundary, clean cool-tinted anime shadow, zero plastic highlight!
+      float ndl = dot(N, Lkey);
+      float celBand = smoothstep(0.06, 0.14, ndl);
+      vec3 shadowTint = vec3(0.48, 0.52, 0.64);
+      vec3 litTint = vec3(0.86, 0.86, 0.87);
+      col = albedo * mix(shadowTint, litTint, celBand);
+    } else {
+      float key = dot(N, Lkey) * 0.5 + 0.5;
+      float fill = max(dot(N, Lfill), 0.0);
+      // Clean neutral soft-diffuse ramp [0.50 .. 0.86] -> crisp readable 3D geometry in pure flat color!
+      float shade = 0.50 + key * 0.32 + fill * 0.04;
+      col = albedo * shade;
+    }
     // Very subtle neutral combat diffuse bounce so mechs sit naturally in night combat without ever glowing or shining
     vec3 ptDiff = vec3(0.0);
     for (int i = 0; i < ${MAX_LIGHTS}; i++) {
@@ -240,7 +271,7 @@ void main() {
         float att = 1.0 - dist / lRad;
         att = att * att * uLightColInt[i].a;
         float ndl = max(dot(N, L), 0.0);
-        ptDiff += albedo * uLightColInt[i].rgb * att * ndl * 0.12;
+        ptDiff += albedo * uLightColInt[i].rgb * att * ndl * (isAnimeCel ? 0.07 : 0.12);
       }
     }
     col = min(col + ptDiff, vec3(0.88)); // Hard-capped below bloom threshold (0.92) -> ZERO body bloom!
@@ -1557,9 +1588,24 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     const colorReplace = opts.colorReplace || [0, 0, 0, 0];
     const pbrOverride = opts.pbrOverride || [0, 0, 0];
     const emissiveBoost = opts.emissiveBoost || 0;
+    const outline = opts.outline || 0;
 
     gl.bindVertexArray(bucket.vao);
     gl.uniformMatrix4fv(pbrProg.u.uModel, false, modelMat);
+
+    // Optional watertight 3D inverted-hull cartoon black ink outline pass!
+    if (outline > 0 && alpha >= 0.99) {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.FRONT);
+      if (pbrProg.u.uOutlineMode !== undefined) gl.uniform1f(pbrProg.u.uOutlineMode, 1.0);
+      if (pbrProg.u.uOutlineExpand !== undefined) gl.uniform1f(pbrProg.u.uOutlineExpand, outline);
+      gl.uniform1f(pbrProg.u.uAlpha, 1.0);
+      gl.drawElements(gl.TRIANGLES, bucket.indexCount, gl.UNSIGNED_INT, 0);
+      gl.cullFace(gl.BACK);
+    }
+
+    if (pbrProg.u.uOutlineMode !== undefined) gl.uniform1f(pbrProg.u.uOutlineMode, 0.0);
+    if (pbrProg.u.uOutlineExpand !== undefined) gl.uniform1f(pbrProg.u.uOutlineExpand, 0.0);
     gl.uniform3fv(pbrProg.u.uTint, tint);
     if (pbrProg.u.uColorReplace !== undefined) gl.uniform4fv(pbrProg.u.uColorReplace, colorReplace);
     if (pbrProg.u.uPbrOverride !== undefined) gl.uniform3fv(pbrProg.u.uPbrOverride, pbrOverride);

@@ -25,11 +25,14 @@ export const MODULAR_SLOTS = [
 export const CHANNEL_KEYS = ['primary', 'secondary', 'frame', 'glow'];
 
 export const FINISH_PRESETS = {
-  flat:     { label: '纯色无光', vec: [0, 1.0, 2.0] },
-  factory:  { label: '原厂',     vec: [0, 0, 0] },
-  matte:    { label: '哑光实战', vec: [0.14, 0.72, 1.0] },
-  metallic: { label: '金属烤漆', vec: [0.76, 0.26, 1.0] },
-  chrome:   { label: '镜面电镀', vec: [0.95, 0.12, 1.0] },
+  flat:      { label: '纯色无光',     vec: [0.0, 1.0, 2.0], outline: 0 },
+  anime:     { label: '二次元赛璐璐', vec: [1.0, 1.0, 2.0], outline: 0 },
+  flat_ink:  { label: '纯色+黑描边',  vec: [0.0, 1.0, 2.0], outline: 0.022 },
+  anime_ink: { label: '二次元+黑描边', vec: [1.0, 1.0, 2.0], outline: 0.022 },
+  factory:   { label: '原厂',         vec: [0, 0, 0],       outline: 0 },
+  matte:     { label: '哑光实战',     vec: [0.14, 0.72, 1.0], outline: 0 },
+  metallic:  { label: '金属烤漆',     vec: [0.76, 0.26, 1.0], outline: 0 },
+  chrome:    { label: '镜面电镀',     vec: [0.95, 0.12, 1.0], outline: 0 },
 };
 
 export function makeEmptyColors(defaultFinish = 'flat') {
@@ -338,8 +341,10 @@ export function createHQMechaRenderer(gl) {
     if (!groupMap) return;
     const colCfg = (colors && colors[slotId]) || { primary: null, secondary: null, frame: null, glow: null, finish: 'flat' };
     const finishKey = colCfg.finish || 'flat';
-    const isFlat = finishKey === 'flat';
-    const fin = (FINISH_PRESETS[finishKey] || FINISH_PRESETS.flat).vec;
+    const finPreset = FINISH_PRESETS[finishKey] || FINISH_PRESETS.flat;
+    const fin = finPreset.vec;
+    const isFlat = fin[2] > 1.5;
+    const outline = finPreset.outline || 0;
     const flash = Math.max(hitFlash, slotFlash);
     const el = (slotId === 'weapon' && elementId && elementId !== 'none') ? WEAPON_ELEMENTS[elementId] : null;
     const pulse = el ? (0.82 + 0.24 * Math.sin(timeSec * (elementId === 'lightning' ? 28 : elementId === 'fire' ? 11 : 4.5))) : 0;
@@ -349,7 +354,7 @@ export function createHQMechaRenderer(gl) {
       if (!bucket) continue;
 
       let colorReplace = [0, 0, 0, 0];
-      // In Pure Solid Flat mode, ALL channels (including body `glow`/optics/vents) render as pure flat non-glowing solid color!
+      // In Pure Solid Flat / Anime Cel modes, ALL channels (including body `glow`/optics/vents) render non-glowing!
       let pbrOverride = (ch === 'glow' && !isFlat) ? [0, 0, 0] : fin;
       let emissiveBoost = 0;
 
@@ -375,7 +380,7 @@ export function createHQMechaRenderer(gl) {
         }
       }
 
-      engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash, colorReplace, pbrOverride, emissiveBoost });
+      engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash, colorReplace, pbrOverride, emissiveBoost, outline });
     }
   }
 

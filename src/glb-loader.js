@@ -101,8 +101,8 @@ function readAccessor(gltf, binBuffer, accIdx) {
   return out;
 }
 
-// Upload interleaved 12-float PBR vertex buffer:
-// loc 0: pos(3), loc 1: norm(3), loc 2: linearAlbedo(3), loc 3: pbrParams(3: metallic, roughness, emissive)
+// Upload interleaved 15-float PBR vertex buffer:
+// loc 0: pos(3), loc 1: norm(3), loc 2: linearAlbedo(3), loc 3: pbrParams(3: metallic, roughness, emissive), loc 4: smoothNorm(3)
 function uploadPBRBucket(gl, floatArr, idxArr) {
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
@@ -113,11 +113,12 @@ function uploadPBRBucket(gl, floatArr, idxArr) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxArr, gl.STATIC_DRAW);
 
-  const stride = 12 * 4;
+  const stride = 15 * 4;
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
   gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
   gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, 36);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 48);
   gl.bindVertexArray(null);
   return { vao, vbo, ebo, indexCount: idxArr.length, tris: Math.floor(idxArr.length / 3) };
 }
@@ -202,10 +203,19 @@ export async function loadGLB(gl, url, opts = {}) {
 
   for (const [key, c] of counts.entries()) {
     const b = getBucket(key);
-    b.vArr = new Float32Array(c.v * 12);
+    b.vArr = new Float32Array(c.v * 15);
     b.iArr = new Uint32Array(c.i);
     b.vPtr = 0;
     b.iPtr = 0;
+  }
+
+  // Track smooth welded normals per part prefix (e.g. `head`, `torso`, `wpn`) so inverted-hull cartoon ink outlines have ZERO hard-edge cracks!
+  const smoothAccumByPart = new Map();
+  function getPartAccum(bucketKey) {
+    const part = bucketKey.split('__')[0] || bucketKey;
+    let m = smoothAccumByPart.get(part);
+    if (!m) { m = new Map(); smoothAccumByPart.set(part, m); }
+    return m;
   }
 
   // Fill typed arrays directly (zero GC pressure!)
@@ -239,9 +249,10 @@ export async function loadGLB(gl, url, opts = {}) {
 
     const m = t.worldMat;
     const nm = normalMat3(m);
-    const baseVertex = b.vPtr / 12;
+    const baseVertex = b.vPtr / 15;
     const vCount = pos.length / 3;
     const vArr = b.vArr;
+    const accMap = getPartAccum(t.bucketKey);
 
     for (let i = 0; i < vCount; i++) {
       const px = pos[i * 3], py = pos[i * 3 + 1], pz = pos[i * 3 + 2];
@@ -266,12 +277,18 @@ export async function loadGLB(gl, url, opts = {}) {
         nx /= nl; ny /= nl; nz /= nl;
       }
 
+      const pk = `${Math.round(wx * 1000)},${Math.round(wy * 1000)},${Math.round(wz * 1000)}`;
+      let sum = accMap.get(pk);
+      if (!sum) { sum = [nx, ny, nz]; accMap.set(pk, sum); }
+      else { sum[0] += nx; sum[1] += ny; sum[2] += nz; }
+
       const o = b.vPtr;
       vArr[o] = wx; vArr[o + 1] = wy; vArr[o + 2] = wz;
       vArr[o + 3] = nx; vArr[o + 4] = ny; vArr[o + 5] = nz;
       vArr[o + 6] = col[0]; vArr[o + 7] = col[1]; vArr[o + 8] = col[2];
       vArr[o + 9] = met; vArr[o + 10] = rough; vArr[o + 11] = em;
-      b.vPtr += 12;
+      vArr[o + 12] = nx; vArr[o + 13] = ny; vArr[o + 14] = nz;
+      b.vPtr += 15;
     }
 
     const iArr = b.iArr;
@@ -289,6 +306,21 @@ export async function loadGLB(gl, url, opts = {}) {
   const groups = {};
   let totalTris = 0;
   for (const [key, b] of buckets.entries()) {
+    // Write normalized welded smooth normals into loc 4 (offsets +12..+14) for seamless cartoon outlines
+    const accMap = getPartAccum(key);
+    const vArr = b.vArr;
+    for (let o = 0; o < vArr.length; o += 15) {
+      const pk = `${Math.round(vArr[o] * 1000)},${Math.round(vArr[o + 1] * 1000)},${Math.round(vArr[o + 2] * 1000)}`;
+      const sum = accMap.get(pk);
+      if (sum) {
+        const l = Math.hypot(sum[0], sum[1], sum[2]);
+        if (l > 1e-4) {
+          vArr[o + 12] = sum[0] / l;
+          vArr[o + 13] = sum[1] / l;
+          vArr[o + 14] = sum[2] / l;
+        }
+      }
+    }
     const gpu = uploadPBRBucket(gl, b.vArr, b.iArr);
     groups[key] = gpu;
     totalTris += gpu.tris;
