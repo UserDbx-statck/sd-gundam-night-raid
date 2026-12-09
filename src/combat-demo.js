@@ -183,6 +183,7 @@ let missiles = [];
 let drones = [];
 let slashes = [];
 let swordWaves = [];   // Flying 3D elemental sword-qi crescent waves & ground-splitting fissures!
+let arcBolts = [];     // Crisp 3D jagged lightning arcs leaping along lightning slashes, waves & impacts!
 let afterimages = [];  // Translucent 3D holographic mecha afterimages (Flash-Step & Execution!)
 let smokes = [];       // AAA lit FBM volumetric smoke / sand dust / bead missile smoke / wreckage soot
 let fireballs = [];    // AAA blackbody volumetric fireballs
@@ -315,7 +316,7 @@ function makeMech(cfg) {
     swapT: 0, swapDur: 0.26, swapToKind: 'rifle', swapFromWpn: null, swapLatched: true,
     hp: cfg.hp ?? 1000, maxHp: cfg.hp ?? 1000, hpTrail: cfg.hp ?? 1000, hpTrailDelay: 0,
     shield: cfg.shield ?? 0, maxShield: cfg.maxShield ?? cfg.shield ?? 0,
-    stagger: 0, maxStagger: cfg.isBoss ? 240 : 135, staggeredT: 0, staggerMaxT: 3.6, staggerSparkT: 0, chillT: 0,
+    stagger: 0, maxStagger: cfg.isBoss ? 240 : 135, staggeredT: 0, staggerMaxT: 3.6, staggerSparkT: 0, chillT: 0, chillFxT: 0, burnT: 0, burnTickT: 0, burnOwner: null,
     boost: cfg.maxBoost ?? 100, maxBoost: cfg.maxBoost ?? 100,
     // Finite tactical ammo (resupplied via melee kills, stagger executions, and phase airdrops!)
     ammo: 30, maxAmmo: 30, reserveAmmo: 150, reloadT: 0, reloadDur: 1.25,
@@ -406,7 +407,7 @@ function initBattle(clearField = true, startPhase = 1) {
     engine.clearDecals();
     wreckages = [];
   }
-  projectiles = []; missiles = []; drones = []; slashes = []; swordWaves = []; afterimages = []; bossBeams = [];
+  projectiles = []; missiles = []; drones = []; slashes = []; swordWaves = []; arcBolts = []; afterimages = []; bossBeams = [];
   smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = [];
   mechs = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
 
@@ -523,6 +524,95 @@ function spawnArmorDebris(x, y, z, count, tint = [0.8, 0.8, 0.85], dirX = 0, dir
       tint: i % 3 === 0 ? [0.22, 0.24, 0.28] : tint,
       life: 1.4 + Math.random() * 1.2, maxLife: 2.6,
     });
+  }
+}
+
+function spawnLightningArc(x0, y0, z0, x1, y1, z1, segs = 7, jitter = 0.55, life = 0.14) {
+  if (arcBolts.length > 48) arcBolts.shift();
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const j = (i === 0 || i === segs) ? 0 : jitter * Math.sin(t * Math.PI);
+    pts.push([
+      x0 + (x1 - x0) * t + (Math.random() - 0.5) * 2 * j,
+      Math.max(0.2, y0 + (y1 - y0) * t + (Math.random() - 0.5) * 1.4 * j),
+      z0 + (z1 - z0) * t + (Math.random() - 0.5) * 2 * j,
+    ]);
+  }
+  arcBolts.push({ pts, life, maxLife: life, col: Math.random() < 0.35 ? [1.35, 0.72, 2.8] : [0.55, 1.75, 2.9] });
+}
+
+// Restrained Elemental Signature FX along Melee Slashes & Sword-Qi Waves (Fire embers+scorch / Ice frost+crystals / Lightning 3D arcs!)
+function spawnElementalSlashFX(elementId, kind, x, y, z, yaw, radius, sweepDir = 1) {
+  if (!elementId || elementId === 'none') return;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  const gY = sampleGroundHeight(x, z, y);
+
+  if (elementId === 'fire') {
+    const count = kind === 'vertical' ? 9 : kind === 'thrust' ? 7 : 8;
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count;
+      let px, py, pz;
+      if (kind === 'thrust') {
+        px = x + fx * (t * radius); py = y + (Math.random() - 0.5) * 0.4; pz = z + fz * (t * radius);
+      } else if (kind === 'vertical') {
+        const ang = -0.2 + t * 1.75;
+        px = x + fx * Math.sin(ang) * radius; py = Math.max(gY + 0.25, y + Math.cos(ang) * radius); pz = z + fz * Math.sin(ang) * radius;
+      } else {
+        const ang = yaw + (t - 0.5) * 2.6 * sweepDir;
+        px = x + Math.sin(ang) * radius; py = y + (Math.random() - 0.5) * 0.35; pz = z + Math.cos(ang) * radius;
+      }
+      sparks.push({
+        x: px, y: py, z: pz,
+        vx: (Math.random() - 0.5) * 3.8 + fx * 2.2, vy: 2.0 + Math.random() * 2.6, vz: (Math.random() - 0.5) * 3.8 + fz * 2.2,
+        r: 2.3, g: 0.85, b: 0.16, size: 0.16 + Math.random() * 0.10, streak: false,
+        life: 0.28 + Math.random() * 0.20, maxLife: 0.48,
+      });
+    }
+    if (gY < 0.5) {
+      engine.stampDriftLine(x, z, x + fx * Math.min(8, radius), z + fz * Math.min(8, radius), 2.2, 0.55, true);
+    }
+  } else if (elementId === 'ice') {
+    const count = kind === 'vertical' ? 7 : 6;
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count;
+      let px, py, pz;
+      if (kind === 'thrust') {
+        px = x + fx * (t * radius); py = y; pz = z + fz * (t * radius);
+      } else if (kind === 'vertical') {
+        const ang = -0.15 + t * 1.65;
+        px = x + fx * Math.sin(ang) * radius; py = Math.max(gY + 0.25, y + Math.cos(ang) * radius); pz = z + fz * Math.sin(ang) * radius;
+      } else {
+        const ang = yaw + (t - 0.5) * 2.6 * sweepDir;
+        px = x + Math.sin(ang) * radius; py = y; pz = z + Math.cos(ang) * radius;
+      }
+      // Subtle translucent cold frost wisp + falling crystalline ice shards
+      if (i % 2 === 0) {
+        pushSmoke(px, py, pz, (Math.random() - 0.5) * 1.2, -0.35, (Math.random() - 0.5) * 1.2, 0.72, 0.65, 0.45, 0.88, 1.0, 0.22, 0.46);
+      }
+      sparks.push({
+        x: px, y: py + 0.15, z: pz,
+        vx: (Math.random() - 0.5) * 2.6, vy: 1.2 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 2.6,
+        r: 0.55, g: 2.05, b: 2.65, size: 0.15 + Math.random() * 0.08, streak: false,
+        life: 0.32 + Math.random() * 0.20, maxLife: 0.52,
+      });
+    }
+  } else if (elementId === 'lightning') {
+    // 2~3 razor-sharp 3D jagged lightning bolts leaping right along the blade arc/lance!
+    if (kind === 'thrust') {
+      spawnLightningArc(x, y, z, x + fx * radius, y, z + fz * radius, 8, 0.52, 0.17);
+      spawnLightningArc(x + rx * 0.35, y + 0.15, z + rz * 0.35, x + fx * radius * 0.88 - rx * 0.35, y - 0.1, z + fz * radius * 0.88 - rz * 0.35, 6, 0.42, 0.14);
+    } else if (kind === 'vertical') {
+      const topX = x + fx * 0.6, topY = y + radius * 0.92, topZ = z + fz * 0.6;
+      const botX = x + fx * radius, botY = Math.max(gY + 0.25, y - 0.7), botZ = z + fz * radius;
+      spawnLightningArc(topX, topY, topZ, botX, botY, botZ, 9, 0.65, 0.20);
+      spawnLightningArc(x, y + 0.4, z, botX + fx * 1.2, botY, botZ + fz * 1.2, 7, 0.45, 0.16);
+    } else {
+      const a0 = yaw - 1.25 * sweepDir, aMid = yaw, a1 = yaw + 1.25 * sweepDir;
+      spawnLightningArc(x + Math.sin(a0) * radius, y, z + Math.cos(a0) * radius, x + Math.sin(aMid) * radius, y + 0.2, z + Math.cos(aMid) * radius, 6, 0.48, 0.17);
+      spawnLightningArc(x + Math.sin(aMid) * radius, y + 0.2, z + Math.cos(aMid) * radius, x + Math.sin(a1) * radius, y, z + Math.cos(a1) * radius, 6, 0.48, 0.17);
+    }
   }
 }
 
@@ -667,13 +757,34 @@ function damageMech(target, dmg, attacker, opts = {}) {
   let effStagger = staggerDmg * (hitShield && weaponKind === 'rifle' ? 0.45 : hitShield && weaponKind === 'cannon' ? 1.35 : 1.0);
   if (element === 'fire') {
     if (!hitShield) sparkCol = [2.35, 0.85, 0.18];
+    // Apply genuine 3.0s Burn DOT (for both melee & ranged fire weapons!)
+    if (!opts.isBurnDot && target.hp > 0) {
+      target.burnT = Math.max(target.burnT || 0, isMelee || isHeavy ? 3.2 : 2.2);
+      target.burnOwner = attacker || target.burnOwner;
+    }
     if (isExecution) pushFireball(hitX, hitY, hitZ, 0, 1.2, 0, 1.35, 1.2, 0.68, 0.50, 0.32, 0.22);
   } else if (element === 'ice') {
     sparkCol = [0.38, 1.85, 2.45];
-    target.chillT = Math.max(target.chillT || 0, 2.6);
+    target.chillT = Math.max(target.chillT || 0, isMelee || isHeavy ? 3.0 : 2.2);
+    if (isMelee || isHeavy) {
+      pushSmoke(hitX, hitY, hitZ, 0, 0.5, 0, 0.85, 0.75, 0.45, 0.88, 1.0, 0.24, 0.42);
+    }
   } else if (element === 'lightning') {
     sparkCol = [0.85, 1.25, 2.55];
     effStagger *= 1.35;
+    if (isMelee || isHeavy || Math.random() < 0.35) {
+      // Crackling 3D electric arc jumping across target armor (chains to a nearby enemy within 9m on heavy/melee hits!)
+      spawnLightningArc(hitX, hitY + 0.6, hitZ, target.x + (Math.random() - 0.5) * 1.4, target.y + 0.4, target.z + (Math.random() - 0.5) * 1.4, 5, 0.32, 0.14);
+      if (isMelee || isHeavy) {
+        for (const other of getEnemiesOf(attacker?.team || 'player')) {
+          if (other.id !== target.id && Math.hypot(other.x - target.x, other.z - target.z) < 9.5) {
+            spawnLightningArc(target.x, target.y + 1.2, target.z, other.x, other.y + 1.2, other.z, 7, 0.55, 0.18);
+            other.stagger = Math.min(other.maxStagger - 1, (other.stagger || 0) + 12);
+            break;
+          }
+        }
+      }
+    }
   }
 
   // Directional Velocity-Stretched Ricochet Sparks + 3D Tumbling Armor Plate Shards (clean & crisp!)
@@ -1192,10 +1303,11 @@ function triggerIaidoRelease(shooter, target, chargeAmt = 1.0) {
     x: shooter.x + fx * 1.4, y: shooter.y + 1.35, z: shooter.z + fz * 1.4,
     yaw, sweepDir: -1, tilt: -0.06,
     radius: (full ? 8.4 : 6.4) * reachMul, span: full ? 4.2 : 3.2,
-    col: full ? [3.2, 2.5, 0.85] : elCfg.slashCol,
+    col: elId !== 'none' ? elCfg.slashCol : (full ? [2.6, 2.1, 0.78] : elCfg.slashCol),
     width: full ? 2.25 : 1.55, coreW: full ? 0.82 : 0.52,
     life: 0.36, maxLife: 0.36,
   });
+  spawnElementalSlashFX(elId, 'arc', shooter.x + fx * 1.4, shooter.y + 1.35, shooter.z + fz * 1.4, yaw, (full ? 7.6 : 5.8) * reachMul, -1);
 
   spawnSwordWave(shooter, {
     kind: 'crescent',
@@ -1342,6 +1454,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
       yaw, len: 13.5 * reachMul, width: 1.45, coreW: 0.56,
       col: elCfg.slashCol, life: 0.28, maxLife: 0.28,
     });
+    spawnElementalSlashFX(elId, 'thrust', shooter.x + fx * 0.8, shooter.y + 1.25, shooter.z + fz * 0.8, yaw, 12.0 * reachMul, 1);
     if (shooter.isPlayer) {
       audio.saberSlash(1);
       audio.boostDash();
@@ -1368,6 +1481,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
       yaw, len: 9.8 * reachMul, width: 1.15, coreW: 0.46,
       col: elCfg.slashCol, life: 0.22, maxLife: 0.22,
     });
+    spawnElementalSlashFX(elId, 'thrust', shooter.x + fx * 2.2, shooter.y + 1.25, shooter.z + fz * 2.2, yaw, 9.2 * reachMul, 1);
     if (shooter.isPlayer) { audio.saberSlash(0); addShake(0.32); }
     applyMeleeHitbox(shooter, { yaw, forwardOff: 3.0, radius: 6.4, dmg: 88, stagger: 38, knock: 12, boostGain: 0.32 });
   } else if (moveId === 'combo_2') {
@@ -1382,6 +1496,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
       col: elCfg.slashCol, width: 1.35, coreW: 0.50,
       life: 0.26, maxLife: 0.26,
     });
+    spawnElementalSlashFX(elId, 'arc', shooter.x + fx * 1.4, shooter.y + 1.55, shooter.z + fz * 1.4, yaw, 5.2 * reachMul, -1);
     if (shooter.isPlayer) { audio.saberSlash(1); addShake(0.38); }
     applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.6, dmg: 96, stagger: 44, knock: 14, boostGain: 0.34 });
   } else if (moveId === 'combo_3') {
@@ -1396,6 +1511,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
       col: elCfg.slashCol, width: 1.28, coreW: 0.48,
       life: 0.26, maxLife: 0.26,
     });
+    spawnElementalSlashFX(elId, 'arc', shooter.x + fx * 1.5, shooter.y + 1.65, shooter.z + fz * 1.5, yaw, 5.4 * reachMul, 1);
     if (shooter.isPlayer) { audio.saberSlash(0); addShake(0.36); }
     applyMeleeHitbox(shooter, { yaw, forwardOff: 1.6, radius: 6.8, dmg: 68, stagger: 32, knock: 8, boostGain: 0.24 });
   } else if (moveId === 'combo_4') {
@@ -1410,6 +1526,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
       col: elCfg.slashCol, width: 1.75, coreW: 0.65,
       life: 0.34, maxLife: 0.34,
     });
+    spawnElementalSlashFX(elId, 'arc', shooter.x, shooter.y + 1.60, shooter.z, yaw, 6.4 * reachMul, 1);
     if (shooter.isPlayer) { audio.saberSlash(2); addShake(0.62); }
     applyMeleeHitbox(shooter, { yaw, forwardOff: 0, radius: 8.2, dmg: 122, stagger: 54, knock: 20, boostGain: 0.40 });
   } else if (moveId === 'combo_5') {
@@ -1441,6 +1558,7 @@ function stepMeleeTimedEvents(m, dt) {
       col: elCfg.slashCol, width: 1.38, coreW: 0.54,
       life: 0.28, maxLife: 0.28,
     });
+    spawnElementalSlashFX(elId, 'arc', m.x + fx * 1.5, m.y + 1.65, m.z + fz * 1.5, yaw, 5.6 * reachMul, -1);
     if (m.isPlayer) { audio.saberSlash(1); addShake(0.45); }
     applyMeleeHitbox(m, { yaw, forwardOff: 1.8, radius: 7.0, dmg: 76, stagger: 38, knock: 14, boostGain: 0.26 });
   } else if (m.meleeMove === 'combo_5' && m.meleeEventsDone === 0 && u >= 0.48) {
@@ -1455,6 +1573,7 @@ function stepMeleeTimedEvents(m, dt) {
       yaw, radius: 6.4 * reachMul, width: 2.0, coreW: 0.72,
       col: elCfg.slashCol, life: 0.36, maxLife: 0.36,
     });
+    spawnElementalSlashFX(elId, 'vertical', m.x + fx * 1.2, gY + 1.2, m.z + fz * 1.2, yaw, 6.2 * reachMul, 1);
     spawnSwordWave(m, {
       kind: 'fissure',
       yaw, x: m.x, y: gY + 1.25, z: m.z,
@@ -2239,6 +2358,35 @@ function stepSimulation(dt) {
     if (m.chillT > 0) {
       m.chillT = Math.max(0, m.chillT - dt);
       m.vx *= Math.exp(-2.8 * dt); m.vz *= Math.exp(-2.8 * dt);
+      m.chillFxT = (m.chillFxT || 0) - dt;
+      if (m.chillFxT <= 0) {
+        m.chillFxT = 0.16;
+        sparks.push({
+          x: m.x + (Math.random() - 0.5) * 1.6, y: m.y + 0.8 + Math.random() * 1.4, z: m.z + (Math.random() - 0.5) * 1.6,
+          vx: (Math.random() - 0.5) * 1.2, vy: -0.9, vz: (Math.random() - 0.5) * 1.2,
+          r: 0.52, g: 2.0, b: 2.6, size: 0.14, streak: false, life: 0.32, maxLife: 0.32,
+        });
+      }
+    }
+    if (m.burnT > 0) {
+      m.burnT = Math.max(0, m.burnT - dt);
+      m.burnTickT = (m.burnTickT || 0) - dt;
+      if (m.burnTickT <= 0) {
+        m.burnTickT = 0.48;
+        const burnDmg = m.isBoss ? 22 : 16;
+        damageMech(m, burnDmg, m.burnOwner, {
+          isBurnDot: true, element: 'fire', staggerDmg: 0,
+          hitX: m.x, hitY: m.y + 1.3, hitZ: m.z,
+        });
+        if (m.burnOwner === player && m.alive) {
+          addPopup(m.x, m.y + (m.isBoss ? 4.2 : 2.5), m.z, `🔥 -${burnDmg}`, '#ff7b38', false);
+        }
+        sparks.push({
+          x: m.x + (Math.random() - 0.5) * 1.4, y: m.y + 1.0 + Math.random() * 1.0, z: m.z + (Math.random() - 0.5) * 1.4,
+          vx: (Math.random() - 0.5) * 1.6, vy: 2.4 + Math.random() * 1.5, vz: (Math.random() - 0.5) * 1.6,
+          r: 2.4, g: 0.82, b: 0.15, size: 0.16, streak: false, life: 0.30, maxLife: 0.30,
+        });
+      }
     }
 
     // Strict Finite Ammo Reload + Drone Energy Recharge (Missiles no longer regenerate infinitely!)
@@ -2555,6 +2703,7 @@ function stepSimulation(dt) {
     }
   }
   for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
+  for (let i = arcBolts.length - 1; i >= 0; i--) { arcBolts[i].life -= dt; if (arcBolts[i].life <= 0) arcBolts.splice(i, 1); }
   for (let i = afterimages.length - 1; i >= 0; i--) { afterimages[i].life -= dt; if (afterimages[i].life <= 0) afterimages.splice(i, 1); }
   // Step Flying 3D Elemental Sword-Qi Waves (5th-hit Ground Fissure Wave & Iaido Flying Crescent Wave!)
   for (let i = swordWaves.length - 1; i >= 0; i--) {
@@ -2567,20 +2716,34 @@ function stepSimulation(dt) {
       sw.y += (gY + 1.1 - sw.y) * Math.min(1, dt * 14);
       sw.decalT -= dt;
       if (sw.decalT <= 0) {
-        sw.decalT = 0.04;
-        if (gY < 0.5) engine.stampScorchBlast(sw.x, sw.z, 1.85, 0.55);
-        spawnSparks(sw.x, gY + 0.45, sw.z, 2, sw.col, 12, true);
-        pushSmoke(sw.x, gY + 0.45, sw.z, (Math.random() - 0.5) * 3, 2.2, (Math.random() - 0.5) * 3, 1.4, 2.1, 0.42, 0.36, 0.30, 0.38, 0.55);
+        sw.decalT = 0.045;
+        if (gY < 0.5) engine.stampScorchBlast(sw.x, sw.z, 1.55, sw.element === 'fire' ? 0.65 : 0.45);
+        spawnSparks(sw.x, gY + 0.45, sw.z, 2, sw.col, 11, true);
+        if (sw.element === 'ice') {
+          pushSmoke(sw.x, gY + 0.45, sw.z, (Math.random() - 0.5) * 1.8, 0.8, (Math.random() - 0.5) * 1.8, 0.95, 0.9, 0.45, 0.88, 1.0, 0.24, 0.45);
+        } else if (sw.element === 'lightning') {
+          spawnLightningArc(sw.x, gY + 0.35, sw.z, sw.x + (Math.random() - 0.5) * 2.2, gY + 2.4, sw.z + (Math.random() - 0.5) * 2.2, 5, 0.38, 0.12);
+        } else {
+          pushSmoke(sw.x, gY + 0.45, sw.z, (Math.random() - 0.5) * 2.4, 1.8, (Math.random() - 0.5) * 2.4, 1.05, 1.4, 0.42, 0.36, 0.30, 0.30, 0.45);
+        }
       }
     } else {
-      // Iaido crescent wave skims cleanly over low terrain & sparks along edges
+      // Iaido crescent wave skims cleanly over low terrain & emits signature elemental aura!
       sw.y = Math.max(gY + 1.15, sw.y);
       sw.decalT -= dt;
       if (sw.decalT <= 0) {
-        sw.decalT = 0.05;
+        sw.decalT = 0.055;
         const rx = Math.cos(sw.yaw), rz = -Math.sin(sw.yaw);
-        const side = (Math.random() - 0.5) * sw.width * 0.85;
-        spawnSparks(sw.x + rx * side, sw.y, sw.z + rz * side, 1, sw.col, 9, true);
+        const side = (Math.random() - 0.5) * sw.width * 0.80;
+        if (sw.element === 'lightning') {
+          const half = sw.width * 0.38;
+          spawnLightningArc(sw.x - rx * half, sw.y, sw.z - rz * half, sw.x + rx * half, sw.y, sw.z + rz * half, 6, 0.45, 0.12);
+        } else if (sw.element === 'ice') {
+          pushSmoke(sw.x + rx * side, sw.y, sw.z + rz * side, 0, -0.3, 0, 0.85, 0.8, 0.45, 0.88, 1.0, 0.22, 0.42);
+          spawnSparks(sw.x + rx * side, sw.y, sw.z + rz * side, 1, [0.55, 2.05, 2.65], 8, false);
+        } else {
+          spawnSparks(sw.x + rx * side, sw.y, sw.z + rz * side, 1, sw.col, 9, true);
+        }
       }
     }
     const hitRad = sw.kind === 'crescent' ? sw.width * 0.52 : sw.width * 0.65;
@@ -3318,6 +3481,26 @@ function render() {
     pushBeamQuad(bm.x0, bm.y0, bm.z0, bm.x1, bm.y1, bm.z1, bm.width * (0.6 + 0.6 * k), 3.2, 0.32, 0.18, k * 0.95);
     pushBeamQuad(bm.x0, bm.y0 + 0.04, bm.z0, bm.x1, bm.y1 + 0.04, bm.z1, bm.width * 0.38 * k, 3.2, 2.7, 2.1, k);
   }
+  // 3D Jagged Lightning Arcs leaping along lightning melee slashes, sword-qi waves & chained impacts!
+  for (const bt of arcBolts) {
+    const a = clamp(bt.life / Math.max(0.01, bt.maxLife), 0, 1);
+    const wO = 0.068, wC = 0.022;
+    const ox = cam.up[0] * wO, oy = cam.up[1] * wO, oz = cam.up[2] * wO;
+    const cx = cam.up[0] * wC, cy = cam.up[1] * wC, cz = cam.up[2] * wC;
+    for (let i = 1; i < bt.pts.length; i++) {
+      const p0 = bt.pts[i - 1], p1 = bt.pts[i];
+      engine.fxQuad(
+        [p0[0] - ox, p0[1] - oy, p0[2] - oz], [p1[0] - ox, p1[1] - oy, p1[2] - oz],
+        [p1[0] + ox, p1[1] + oy, p1[2] + oz], [p0[0] + ox, p0[1] + oy, p0[2] + oz],
+        bt.col[0], bt.col[1], bt.col[2], a * 0.85
+      );
+      engine.fxQuad(
+        [p0[0] - cx, p0[1] - cy, p0[2] - cz], [p1[0] - cx, p1[1] - cy, p1[2] - cz],
+        [p1[0] + cx, p1[1] + cy, p1[2] + cz], [p0[0] + cx, p0[1] + cy, p0[2] + cz],
+        2.3, 2.3, 2.5, a * 0.92
+      );
+    }
+  }
   // Enemy Drone 0.45s Thin Red Laser Sight Telegraph!
   for (const dr of drones) {
     if (dr.team !== 'enemy' || dr.aimT <= 0) continue;
@@ -3544,6 +3727,7 @@ function setKey(code, down) {
   else if (down && (code === 'KeyL' || code === 'KeyH')) input.empQueued = true;
   else if (down && code === 'KeyR') input.reloadQueued = true;
   else if (down && (code === 'Tab' || code === 'KeyO')) cycleLockTarget();
+  else if (down && code === 'KeyV') btnCamMode.click();
   else if (down && code === 'KeyT') toggleDrawer();
 }
 
