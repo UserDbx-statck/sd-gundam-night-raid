@@ -132,6 +132,7 @@
     <div class="stage-bar">
       <div class="bar-group">
         <span class="lab-badge">TUNING LAB // 实时演武场</span>
+        <button class="s-btn shadow" id="act-view-toggle">🔍 360° 姿态特写</button>
         <button class="s-btn gold" id="act-stagger">🧎 定格破防跪地 (8s)</button>
         <button class="s-btn red"  id="act-exec">⚔ 慢放处决演示</button>
         <button class="s-btn on"   id="act-freeze">🧊 敌机木桩: 开</button>
@@ -157,7 +158,7 @@
         <button class="s-btn shadow" id="act-shadow-demo">👻 隐身切位 + 狙击</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=sniper2"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=aim1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -245,6 +246,22 @@
     }
 
     let activeKit = 'shadow';
+    let viewMode = 'combat'; // 'combat' | 'pose360'
+    const btnViewToggle = document.getElementById('act-view-toggle');
+
+    function setViewMode(mode, pose = 'sniper') {
+      viewMode = mode;
+      if (mode === 'pose360') {
+        btnViewToggle.textContent = '⚔ 返回实战演武场';
+        btnViewToggle.classList.add('on');
+        iframe.src = `./customizer.html?lab=1&v=aim1&kit=${activeKit}&pose=${pose}`;
+      } else {
+        btnViewToggle.textContent = '🔍 360° 姿态特写';
+        btnViewToggle.classList.remove('on');
+        iframe.src = './combat-demo.html?lab=1&v=aim1';
+      }
+    }
+    btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
 
     function selectKit(kit) {
       activeKit = kit;
@@ -253,9 +270,11 @@
     }
 
     iframe.addEventListener('load', () => {
-      post({ type: 'set_tuning', tuning: cfg });
-      post({ type: 'toggle_freeze', freeze: frozen });
-      setTimeout(() => selectKit(activeKit), 350);
+      if (viewMode === 'combat') {
+        post({ type: 'set_tuning', tuning: cfg });
+        post({ type: 'toggle_freeze', freeze: frozen });
+        setTimeout(() => selectKit(activeKit), 350);
+      }
     });
 
     document.querySelectorAll('[data-kit]').forEach((btn) => {

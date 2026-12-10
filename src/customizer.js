@@ -12,13 +12,13 @@ import { createSDAssets } from './sd-models.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
-} from './weapon-pack.js?v=shd1';
+} from './weapon-pack.js?v=sniper1';
 import {
   MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS,
   makeEmptyColors, makeUniformColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=astance2';
+} from './custom-loadout.js?v=sniper1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -145,7 +145,7 @@ let viewW = 1280, viewH = 720;
 let fpsSmooth = 60;
 let walkPhase = 0;
 let meleeStep = 0, meleeT = 0, meleeDur = 0.56, slashFired = false;
-let rifleTimer = 0, recoilKick = 0, muzzleT = 0;
+let rifleTimer = 0, sniperTimer = 0, recoilKick = 0, muzzleT = 0;
 let hasHandMat = false;
 let activeDrawnWeapon = state.build.weapon;
 const slashes = [];
@@ -332,12 +332,45 @@ function stepAndRender(dt) {
         });
       }
     }
-    torsoYaw = -0.18 - recoilKick * 0.06;
-    armPitch = -0.48 - recoilKick * 0.18;
-    armYaw = 0.10; armRoll = -0.06;
+    torsoYaw = isCan ? (-0.26 - recoilKick * 0.12) : (-0.20 - recoilKick * 0.06);
+    armPitch = isCan ? (-1.18 - recoilKick * 0.34) : (-0.96 - recoilKick * 0.18);
+    armYaw = isCan ? 0.18 : 0.14; armRoll = -0.06;
     wristYaw = -(torsoYaw + armYaw);
-    wristPitch = -armPitch * 0.85;
-    shPitch = -0.38; shYaw = -0.42; shRoll = 0.18;
+    wristPitch = -armPitch * 0.90;
+    shPitch = isCan ? -0.52 : -0.44; shYaw = isCan ? -0.56 : -0.46; shRoll = 0.22;
+  } else if (state.pose === 'sniper') {
+    // Full 4-stage 360° inspectable Sniper Showcase Loop (2.4s):
+    // 0.00-1.05s: One-Knee Marksman Kneel + Left Shield Bipod Rest
+    // 1.05-1.35s: Violent Upward Barrel Kick (+0.78 rad) + Sonic Rail Shot
+    // 1.35-2.25s: Crisp Side-Tilt Bolt-Cycle Reset
+    const prevT = sniperTimer;
+    sniperTimer = (sniperTimer + dt) % 2.4;
+    if (prevT < 1.05 && sniperTimer >= 1.05) {
+      recoilKick = 1.65; muzzleT = 0.12;
+      if (hasHandMat) {
+        const sp = SD_WEAPON_CATALOG[effWpn] || SD_WEAPON_CATALOG.shadow_sniper;
+        const ml = sp.muzzleLocal || [0, 0.20, sp.tipZ || 2.58];
+        const mp = xformLocalPt(mHand, ml[0], ml[1], ml[2]);
+        shots.push({
+          x: mp[0], y: mp[1], z: mp[2], vz: 95,
+          len: 5.2, width: 0.16, col: [0.38, 2.9, 2.7], life: 0.32,
+        });
+      }
+    }
+    const sRec = (sniperTimer >= 1.05 && sniperTimer < 1.35) ? (1 - (sniperTimer - 1.05) / 0.30) : 0;
+    const sBolt = (sniperTimer >= 1.35 && sniperTimer < 2.15) ? Math.sin(((sniperTimer - 1.35) / 0.80) * Math.PI) : 0;
+    yOff = -0.40;
+    pitch = 0.15;
+    legShd = -0.68; kneeShd = 1.05;
+    legWpn = 0.55;  kneeWpn = 1.38;
+    legSplay = 0.16;
+    torsoYaw = -0.58 - sRec * 0.28;
+    armPitch = -1.32 - sRec * 0.78 + sBolt * 0.45;
+    armYaw = 0.48 - sBolt * 0.22;
+    armRoll = -0.14 - sBolt * 0.58;
+    wristYaw = -(torsoYaw + armYaw) + sBolt * 0.18;
+    wristPitch = -armPitch * 0.94 - sRec * 0.35;
+    shPitch = -1.24 - sRec * 0.22; shYaw = -0.92; shRoll = 0.42;
   } else if (state.pose === 'melee') {
     meleeT -= dt;
     if (meleeT <= 0) {
@@ -407,7 +440,11 @@ function stepAndRender(dt) {
         plumeSway: Math.sin(time * 4.2) * 0.08,
         plumePitch: jetOn ? -0.45 : -0.05,
         wingFlare, wingDrift: 0,
-        armPitch, armYaw, armRoll, wristYaw, wristPitch,
+        armPitch, armYaw, armRoll,
+        armKickZ: state.pose === 'sniper'
+          ? ((sniperTimer >= 1.05 && sniperTimer < 1.35) ? (1 - (sniperTimer - 1.05) / 0.30) * 0.46 : (sniperTimer >= 1.35 && sniperTimer < 2.15) ? Math.sin(((sniperTimer - 1.35) / 0.80) * Math.PI) * 0.28 : 0)
+          : 0,
+        wristYaw, wristPitch,
         shPitch, shYaw, shRoll,
         weaponOverride: effWpn,
         outHandMat: mHand,
@@ -822,6 +859,36 @@ resize();
 hqRenderer.ensureWeaponLoaded(state.build.weapon);
 renderLeftPanel();
 renderRightPanel();
+
+// Embedded 360° Pose Inspector Mode when opened inside `tuning-lab.html` (`?lab=1`)!
+const _labParams = new URLSearchParams(window.location.search);
+if (_labParams.get('lab') === '1') {
+  const lp = document.getElementById('left-panel');
+  const rp = document.getElementById('right-panel');
+  if (lp) lp.style.display = 'none';
+  if (rp) rp.style.display = 'none';
+  const kitParam = _labParams.get('kit');
+  const presetMap = { shadow: 'full_shadow', white_sd: 'white_base', crimson: 'full_crimson' };
+  if (kitParam && presetMap[kitParam]) applyPreset(presetMap[kitParam]);
+  const poseParam = _labParams.get('pose');
+  if (poseParam) {
+    state.pose = poseParam;
+    document.querySelectorAll('#pose-group .dock-btn[data-pose]').forEach((b) => b.classList.toggle('on', b.dataset.pose === poseParam));
+  }
+  cam.targetDist = 10.6; cam.dist = 10.6;
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'set_kit' && presetMap[msg.kit]) {
+      applyPreset(presetMap[msg.kit]);
+    } else if (msg.type === 'preview_sniper_pose') {
+      applyPreset('full_shadow');
+      state.pose = 'sniper';
+      sniperTimer = 0;
+      document.querySelectorAll('#pose-group .dock-btn[data-pose]').forEach((b) => b.classList.toggle('on', b.dataset.pose === 'sniper'));
+    }
+  });
+}
 
 let lastTs = performance.now(), fpsAcc = 0;
 function frame(ts) {

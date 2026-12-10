@@ -4019,6 +4019,19 @@ function drawMechGLB(m) {
   const isBossStag = isStaggered && m.isBoss;
   const sq = clamp(m.squat || 0, 0, 1.15);
   const isSniperHeld = SD_WEAPON_CATALOG[m.isPlayer ? getWeaponIdForSlot(m, m.heldSlot) : m.activeWpnId]?.family === 'sniper';
+  const isCannonHeld = SD_WEAPON_CATALOG[m.isPlayer ? getWeaponIdForSlot(m, m.heldSlot) : m.activeWpnId]?.family === 'cannon';
+  // Real-Time 3D Aim-IK Elevation Pitch: points rifle/cannon/sniper muzzle directly along the 3D bullet trajectory!
+  let targetAimPitch = 0;
+  if (m.isPlayer && !isStaggered && !meleePose) {
+    const lk = getLockedTargetForPlayer();
+    if (lk && lk.alive) {
+      const dx = lk.x - m.x, dz = lk.z - m.z;
+      const dy = (lk.y + (lk.isBoss ? 2.55 : 1.15)) - (m.y + 1.38);
+      targetAimPitch = clamp(Math.atan2(dy, Math.max(2.5, Math.hypot(dx, dz))), -0.68, 0.72);
+    }
+  }
+  m.smoothAimPitch = (m.smoothAimPitch || 0) + (targetAimPitch - (m.smoothAimPitch || 0)) * 0.24;
+  const aimElev = m.smoothAimPitch;
   // Dramatic One-Knee Marksman Kneel whenever aiming, charging, firing, or cycling the bolt (holds smoothly!)
   const sniperKneelTarget = (isSniperHeld && !isStaggered && !airborne && spd < 10.5 &&
     ((m.sniperCharge || 0) > 0.02 || (m.sniperRecoilT || 0) > 0 || (m.sniperBoltT || 0) > 0 || (m.fireAimT || 0) > 0.15))
@@ -4076,22 +4089,34 @@ function drawMechGLB(m) {
       ? Math.sin(clamp(m.sniperBoltT / 0.72, 0, 1) * Math.PI)
       : 0;
     meleeTorsoYaw = -0.58 - sRec * 0.28 - sniperCrouch * 0.10;
-    armPitch = -1.32 - sRec * 0.78 + sBolt * 0.45;
+    armPitch = -1.32 - aimElev * 0.85 - sRec * 0.78 + sBolt * 0.45;
     armYaw = 0.48 - sBolt * 0.22;
     armRoll = -0.14 - sBolt * 0.58;
     armKickZ = sRec * 0.46 + sBolt * 0.28;
     wristYaw = -(meleeTorsoYaw + armYaw) + sBolt * 0.18;
-    wristPitch = -armPitch * 0.94 - sRec * 0.35;
+    wristPitch = -armPitch * 0.94 - aimElev * 0.22 - sRec * 0.35;
     // Left shield arm swings forward across chest to act as a tactical bipod/gunshield rest!
-    shPitch = -1.24 - sRec * 0.22;
+    shPitch = -1.24 - aimElev * 0.55 - sRec * 0.22;
     shYaw = -0.92;
     shRoll = 0.42;
     sniperHeadYaw = 0.52;
-    sniperHeadPitch = 0.12 + sniperCrouch * 0.10 - sRec * 0.18;
+    sniperHeadPitch = 0.10 - aimElev * 0.55 + sniperCrouch * 0.08 - sRec * 0.18;
   } else if (aiming || kick > 0.01) {
-    meleeTorsoYaw = -0.18 - kick * 0.06;
-    armPitch = -0.48 - kick * 0.20; armYaw = 0.10; armRoll = -0.06;
-    shPitch = -0.38; shYaw = -0.42; shRoll = 0.18;
+    if (isCannonHeld) {
+      // Heavy Cannon Shoulder-Mounted Firing Stance + 3D Elevation Aim-IK!
+      meleeTorsoYaw = -0.26 - kick * 0.12;
+      armPitch = -1.18 - aimElev * 0.86 - kick * 0.34;
+      armYaw = 0.18; armRoll = -0.06;
+      armKickZ = kick * 0.22;
+      shPitch = -0.52 - aimElev * 0.35; shYaw = -0.56; shRoll = 0.24;
+    } else {
+      // Assault Rifle Extended Aiming Stance + 3D Elevation Aim-IK!
+      meleeTorsoYaw = -0.20 - kick * 0.06;
+      armPitch = -0.96 - aimElev * 0.88 - kick * 0.18;
+      armYaw = 0.14; armRoll = -0.06;
+      armKickZ = kick * 0.10;
+      shPitch = -0.44 - aimElev * 0.30; shYaw = -0.46; shRoll = 0.20;
+    }
   } else if (m.isBraking) {
     armPitch = -0.28; armYaw = -0.16; armRoll = -0.06;
     wristPitch = -(effPitch + armPitch) - 0.10; wristYaw = 0.14;
@@ -4194,14 +4219,20 @@ function drawMechGLB(m) {
     legAngWpn, legAngShd, kneeAngWpn, kneeAngShd,
     legSplay: Math.abs(effBank) * 0.24 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + sniperCrouch * 0.14 + (meleePose ? meleePose.legSplay : 0),
     headYaw: isSniperHeld ? sniperHeadYaw : clamp(-meleeTorsoYaw * 0.45, -0.35, 0.35),
-    headPitch: isBossStag ? (tuning.staggerHeadPitch ?? 0.36) * 0.72 : isStaggered ? (tuning.staggerHeadPitch ?? 0.36) : isSniperHeld ? sniperHeadPitch : clamp(-effPitch * 0.35, -0.24, 0.24),
+    headPitch: isBossStag
+      ? (tuning.staggerHeadPitch ?? 0.36) * 0.72
+      : isStaggered
+        ? (tuning.staggerHeadPitch ?? 0.36)
+        : isSniperHeld
+          ? sniperHeadPitch
+          : (aiming ? clamp(-aimElev * 0.55 - effPitch * 0.25, -0.48, 0.42) : clamp(-effPitch * 0.35, -0.24, 0.24)),
     plumeSway: Math.sin(time * 4.8) * 0.08,
     plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
     wingFlare: isBossStag ? 0.18 : isStaggered ? 0.04 : (0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48),
     wingDrift: 0,
     armPitch, armYaw, armRoll, armKickZ,
     wristYaw: isSniperHeld ? wristYaw : (useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw),
-    wristPitch: isSniperHeld ? wristPitch : (useFirearm ? (-armPitch * 0.85) : wristPitch),
+    wristPitch: isSniperHeld ? wristPitch : (useFirearm ? (-armPitch * 0.88 - aimElev * 0.22) : wristPitch),
     weaponOverride: activeWpnId,
     outHandMat: _cdHandMat,
     shYaw, shPitch, shRoll,
@@ -4800,12 +4831,40 @@ function render() {
       );
     }
   }
-  // SHADOW SNIPER HELMET SIGNATURE VFX: Razor-thin emerald-cyan tactical targeting laser sight to locked target!
-  if (player && player.alive && player.loadout?.build?.head === 'shadow') {
+  // SHADOW SNIPER TACTICAL LASER SIGHT (Option A):
+  // Only lights up while actively charging/aiming the Sniper Rifle, AND raycasts against MESAS & ROCK_PROPS so obstacles visibly block it!
+  if (player && player.alive && player.sniperCharging && (player.sniperCharge || 0) > 0.02 &&
+      SD_WEAPON_CATALOG[getWeaponIdForSlot(player, player.heldSlot)]?.family === 'sniper') {
     const lkTgt = getLockedTargetForPlayer();
     if (lkTgt && lkTgt.alive) {
       const [lx0, ly0, lz0] = player.muzzlePos || [player.x, player.y + 1.5, player.z];
-      pushBeamQuad(lx0, ly0, lz0, lkTgt.x, lkTgt.y + 1.25, lkTgt.z, 0.045, 0.18, 2.35, 1.95, 0.48);
+      let lx1 = lkTgt.x, ly1 = lkTgt.y + (lkTgt.isBoss ? 2.55 : 1.15), lz1 = lkTgt.z;
+      let blocked = false;
+      const steps = 28;
+      for (let s = 1; s < steps; s++) {
+        const u = s / steps;
+        const rx = lx0 + (lx1 - lx0) * u;
+        const ry = ly0 + (ly1 - ly0) * u;
+        const rz = lz0 + (lz1 - lz0) * u;
+        for (const ms of MESAS) {
+          if (Math.hypot(rx - ms.x, rz - ms.z) < ms.r + 0.25 && ry < ms.h + 0.12) {
+            lx1 = rx; ly1 = ry; lz1 = rz; blocked = true; break;
+          }
+        }
+        if (blocked) break;
+        for (const rk of ROCK_PROPS) {
+          if (Math.hypot(rx - rk.x, rz - rk.z) < rk.r + 0.20 && ry < rk.h + 0.12) {
+            lx1 = rx; ly1 = ry; lz1 = rz; blocked = true; break;
+          }
+        }
+        if (blocked) break;
+      }
+      const ch = clamp(player.sniperCharge || 0, 0, 1);
+      const beamW = 0.065 - ch * 0.025; // Tightens as breath-hold charge nears 100%!
+      const beamA = 0.42 + ch * 0.50;
+      pushBeamQuad(lx0, ly0, lz0, lx1, ly1, lz1, beamW, blocked ? 2.6 : 0.22, blocked ? 0.55 : 2.55, blocked ? 0.35 : 2.25, beamA);
+      // Glowing laser dot at obstacle impact point (red-amber if blocked by rock/mesa, bright emerald if clear on target!)
+      pushBeamQuad(lx1 - 0.18, ly1, lz1, lx1 + 0.18, ly1, lz1, 0.22, blocked ? 3.0 : 0.45, blocked ? 0.65 : 3.0, blocked ? 0.25 : 2.8, 0.92);
     }
   }
   // Enemy Drone 0.45s Thin Red Laser Sight Telegraph!
