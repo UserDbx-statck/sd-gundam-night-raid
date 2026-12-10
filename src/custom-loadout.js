@@ -8,17 +8,17 @@ import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=shd1';
 export const LOADOUT_STORAGE_KEY = 'sdg_hq_loadout_v2';
 
 export const MODULAR_SLOTS = [
-  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盔', cls: 'shadow' }] },
-  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }, { id: 'shadow', name: '暗影通讯天线', cls: 'shadow' }] },
-  { id: 'torso',     label: '核心胸甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜胸甲', cls: 'crimson' }, { id: 'shadow', name: '暗影隐身胸', cls: 'shadow' }] },
-  { id: 'pelvis',    label: '腰胯裙甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜裙甲', cls: 'crimson' }, { id: 'shadow', name: '暗影战术裙', cls: 'shadow' }] },
-  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盾肩', cls: 'shadow' }] },
-  { id: 'arms',      label: '双臂手甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战臂', cls: 'crimson' }, { id: 'shadow', name: '暗影战术臂', cls: 'shadow' }] },
-  { id: 'legs',      label: '大腿护甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜腿甲', cls: 'crimson' }, { id: 'shadow', name: '暗影机动腿', cls: 'shadow' }] },
-  { id: 'boots',     label: '战靴脚甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战靴', cls: 'crimson' }, { id: 'shadow', name: '暗影静音靴', cls: 'shadow' }] },
-  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }, { id: 'shadow', name: '暗影迷彩包', cls: 'shadow' }] },
-  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }, { id: 'shadow', name: '暗影隐匿折翼', cls: 'shadow' }] },
-  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }, { id: 'shadow', name: '暗影折叠臂盾', cls: 'shadow' }] },
+  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盔', cls: 'shadow' }, { id: 'winged', name: '光翼强袭盔', cls: 'winged' }] },
+  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }, { id: 'shadow', name: '暗影通讯天线', cls: 'shadow' }, { id: 'winged', name: '光翼金色V天线', cls: 'winged' }] },
+  { id: 'torso',     label: '核心胸甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜胸甲', cls: 'crimson' }, { id: 'shadow', name: '暗影隐身胸', cls: 'shadow' }, { id: 'winged', name: '光翼强袭胸', cls: 'winged' }] },
+  { id: 'pelvis',    label: '腰胯裙甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜裙甲', cls: 'crimson' }, { id: 'shadow', name: '暗影战术裙', cls: 'shadow' }, { id: 'winged', name: '光翼机动裙', cls: 'winged' }] },
+  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盾肩', cls: 'shadow' }, { id: 'winged', name: '光翼飞翼肩', cls: 'winged' }] },
+  { id: 'arms',      label: '双臂手甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战臂', cls: 'crimson' }, { id: 'shadow', name: '暗影战术臂', cls: 'shadow' }, { id: 'winged', name: '光翼强袭臂', cls: 'winged' }] },
+  { id: 'legs',      label: '大腿护甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜腿甲', cls: 'crimson' }, { id: 'shadow', name: '暗影机动腿', cls: 'shadow' }, { id: 'winged', name: '光翼空战腿', cls: 'winged' }] },
+  { id: 'boots',     label: '战靴脚甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战靴', cls: 'crimson' }, { id: 'shadow', name: '暗影静音靴', cls: 'shadow' }, { id: 'winged', name: '光翼高机靴', cls: 'winged' }] },
+  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }, { id: 'shadow', name: '暗影迷彩包', cls: 'shadow' }, { id: 'winged', name: '光翼双喷包', cls: 'winged' }] },
+  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }, { id: 'shadow', name: '暗影隐匿折翼', cls: 'shadow' }, { id: 'winged', name: '光翼宽幅羽翼', cls: 'winged' }] },
+  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }, { id: 'shadow', name: '暗影折叠臂盾', cls: 'shadow' }, { id: 'winged', name: '光翼光束盾', cls: 'winged' }] },
   { id: 'weapon',    label: '右手武装', options: [] }, // Rendered via dedicated Armory Weapon Evolution Selector!
 ];
 
@@ -378,6 +378,16 @@ export function createHQMechaRenderer(gl) {
         return m;
       },
     }).catch(() => null),
+    loadGLB(gl, './assets/models/winged-assault.glb?v=wing1', {
+      classify(_g, nodeName, matName) {
+        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('winged', nodeName, matName)}`;
+      },
+      mapMaterial(matName, m) {
+        const n = (matName || '').toLowerCase();
+        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.45) };
+        return m;
+      },
+    }).catch(() => null),
     ensureWeaponLoaded('rifle_01'),
     ensureWeaponLoaded('rifle_02'),
     ensureWeaponLoaded('rifle_03'),
@@ -387,10 +397,11 @@ export function createHQMechaRenderer(gl) {
     ensureWeaponLoaded('saber_01'),
     ensureWeaponLoaded('saber_02'),
     ensureWeaponLoaded('long_saber'),
-  ]).then(([wsd, crm, shd]) => {
+  ]).then(([wsd, crm, shd, wng]) => {
     kits.white_sd = wsd;
     kits.crimson = crm;
     kits.shadow = shd;
+    kits.winged = wng;
     ready = true;
     return true;
   });
@@ -500,7 +511,7 @@ export function createHQMechaRenderer(gl) {
       if (rx) mat4RotateX(_mPart, _mPart, rx);
       if (rz) mat4RotateZ(_mPart, _mPart, rz);
       mat4Translate(_mPart, _mPart, -px, -py, -pz);
-      if (kitKey === 'shadow') {
+      if (kitKey === 'shadow' || kitKey === 'winged') {
         mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE);
         drawBucketGroup(engine, kit.groups, partKey, slotId, _mShadowNorm, colors, hitFlash, sf(slotId), 'none', timeSec);
       } else {
@@ -520,7 +531,7 @@ export function createHQMechaRenderer(gl) {
       if (legSplay) mat4RotateZ(_mLeg, _mLeg, sideSign * legSplay);
       mat4Translate(_mLeg, _mLeg, -hx, -hy, -hz);
       if (b.legs && b.legs !== 'none' && kits[b.legs]) {
-        const legMat = b.legs === 'shadow'
+        const legMat = (b.legs === 'shadow' || b.legs === 'winged')
           ? (mat4Scale(_mShadowNorm, _mLeg, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
           : _mLeg;
         drawBucketGroup(engine, kits[b.legs].groups, legPart, 'legs', legMat, colors, hitFlash, sf('legs'), 'none', timeSec);
@@ -529,7 +540,7 @@ export function createHQMechaRenderer(gl) {
         mat4Translate(_mPart, _mLeg, kx + sideSign * 0.17 * e, ky - 0.38 * e, kz + 0.10 * e);
         if (kneeAng) mat4RotateX(_mPart, _mPart, kneeAng);
         mat4Translate(_mPart, _mPart, -kx, -ky, -kz);
-        const bootMat = b.boots === 'shadow'
+        const bootMat = (b.boots === 'shadow' || b.boots === 'winged')
           ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
           : _mPart;
         drawBucketGroup(engine, kits[b.boots].groups, bootPart, 'boots', bootMat, colors, hitFlash, sf('boots'), 'none', timeSec);
@@ -564,20 +575,20 @@ export function createHQMechaRenderer(gl) {
     mat4Translate(_mArm, _mArm, -sx, -sy, -sz);
 
     if (kits[b.arms]) {
-      const armMat = b.arms === 'shadow'
+      const armMat = (b.arms === 'shadow' || b.arms === 'winged')
         ? (mat4Scale(_mShadowNorm, _mArm, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
         : _mArm;
       drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', armMat, colors, hitFlash, sf('arms'), 'none', timeSec);
     }
     if (kits[b.pauldrons]) {
       mat4Translate(_mPart, _mArm, -0.42 * e, 0.36 * e, 0);
-      const pldMat = b.pauldrons === 'shadow'
+      const pldMat = (b.pauldrons === 'shadow' || b.pauldrons === 'winged')
         ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
         : _mPart;
       drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', pldMat, colors, hitFlash, sf('pauldrons'), 'none', timeSec);
     }
 
-    const [hx, hy, hz] = b.arms === 'shadow' ? [-0.90, 1.12, 0.08] : HAND_GRIP_PIVOT;
+    const [hx, hy, hz] = (b.arms === 'shadow' || b.arms === 'winged') ? [-0.90, 1.12, 0.08] : HAND_GRIP_PIVOT;
     mat4Translate(_mHand, _mArm, hx - 0.38 * e, hy, hz + 0.32 * e);
     if (wristYaw) mat4RotateY(_mHand, _mHand, wristYaw);
     if (wristPitch) mat4RotateX(_mHand, _mHand, wristPitch);

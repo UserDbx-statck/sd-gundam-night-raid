@@ -23,7 +23,7 @@ import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLoca
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=sniper1';
+} from './custom-loadout.js?v=wing1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=sniper1';
 
@@ -2580,6 +2580,14 @@ function stepPlayer(dt) {
         player.stealthT = 0.44;
         spawnAfterimage(player, [0.16, 2.25, 1.85], 0.42);
       }
+      // WINGED ASSAULT SIGNATURE VFX: Triple Wings-of-Light Radiant Afterimages when Winged Backpack or Wings equipped!
+      const hasWingedLight = player.loadout?.build?.backpack === 'winged' || player.loadout?.build?.wings === 'winged';
+      if (hasWingedLight) {
+        spawnAfterimage(player, [0.35, 1.85, 3.2], 0.48);
+        setTimeout(() => { if (player && player.alive) spawnAfterimage(player, [0.55, 2.2, 3.1], 0.42); }, 65);
+        setTimeout(() => { if (player && player.alive) spawnAfterimage(player, [2.2, 1.85, 0.55], 0.36); }, 130);
+        spawnSparks(player.x - dx * 0.8, player.y + 1.8, player.z - dz * 0.8, 12, [0.45, 2.1, 3.2], 20);
+      }
 
       if (player.boostDir < 0) {
         player.brakeT = 0.32;
@@ -2789,7 +2797,8 @@ function stepPlayer(dt) {
   const hovering = input.hover && player.boost > 2;
   const regenMul = player.stats?.boostRegenMul || 1.0;
   const spdMul = player.stats?.speedMul || 1.0;
-  if (hovering) player.boost = Math.max(0, player.boost - (tuning.hoverDrain ?? 12) * dt);
+  const hasWingedHover = player.loadout?.build?.wings === 'winged' || player.loadout?.build?.backpack === 'winged';
+  if (hovering) player.boost = Math.max(0, player.boost - (tuning.hoverDrain ?? 12) * (hasWingedHover ? 0.60 : 1.0) * dt);
   else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + (tuning.boostRegen ?? 34) * regenMul * dt);
 
   // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics!
@@ -5601,6 +5610,14 @@ window.addEventListener('message', (ev) => {
         weapon: 'shadow_sniper', rifleId: 'rifle_03', cannonId: 'shadow_sniper', meleeId: 'long_saber',
         element: 'none', droneMode: 'missile_pod', finish: 'cel_ink',
       };
+    } else if (k === 'winged') {
+      nextBuild = {
+        head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged',
+        pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged',
+        backpack: 'winged', wings: 'winged', shield: 'winged',
+        weapon: 'rifle_04', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber',
+        element: 'ice', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
     } else if (k === 'crimson') {
       nextBuild = {
         head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
@@ -5633,8 +5650,8 @@ window.addEventListener('message', (ev) => {
     if (nextBuild.cannonId) hqRenderer.ensureWeaponLoaded(nextBuild.cannonId);
     if (nextBuild.meleeId) hqRenderer.ensureWeaponLoaded(nextBuild.meleeId);
     addPopup(player.x, player.y + 4.0, player.z,
-      k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
-      k === 'shadow' ? '#68ffea' : '#ffe498', true);
+      k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
+      k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
   } else if (msg.type === 'preview_shadow_demo' && player) {
     // Trigger Optical Camo Stealth Dash + Dedicated 4-Stage Sniper Crouch-Brace & Sonic Shot!
     const boss = mechs.find((m) => m.alive && m.isBoss) || mechs.find((m) => m.alive && m.team === 'enemy');

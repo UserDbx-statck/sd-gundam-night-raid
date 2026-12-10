@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=sniper1';
+} from './custom-loadout.js?v=wing1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -98,6 +98,10 @@ const PRESETS = {
   },
   full_shadow: {
     build: { head: 'shadow', plumes: 'shadow', torso: 'shadow', pelvis: 'shadow', pauldrons: 'shadow', arms: 'shadow', legs: 'shadow', boots: 'shadow', backpack: 'shadow', wings: 'shadow', shield: 'shadow', weapon: 'shadow_sniper', rifleId: 'rifle_03', cannonId: 'shadow_sniper', meleeId: 'long_saber', element: 'none' },
+    uniformPaint: null,
+  },
+  full_winged: {
+    build: { head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged', pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged', backpack: 'winged', wings: 'winged', shield: 'winged', weapon: 'none', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber', element: 'ice' },
     uniformPaint: null,
   },
 };
@@ -870,7 +874,7 @@ if (_labParams.get('lab') === '1') {
   if (lp) lp.style.display = 'none';
   if (rp) rp.style.display = 'none';
   const kitParam = _labParams.get('kit');
-  const presetMap = { shadow: 'full_shadow', white_sd: 'white_base', crimson: 'full_crimson' };
+  const presetMap = { shadow: 'full_shadow', winged: 'full_winged', white_sd: 'white_base', crimson: 'full_crimson' };
   if (kitParam && presetMap[kitParam]) applyPreset(presetMap[kitParam]);
   const poseParam = _labParams.get('pose');
   if (poseParam) {

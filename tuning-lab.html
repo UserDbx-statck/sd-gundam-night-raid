@@ -43,6 +43,8 @@
     .s-btn.on   { border-color: #52ffa8; color: #7effc4; background: rgba(14, 54, 40, 0.9); }
     .s-btn.shadow { border-color: rgba(56, 242, 216, 0.72); color: #8efcf0; background: rgba(10, 44, 48, 0.92); }
     .s-btn.shadow.on { border-color: #58ffe8; color: #ffffff; background: rgba(14, 82, 78, 0.98); box-shadow: 0 0 10px rgba(56, 242, 216, 0.35); }
+    .s-btn.winged { border-color: rgba(96, 200, 255, 0.72); color: #bfeaff; background: rgba(14, 38, 68, 0.92); }
+    .s-btn.winged.on { border-color: #7ee0ff; color: #ffffff; background: rgba(22, 74, 128, 0.98); box-shadow: 0 0 10px rgba(96, 200, 255, 0.40); }
     .kit-bar {
       height: 38px; padding: 0 14px;
       background: rgba(6, 12, 20, 0.96);
@@ -148,7 +150,8 @@
     <div class="kit-bar">
       <div class="bar-group">
         <span class="lab-badge" style="color:#68ffea;">机体与新增组件预览</span>
-        <button class="s-btn shadow on" data-kit="shadow">🎯 暗影狙击(外八高模)</button>
+        <button class="s-btn winged on" data-kit="winged">🪽 光翼强袭(宽翼高模)</button>
+        <button class="s-btn shadow" data-kit="shadow">🎯 暗影狙击(外八高模)</button>
         <button class="s-btn" data-kit="white_sd">🛡 白甲素体</button>
         <button class="s-btn" data-kit="crimson">🔥 赤曜机神</button>
         <button class="s-btn" data-kit="custom">⚙ 换装台配置</button>
@@ -158,7 +161,7 @@
         <button class="s-btn shadow" id="act-shadow-demo">👻 隐身切位 + 狙击</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=aim2"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=wing1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -245,23 +248,23 @@
       }
     }
 
-    let activeKit = 'shadow';
+    let activeKit = 'winged';
     let viewMode = 'combat'; // 'combat' | 'pose360'
     const btnViewToggle = document.getElementById('act-view-toggle');
 
     const stageHint = document.querySelector('.stage-hint');
 
-    function setViewMode(mode, pose = 'sniper') {
+    function setViewMode(mode, pose = 'idle') {
       viewMode = mode;
       if (stageHint) stageHint.style.display = mode === 'pose360' ? 'none' : '';
       if (mode === 'pose360') {
         btnViewToggle.textContent = '⚔ 返回实战演武场';
         btnViewToggle.classList.add('on');
-        iframe.src = `./customizer.html?lab=1&v=pose2&kit=${activeKit}&pose=${pose}`;
+        iframe.src = `./customizer.html?lab=1&v=wing1&kit=${activeKit}&pose=${activeKit === 'shadow' ? 'sniper' : pose}`;
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=aim1';
+        iframe.src = './combat-demo.html?lab=1&v=wing1';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
