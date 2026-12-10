@@ -12,13 +12,13 @@ import { createSDAssets } from './sd-models.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
-} from './weapon-pack.js?v=sniper1';
+} from './weapon-pack.js?v=wg1';
 import {
   MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS,
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=wing3';
+} from './custom-loadout.js?v=wg1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -101,7 +101,7 @@ const PRESETS = {
     uniformPaint: null,
   },
   full_winged: {
-    build: { head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged', pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged', backpack: 'winged', wings: 'winged', shield: 'winged', weapon: 'none', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber', element: 'ice' },
+    build: { head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged', pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged', backpack: 'winged', wings: 'winged', shield: 'winged', weapon: 'winged_greatsword', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'winged_greatsword', element: 'ice' },
     customColors: makeWingedHeroColors,
   },
 };
@@ -628,7 +628,7 @@ function renderArmoryCard() {
   fillRow('wpn-rifle-opts',  [['rifle_01', 'I'], ['rifle_02', 'II'], ['rifle_03', 'III'], ['rifle_04', 'IV 传说']]);
   fillRow('wpn-cannon-opts', [['cannon_01', 'I'], ['cannon_02', 'II'], ['cannon_03', 'III'], ['cannon_04', 'IV 传说']]);
   fillRow('wpn-saber-opts',  [['saber_01', 'I'], ['saber_02', 'II'], ['saber_03', 'III'], ['saber_04', 'IV'], ['long_saber', '超长太刀']]);
-  fillRow('wpn-special-opts', [['shadow_sniper', '暗影·消音长狙', 'shadow'], ['crimson', '赤曜·方天画戟', 'crimson'], ['none', '空拳']]);
+  fillRow('wpn-special-opts', [['winged_greatsword', '光翼·斩舰大剑', 'winged'], ['shadow_sniper', '暗影·消音长狙', 'shadow'], ['crimson', '赤曜·方天画戟', 'crimson'], ['none', '空拳']]);
 
   const elCfg = WEAPON_ELEMENTS[state.build.element || 'none'] || WEAPON_ELEMENTS.none;
   document.getElementById('elem-desc').textContent = elCfg.statusLabel;

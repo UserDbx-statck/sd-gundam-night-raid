@@ -19,11 +19,11 @@ import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js?v=sniper1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=sniper1';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=wg1';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=wing3';
+} from './custom-loadout.js?v=wg1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=sniper1';
 
@@ -5615,7 +5615,7 @@ window.addEventListener('message', (ev) => {
         head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged',
         pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged',
         backpack: 'winged', wings: 'winged', shield: 'winged',
-        weapon: 'rifle_04', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber',
+        weapon: 'winged_greatsword', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'winged_greatsword',
         element: 'ice', droneMode: 'missile_pod', finish: 'cel_ink',
       };
       nextColors = makeWingedHeroColors();

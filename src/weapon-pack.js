@@ -101,6 +101,12 @@ export const SD_WEAPON_CATALOG = {
     tipZ: 5.55, glowBounds: [[-0.031, -0.159, 0.180], [0.031, 0.294, 5.55]],
     dmgMul: 1.75, reachMul: 1.72,
   },
+  winged_greatsword: {
+    id: 'winged_greatsword', file: './assets/models/weapons/winged_greatsword.glb',
+    name: '光翼强袭 · 圣光斩舰大剑 (3.40m)', short: '光翼大剑', family: 'saber', tier: 5, tierLabel: '光翼专属', rarity: 'legendary',
+    tipZ: 2.98, glowBounds: [[-0.22, -0.10, 0.35], [0.22, 0.10, 2.95]],
+    dmgMul: 1.72, reachMul: 1.52, wingedVfx: true,
+  },
 
   // ── 赤曜专属重兵器 ──
   crimson: {

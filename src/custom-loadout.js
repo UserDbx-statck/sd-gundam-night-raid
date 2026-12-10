@@ -3,7 +3,7 @@
 
 import { loadGLB } from './glb-loader.js';
 import { mat4Create, mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=shd1';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=wg1';
 
 export const LOADOUT_STORAGE_KEY = 'sdg_hq_loadout_v2';
 
@@ -114,6 +114,7 @@ export function makeWingedHeroColors() {
   c.backpack  = { primary: '#1e293b', secondary: '#f5b82e', frame: '#18202c', glow: '#22e8ff', finish: 'anime_ink' };
   c.wings     = { primary: '#f2f7fc', secondary: '#1d4ed8', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
   c.shield    = { primary: '#1d4ed8', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.weapon    = { primary: '#eef3f9', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
   return c;
 }
 
@@ -282,6 +283,7 @@ function classifyMechaChannel(kitKey, nodeName, matName) {
 // mats: [graphite, dark, ivory, orange, edge, blade, glow]
 function classifySDWeaponChannel(matName) {
   const n = (matName || '').toLowerCase();
+  if (n === 'primary' || n === 'secondary' || n === 'frame' || n === 'glow') return n;
   if (n.includes('glow')) return 'glow';
   if (n === 'blade') return 'blade';
   if (n === 'ivory' || n === 'white' || n.includes('obsidian')) return 'primary';
@@ -413,6 +415,7 @@ export function createHQMechaRenderer(gl) {
     ensureWeaponLoaded('saber_01'),
     ensureWeaponLoaded('saber_02'),
     ensureWeaponLoaded('long_saber'),
+    ensureWeaponLoaded('winged_greatsword'),
   ]).then(([wsd, crm, shd, wng]) => {
     kits.white_sd = wsd;
     kits.crimson = crm;
