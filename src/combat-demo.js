@@ -19,11 +19,11 @@ import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js?v=sniper1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=wg1';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=titan1';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=skirt2';
+} from './custom-loadout.js?v=titan1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=leg1';
 
@@ -2588,6 +2588,13 @@ function stepPlayer(dt) {
         setTimeout(() => { if (player && player.alive) spawnAfterimage(player, [2.2, 1.85, 0.55], 0.36); }, 130);
         spawnSparks(player.x - dx * 0.8, player.y + 1.8, player.z - dz * 0.8, 12, [0.45, 2.1, 3.2], 20);
       }
+      // TITAN FORTRESS SIGNATURE VFX: Fiery Amber Fortress Ram Boost + Heavy Shockwave!
+      const hasTitanBoost = player.loadout?.build?.backpack === 'titan' || player.loadout?.build?.wings === 'titan';
+      if (hasTitanBoost) {
+        spawnAfterimage(player, [2.8, 1.1, 0.22], 0.38);
+        spawnShockwave(player.x, player.y + 1.2, player.z, 3.6, 0.015, [2.9, 1.2, 0.25], 0.24, false);
+        spawnSparks(player.x - dx * 0.9, player.y + 1.4, player.z - dz * 0.9, 14, [3.0, 1.15, 0.20], 22);
+      }
 
       if (player.boostDir < 0) {
         player.brakeT = 0.32;
@@ -2749,7 +2756,8 @@ function stepPlayer(dt) {
     if (input.attackQueued) input.attackQueued = false;
     if (input.attackHeld && player.fireCd <= 0 && player.reloadT <= 0) {
       if (player.ammo > 0) {
-        player.fireCd = tuning.rifleCd ?? 0.19;
+        const isGatling = getWeaponIdForSlot(player, 'rifle') === 'titan_gatling';
+        player.fireCd = (tuning.rifleCd ?? 0.19) * (isGatling ? 0.45 : 1.0);
         player.ammo--;
         if (player.ammo <= 0 && player.reserveAmmo > 0) {
           player.reloadT = player.reloadDur;
@@ -5648,6 +5656,14 @@ window.addEventListener('message', (ev) => {
         element: 'ice', droneMode: 'missile_pod', finish: 'cel_ink',
       };
       nextColors = makeWingedHeroColors();
+    } else if (k === 'titan') {
+      nextBuild = {
+        head: 'titan', plumes: 'titan', torso: 'titan', pelvis: 'titan',
+        pauldrons: 'titan', arms: 'titan', legs: 'titan', boots: 'titan',
+        backpack: 'titan', wings: 'titan', shield: 'titan',
+        weapon: 'titan_gatling', rifleId: 'titan_gatling', cannonId: 'cannon_04', meleeId: 'long_saber',
+        element: 'fire', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
     } else if (k === 'crimson') {
       nextBuild = {
         head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
@@ -5680,8 +5696,8 @@ window.addEventListener('message', (ev) => {
     if (nextBuild.cannonId) hqRenderer.ensureWeaponLoaded(nextBuild.cannonId);
     if (nextBuild.meleeId) hqRenderer.ensureWeaponLoaded(nextBuild.meleeId);
     addPopup(player.x, player.y + 4.0, player.z,
-      k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
-      k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
+      k === 'titan' ? '🛡 重装堡垒 · 六管加特林' : k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
+      k === 'titan' ? '#ffbe42' : k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
   } else if (msg.type === 'set_rarity' && msg.rarity && player) {
     applyLabRarityScale(msg.rarity, true);
   } else if (msg.type === 'preview_shadow_demo' && player) {

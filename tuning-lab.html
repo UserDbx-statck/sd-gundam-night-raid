@@ -45,6 +45,8 @@
     .s-btn.shadow.on { border-color: #58ffe8; color: #ffffff; background: rgba(14, 82, 78, 0.98); box-shadow: 0 0 10px rgba(56, 242, 216, 0.35); }
     .s-btn.winged { border-color: rgba(96, 200, 255, 0.72); color: #bfeaff; background: rgba(14, 38, 68, 0.92); }
     .s-btn.winged.on { border-color: #7ee0ff; color: #ffffff; background: rgba(22, 74, 128, 0.98); box-shadow: 0 0 10px rgba(96, 200, 255, 0.40); }
+    .s-btn.titan { border-color: rgba(245, 158, 11, 0.72); color: #fde68a; background: rgba(44, 54, 34, 0.94); }
+    .s-btn.titan.on { border-color: #fbbf24; color: #ffffff; background: rgba(74, 86, 44, 0.98); box-shadow: 0 0 10px rgba(245, 158, 11, 0.40); }
     .s-btn.rar-common.on    { border-color: #9ca3af; color: #f3f4f6; background: rgba(55, 65, 81, 0.95); }
     .s-btn.rar-rare.on      { border-color: #38bdf8; color: #e0f2fe; background: rgba(12, 74, 110, 0.95); }
     .s-btn.rar-epic.on      { border-color: #c084fc; color: #f3e8ff; background: rgba(88, 28, 135, 0.95); }
@@ -154,11 +156,12 @@
     <div class="kit-bar">
       <div class="bar-group">
         <span class="lab-badge" style="color:#68ffea;">机体与新增组件预览</span>
-        <button class="s-btn winged on" data-kit="winged">🪽 光翼强袭(宽翼高模)</button>
-        <button class="s-btn shadow" data-kit="shadow">🎯 暗影狙击(外八高模)</button>
-        <button class="s-btn" data-kit="white_sd">🛡 白甲素体</button>
-        <button class="s-btn" data-kit="crimson">🔥 赤曜机神</button>
-        <button class="s-btn" data-kit="custom">⚙ 换装台配置</button>
+        <button class="s-btn titan on" data-kit="titan">🛡 重装堡垒(加特林)</button>
+        <button class="s-btn winged" data-kit="winged">🪽 光翼强袭(宽翼)</button>
+        <button class="s-btn shadow" data-kit="shadow">🎯 暗影狙击(外八)</button>
+        <button class="s-btn" data-kit="white_sd">白甲素体</button>
+        <button class="s-btn" data-kit="crimson">🔥 赤曜</button>
+        <button class="s-btn" data-kit="custom">⚙ 换装台</button>
       </div>
       <div class="bar-group">
         <span class="lab-badge" style="color:#ffd86b;">同模型4品质对比</span>
@@ -170,7 +173,7 @@
         <button class="s-btn shadow" id="act-shadow-demo">👻 隐身+狙击</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=skirt2"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=titan1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -257,8 +260,8 @@
       }
     }
 
-    let activeKit = 'winged';
-    let activeRarity = 'legendary';
+    let activeKit = 'titan';
+    let activeRarity = '';
     let viewMode = 'combat'; // 'combat' | 'pose360'
     const btnViewToggle = document.getElementById('act-view-toggle');
 
@@ -270,11 +273,11 @@
       if (mode === 'pose360') {
         btnViewToggle.textContent = '⚔ 返回实战演武场';
         btnViewToggle.classList.add('on');
-        iframe.src = `./customizer.html?lab=1&v=skirt2&kit=${activeKit}&pose=${activeKit === 'shadow' ? 'sniper' : pose}&rarity=${activeRarity}`;
+        iframe.src = `./customizer.html?lab=1&v=titan1&kit=${activeKit}&pose=${activeKit === 'shadow' ? 'sniper' : pose}&rarity=${activeRarity}`;
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=skirt2';
+        iframe.src = './combat-demo.html?lab=1&v=titan1';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');

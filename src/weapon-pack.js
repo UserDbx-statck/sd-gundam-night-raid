@@ -32,6 +32,13 @@ export const SD_WEAPON_CATALOG = {
     glowBounds: [[-0.165, 0.097, 0.255], [0.165, 0.261, 2.50]],
     dmgMul: 1.55, rateMul: 1.18,
   },
+  titan_gatling: {
+    id: 'titan_gatling', file: './assets/models/weapons/titan_gatling.glb',
+    name: '重装堡垒 · 六管旋转加特林 (2.90m)', short: '六管加特林', family: 'rifle', tier: 5, tierLabel: '重装专属', rarity: 'legendary',
+    tipZ: 2.55, muzzleLocal: [0, 0.04, 2.55],
+    glowBounds: [[-0.22, -0.22, 0.45], [0.22, 0.22, 2.50]],
+    dmgMul: 1.48, rateMul: 1.85, gatlingVfx: true,
+  },
   shadow_sniper: {
     id: 'shadow_sniper', file: './assets/models/weapons/shadow_sniper_rifle.glb',
     name: '暗影狙击 · 消音磁轨长狙 (3.16m)', short: '暗影长狙', family: 'sniper', tier: 4, tierLabel: '狙击·破甲', rarity: 'legendary',

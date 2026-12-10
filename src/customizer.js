@@ -12,13 +12,13 @@ import { createSDAssets } from './sd-models.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
-} from './weapon-pack.js?v=wg1';
+} from './weapon-pack.js?v=titan1';
 import {
   MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS, WEAPON_RARITY_PRESETS,
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=skirt2';
+} from './custom-loadout.js?v=titan1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -103,6 +103,10 @@ const PRESETS = {
   full_winged: {
     build: { head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged', pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged', backpack: 'winged', wings: 'winged', shield: 'winged', weapon: 'winged_greatsword', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'winged_greatsword', element: 'ice' },
     customColors: makeWingedHeroColors,
+  },
+  full_titan: {
+    build: { head: 'titan', plumes: 'titan', torso: 'titan', pelvis: 'titan', pauldrons: 'titan', arms: 'titan', legs: 'titan', boots: 'titan', backpack: 'titan', wings: 'titan', shield: 'titan', weapon: 'titan_gatling', rifleId: 'titan_gatling', cannonId: 'cannon_04', meleeId: 'long_saber', element: 'fire' },
+    uniformPaint: null,
   },
 };
 
@@ -645,7 +649,7 @@ function renderArmoryCard() {
   fillRow('wpn-rifle-opts',  [['rifle_01', 'I'], ['rifle_02', 'II'], ['rifle_03', 'III'], ['rifle_04', 'IV 传说']]);
   fillRow('wpn-cannon-opts', [['cannon_01', 'I'], ['cannon_02', 'II'], ['cannon_03', 'III'], ['cannon_04', 'IV 传说']]);
   fillRow('wpn-saber-opts',  [['saber_01', 'I'], ['saber_02', 'II'], ['saber_03', 'III'], ['saber_04', 'IV'], ['long_saber', '超长太刀']]);
-  fillRow('wpn-special-opts', [['winged_greatsword', '光翼·斩舰大剑', 'winged'], ['shadow_sniper', '暗影·消音长狙', 'shadow'], ['crimson', '赤曜·方天画戟', 'crimson'], ['none', '空拳']]);
+  fillRow('wpn-special-opts', [['titan_gatling', '堡垒·六管加特林', 'titan'], ['winged_greatsword', '光翼·斩舰大剑', 'winged'], ['shadow_sniper', '暗影·消音长狙', 'shadow'], ['crimson', '赤曜·方天画戟', 'crimson'], ['none', '空拳']]);
 
   const elCfg = WEAPON_ELEMENTS[state.build.element || 'none'] || WEAPON_ELEMENTS.none;
   document.getElementById('elem-desc').textContent = elCfg.statusLabel;
@@ -891,17 +895,17 @@ if (_labParams.get('lab') === '1') {
   if (lp) lp.style.display = 'none';
   if (rp) rp.style.display = 'none';
   const kitParam = _labParams.get('kit');
-  const presetMap = { shadow: 'full_shadow', winged: 'full_winged', white_sd: 'white_base', crimson: 'full_crimson' };
+  const presetMap = { shadow: 'full_shadow', winged: 'full_winged', titan: 'full_titan', white_sd: 'white_base', crimson: 'full_crimson' };
   if (kitParam && presetMap[kitParam]) applyPreset(presetMap[kitParam]);
-  // Keep 360° wing silhouette clean without bulky back holstered weapons clipping the angel wings!
-  if (kitParam === 'winged') state.showHolsters = false;
+  // Keep 360° silhouette clean without bulky back holstered weapons clipping the wings/fortress pods!
+  if (kitParam === 'winged' || kitParam === 'titan') state.showHolsters = false;
   const poseParam = _labParams.get('pose');
   if (poseParam) {
     state.pose = poseParam;
     document.querySelectorAll('#pose-group .dock-btn[data-pose]').forEach((b) => b.classList.toggle('on', b.dataset.pose === poseParam));
   }
   cam.targetDist = 10.6; cam.dist = 10.6;
-  let curLabRarity = _labParams.get('rarity') || 'legendary';
+  let curLabRarity = _labParams.get('rarity') || '';
   let curLabTuning = {};
   const RAR_LEN_KEYS = { common: 'rarLenCommon', rare: 'rarLenRare', epic: 'rarLenEpic', legendary: 'rarLenLegendary' };
   const applyRarity = (rarKey) => {
@@ -915,7 +919,7 @@ if (_labParams.get('lab') === '1') {
     state.build.element = rp.element;
     elemVfx.clear();
   };
-  applyRarity(curLabRarity);
+  if (curLabRarity) applyRarity(curLabRarity);
   window.addEventListener('message', (ev) => {
     const msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
@@ -924,7 +928,7 @@ if (_labParams.get('lab') === '1') {
       applyRarity(curLabRarity);
     } else if (msg.type === 'set_kit' && presetMap[msg.kit]) {
       applyPreset(presetMap[msg.kit]);
-      state.showHolsters = msg.kit !== 'winged';
+      state.showHolsters = (msg.kit !== 'winged' && msg.kit !== 'titan');
       applyRarity(curLabRarity);
     } else if (msg.type === 'set_rarity' && msg.rarity) {
       applyRarity(msg.rarity);
