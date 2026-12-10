@@ -3882,11 +3882,11 @@ function drawMechGLB(m) {
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
 
   if (isBossStag) {
-    // BOSS EXCLUSIVE: Heroic Warrior One-Knee Blade-Plant Pose (plants greatsword vertically into the altar to prop itself up!)
+    // BOSS EXCLUSIVE: Heroic Warrior One-Knee Blade-Plant Pose (weapon tip rests cleanly ON TOP of altar rock — zero ground clipping!)
     meleeTorsoYaw = -0.16;
-    armPitch = -0.22 + stagHeave * 0.4; armYaw = -0.14; armRoll = 0.08;
-    wristPitch = 1.02; wristYaw = 0.12;
-    shPitch = -0.18 + stagHeave * 0.4; shYaw = -0.28; shRoll = 0.12;
+    armPitch = -0.46 + stagHeave * 0.35; armYaw = -0.16; armRoll = 0.08;
+    wristPitch = 0.68; wristYaw = 0.14;
+    shPitch = -0.18 + stagHeave * 0.35; shYaw = -0.28; shRoll = 0.12;
   } else if (isStaggered) {
     // GRUNTS/ELITES: Powered-down slumped stagger pose!
     meleeTorsoYaw = 0;
