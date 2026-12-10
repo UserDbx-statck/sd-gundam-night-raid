@@ -21,9 +21,9 @@ import { drawCombatDemoHud } from './combat-demo-hud.js?v=sniper1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=wg1';
 import {
-  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors,
+  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=wg1';
+} from './custom-loadout.js?v=rar1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=sniper1';
 
@@ -5653,6 +5653,16 @@ window.addEventListener('message', (ev) => {
     addPopup(player.x, player.y + 4.0, player.z,
       k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
       k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
+  } else if (msg.type === 'set_rarity' && msg.rarity && player) {
+    const rp = WEAPON_RARITY_PRESETS[msg.rarity];
+    if (rp && player.loadout) {
+      if (!player.loadout.colors) player.loadout.colors = {};
+      player.loadout.colors.weapon = { ...rp.color };
+      if (player.loadout.build) player.loadout.build.element = rp.element;
+      elemVfx.clear();
+      addPopup(player.x, player.y + 4.0, player.z, `✦ 武器品质: ${rp.label}`,
+        msg.rarity === 'legendary' ? '#ffd858' : msg.rarity === 'epic' ? '#c084fc' : msg.rarity === 'rare' ? '#60c8ff' : '#b8c4d0', true);
+    }
   } else if (msg.type === 'preview_shadow_demo' && player) {
     // Trigger Optical Camo Stealth Dash + Dedicated 4-Stage Sniper Crouch-Brace & Sonic Shot!
     const boss = mechs.find((m) => m.alive && m.isBoss) || mechs.find((m) => m.alive && m.team === 'enemy');

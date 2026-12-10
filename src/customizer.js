@@ -14,11 +14,11 @@ import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
 } from './weapon-pack.js?v=wg1';
 import {
-  MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS,
+  MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS, WEAPON_RARITY_PRESETS,
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=wg1';
+} from './custom-loadout.js?v=rar1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -379,9 +379,11 @@ function stepAndRender(dt) {
     shPitch = -0.34 - sRec * 0.08; shYaw = 0.16; shRoll = 0.12;
   } else if (state.pose === 'melee') {
     meleeT -= dt;
+    const isHeavySword = effWpn === 'winged_greatsword' || effWpn === 'long_saber';
     if (meleeT <= 0) {
       meleeStep = (meleeStep + 1) % 3;
-      meleeDur = meleeStep === 0 ? 0.56 : meleeStep === 1 ? 0.58 : 0.96;
+      const spdMul = isHeavySword ? 1.28 : 1.0;
+      meleeDur = (meleeStep === 0 ? 0.56 : meleeStep === 1 ? 0.58 : 0.96) * spdMul;
       meleeT = meleeDur; slashFired = false;
     }
     const u = clamp(1 - meleeT / meleeDur, 0, 1);
@@ -884,11 +886,24 @@ if (_labParams.get('lab') === '1') {
     document.querySelectorAll('#pose-group .dock-btn[data-pose]').forEach((b) => b.classList.toggle('on', b.dataset.pose === poseParam));
   }
   cam.targetDist = 10.6; cam.dist = 10.6;
+  const applyRarity = (rarKey) => {
+    const rp = WEAPON_RARITY_PRESETS[rarKey];
+    if (!rp) return;
+    if (!state.colors) state.colors = makeEmptyColors();
+    state.colors.weapon = { ...rp.color };
+    state.build.element = rp.element;
+    elemVfx.clear();
+  };
+  const rarParam = _labParams.get('rarity');
+  if (rarParam) applyRarity(rarParam);
   window.addEventListener('message', (ev) => {
     const msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'set_kit' && presetMap[msg.kit]) {
       applyPreset(presetMap[msg.kit]);
+      state.showHolsters = msg.kit !== 'winged';
+    } else if (msg.type === 'set_rarity' && msg.rarity) {
+      applyRarity(msg.rarity);
     } else if (msg.type === 'preview_sniper_pose') {
       applyPreset('full_shadow');
       state.pose = 'sniper';

@@ -118,6 +118,30 @@ export function makeWingedHeroColors() {
   return c;
 }
 
+// 4-Tier Weapon Quality Visual Presets (Same GLB geometry -> 4 unmistakable rarity tiers via 4-channel PBR + VFX!)
+export const WEAPON_RARITY_PRESETS = {
+  common: {
+    label: '普通 · 制式量产',
+    color: { primary: '#6c7480', secondary: '#454c57', frame: '#2a2f38', glow: '#49525e', finish: 'matte' },
+    element: 'none',
+  },
+  rare: {
+    label: '精良 · 战术特装',
+    color: { primary: '#b8c8dc', secondary: '#2563eb', frame: '#242f40', glow: '#38bdf8', finish: 'anime_ink' },
+    element: 'none',
+  },
+  epic: {
+    label: '史诗 · 原型特化',
+    color: { primary: '#2b3040', secondary: '#c084fc', frame: '#171a24', glow: '#a855f7', finish: 'metallic' },
+    element: 'lightning',
+  },
+  legendary: {
+    label: '传说 · 圣光神兵',
+    color: { primary: '#f2f7fc', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' },
+    element: 'ice',
+  },
+};
+
 export function loadSavedLoadout() {
   try {
     const raw = localStorage.getItem(LOADOUT_STORAGE_KEY);
