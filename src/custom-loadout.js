@@ -528,33 +528,17 @@ export function createHQMechaRenderer(gl) {
       : handMat;
     drawBucketGroup(engine, w.groups, 'wpn', 'weapon', effMat, colors, hitFlash, slotFlash, elementId, timeSec);
 
-    // LEGENDARY GOD-TIER SIGNATURE VFX: Expanded Holographic Phantom Energy Blade + Twin Phase-Shifted Ghost Blades!
+    // LEGENDARY GOD-TIER SIGNATURE VFX: Single Grand 1.5x Ethereal Phantom Energy Blade (sharp pointed silhouette!)
     if (colors?.weapon?.legendaryFx && curAlpha >= 0.98) {
-      const pulse = 0.85 + 0.15 * Math.sin(timeSec * 6.0);
-      // 1. Expanded translucent ice-cyan HDR energy sheath enveloping the entire blade!
-      mat4Scale(_mWpnGhost, effMat, 1.32, 1.28, 1.07);
+      const pulse = 0.88 + 0.12 * Math.sin(timeSec * 5.2);
+      mat4Scale(_mWpnGhost, effMat, 1.52, 1.48, 1.45);
       for (const ch of ['primary', 'secondary', 'blade', 'glow']) {
         const bkt = w.groups[`wpn__${ch}`];
         if (!bkt) continue;
         engine.drawPBRMesh(bkt, _mWpnGhost, {
-          tint: [0.32 * pulse, 2.35 * pulse, 3.45 * pulse],
-          alpha: 0.24, outline: 0, emissiveBoost: 2.2,
+          tint: [0.28 * pulse, 2.10 * pulse, 3.35 * pulse],
+          alpha: 0.11, outline: 0, emissiveBoost: 1.9,
         });
-      }
-      // 2. Twin phase-shifted floating Star-Gold & Ice-Cyan phantom ghost blades!
-      const sway = Math.sin(timeSec * 3.8);
-      for (const side of [-1, 1]) {
-        mat4Translate(_mWpnGhost, effMat, side * (0.20 + 0.06 * Math.abs(sway)), 0.04 * sway * side, 0.05);
-        mat4RotateY(_mWpnGhost, _mWpnGhost, side * (0.045 + 0.025 * sway));
-        mat4Scale(_mWpnGhost, _mWpnGhost, 0.94, 0.94, 1.03);
-        const gTint = side < 0 ? [2.85, 2.10, 0.45] : [0.40, 2.65, 3.55];
-        for (const ch of ['primary', 'blade', 'glow']) {
-          const bkt = w.groups[`wpn__${ch}`];
-          if (!bkt) continue;
-          engine.drawPBRMesh(bkt, _mWpnGhost, {
-            tint: gTint, alpha: 0.17, outline: 0, emissiveBoost: 1.8,
-          });
-        }
       }
     }
     return true;

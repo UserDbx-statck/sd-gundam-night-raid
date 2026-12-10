@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=leg1';
+} from './custom-loadout.js?v=leg2';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -547,13 +547,11 @@ function stepAndRender(dt) {
       const p1 = xformLocalPt(mHand, 0, 0, tipZ * 1.04);
       const pMid = xformLocalPt(mHand, 0, 0, tipZ * 0.56);
       const pulse = 0.82 + 0.22 * Math.sin(time * 5.2);
-      // Soft outer Ice-Cyan + Star-Gold Energy Halo sheathing the full 1.8x Legendary Blade!
-      pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.95 * pulse, 0.22, 1.75, 2.85, 0.28);
-      pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.42 * pulse, 2.45, 1.95, 0.45, 0.34);
-      // Cross Starlight Flare at the hilt & mid-blade!
-      const fr = 1.15 * pulse;
-      pushBeamQuad(pMid[0] - fr, pMid[1], pMid[2], pMid[0] + fr, pMid[1], pMid[2], 0.14, 1.8, 2.7, 3.2, 0.45);
-      pushBeamQuad(pMid[0], pMid[1] - fr, pMid[2], pMid[0], pMid[1] + fr, pMid[2], 0.14, 2.8, 2.2, 0.65, 0.45);
+      // Subtle centered energy core glow + hilt starlight flare (keeps the 1.5x phantom blade tip razor-sharp!)
+      pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.34 * pulse, 0.28, 1.95, 3.10, 0.16);
+      const fr = 0.95 * pulse;
+      pushBeamQuad(pMid[0] - fr, pMid[1], pMid[2], pMid[0] + fr, pMid[1], pMid[2], 0.10, 1.8, 2.7, 3.2, 0.34);
+      pushBeamQuad(pMid[0], pMid[1] - fr, pMid[2], pMid[0], pMid[1] + fr, pMid[2], 0.10, 2.8, 2.2, 0.65, 0.34);
     }
     for (const s of shots) {
       pushBeamQuad(s.x, s.y, s.z - s.len, s.x, s.y, s.z, s.width, s.col[0], s.col[1], s.col[2], 0.92);
