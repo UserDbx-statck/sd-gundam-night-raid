@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=rar2';
+} from './custom-loadout.js?v=leg1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -535,9 +535,26 @@ function stepAndRender(dt) {
     engine.fxFlush(vpMat, 1, true);
   }
 
-  // Elemental tracers & 3D tilted slashes
-  if (shots.length > 0 || slashes.length > 0) {
+  // Elemental tracers, 3D tilted slashes & Legendary Weapon Radiant Halo!
+  const isLegWpn = !!(state.colors?.weapon?.legendaryFx && hasHandMat && effWpn && effWpn !== 'none');
+  if (shots.length > 0 || slashes.length > 0 || isLegWpn) {
     engine.fxReset();
+    if (isLegWpn) {
+      const sp = SD_WEAPON_CATALOG[effWpn];
+      const scZ = state.colors.weapon.scale ? state.colors.weapon.scale[2] : 1.0;
+      const tipZ = (sp?.tipZ || 2.8) * scZ;
+      const p0 = xformLocalPt(mHand, 0, 0, 0.25 * scZ);
+      const p1 = xformLocalPt(mHand, 0, 0, tipZ * 1.04);
+      const pMid = xformLocalPt(mHand, 0, 0, tipZ * 0.56);
+      const pulse = 0.82 + 0.22 * Math.sin(time * 5.2);
+      // Soft outer Ice-Cyan + Star-Gold Energy Halo sheathing the full 1.8x Legendary Blade!
+      pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.95 * pulse, 0.22, 1.75, 2.85, 0.28);
+      pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.42 * pulse, 2.45, 1.95, 0.45, 0.34);
+      // Cross Starlight Flare at the hilt & mid-blade!
+      const fr = 1.15 * pulse;
+      pushBeamQuad(pMid[0] - fr, pMid[1], pMid[2], pMid[0] + fr, pMid[1], pMid[2], 0.14, 1.8, 2.7, 3.2, 0.45);
+      pushBeamQuad(pMid[0], pMid[1] - fr, pMid[2], pMid[0], pMid[1] + fr, pMid[2], 0.14, 2.8, 2.2, 0.65, 0.45);
+    }
     for (const s of shots) {
       pushBeamQuad(s.x, s.y, s.z - s.len, s.x, s.y, s.z, s.width, s.col[0], s.col[1], s.col[2], 0.92);
       pushBeamQuad(s.x, s.y + 0.02, s.z - s.len, s.x, s.y + 0.02, s.z, s.width * 0.42, 2.6, 2.6, 2.8, 0.95);

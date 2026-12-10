@@ -23,9 +23,9 @@ import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLoca
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=rar2';
+} from './custom-loadout.js?v=leg1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
-import { loadTuning } from './game-config.js?v=rar3';
+import { loadTuning } from './game-config.js?v=leg1';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -4840,6 +4840,17 @@ function render() {
         2.3, 2.3, 2.5, a * 0.92
       );
     }
+  }
+  // LEGENDARY WEAPON RADIANT HALO SHEATH IN COMBAT!
+  if (player && player.alive && player.handMat && player.loadout?.colors?.weapon?.legendaryFx && player.activeWpnId && player.activeWpnId !== 'none') {
+    const sp = SD_WEAPON_CATALOG[player.activeWpnId];
+    const scZ = player.loadout.colors.weapon.scale ? player.loadout.colors.weapon.scale[2] : 1.0;
+    const tipZ = (sp?.tipZ || 2.8) * scZ;
+    const p0 = xformLocalPt(player.handMat, 0, 0, 0.25 * scZ);
+    const p1 = xformLocalPt(player.handMat, 0, 0, tipZ * 1.04);
+    const pulse = 0.85 + 0.20 * Math.sin(time * 5.8);
+    pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.92 * pulse, 0.22, 1.85, 2.95, 0.30);
+    pushBeamQuad(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.40 * pulse, 2.55, 2.05, 0.48, 0.36);
   }
   // SHADOW SNIPER TACTICAL LASER SIGHT (Option A):
   // Only lights up while actively charging/aiming the Sniper Rifle, AND raycasts against MESAS & ROCK_PROPS so obstacles visibly block it!

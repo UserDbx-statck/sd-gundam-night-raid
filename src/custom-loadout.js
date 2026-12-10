@@ -114,30 +114,30 @@ export function makeWingedHeroColors() {
   c.backpack  = { primary: '#1e293b', secondary: '#f5b82e', frame: '#18202c', glow: '#22e8ff', finish: 'anime_ink' };
   c.wings     = { primary: '#f2f7fc', secondary: '#1d4ed8', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
   c.shield    = { primary: '#1d4ed8', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
-  c.weapon    = { primary: '#eef3f9', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.weapon    = { primary: '#eef3f9', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink', legendaryFx: true };
   return c;
 }
 
 // 4-Tier Weapon Quality Visual Presets (Same GLB geometry -> 4 unmistakable rarity tiers via 4-channel PBR + VFX!)
 export const WEAPON_RARITY_PRESETS = {
   common: {
-    label: '普通 · 制式量产 (0.68×长度)',
-    color: { primary: '#6c7480', secondary: '#454c57', frame: '#2a2f38', glow: '#49525e', finish: 'matte', scale: [0.84, 0.86, 0.68] },
+    label: '普通 · 制式量产 (0.69×长度)',
+    color: { primary: '#6c7480', secondary: '#454c57', frame: '#2a2f38', glow: '#49525e', finish: 'matte', scale: [0.84, 0.86, 0.69], legendaryFx: false },
     element: 'none',
   },
   rare: {
-    label: '精良 · 战术特装 (0.84×长度)',
-    color: { primary: '#b8c8dc', secondary: '#2563eb', frame: '#242f40', glow: '#38bdf8', finish: 'anime_ink', scale: [0.92, 0.94, 0.84] },
+    label: '精良 · 战术特装 (0.92×长度)',
+    color: { primary: '#b8c8dc', secondary: '#2563eb', frame: '#242f40', glow: '#38bdf8', finish: 'anime_ink', scale: [0.92, 0.94, 0.92], legendaryFx: false },
     element: 'none',
   },
   epic: {
-    label: '史诗 · 原型特化 (0.98×长度)',
-    color: { primary: '#2b3040', secondary: '#c084fc', frame: '#171a24', glow: '#a855f7', finish: 'metallic', scale: [1.00, 1.00, 0.98] },
+    label: '史诗 · 原型特化 (1.06×长度)',
+    color: { primary: '#2b3040', secondary: '#c084fc', frame: '#171a24', glow: '#a855f7', finish: 'metallic', scale: [1.00, 1.00, 1.06], legendaryFx: false },
     element: 'lightning',
   },
   legendary: {
-    label: '传说 · 圣光神兵 (1.16×超长)',
-    color: { primary: '#f2f7fc', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink', scale: [1.08, 1.06, 1.16] },
+    label: '传说 · 圣光神兵 (1.80×虚影光晕)',
+    color: { primary: '#f2f7fc', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink', scale: [1.08, 1.06, 1.80], legendaryFx: true },
     element: 'ice',
   },
 };
@@ -485,7 +485,7 @@ export function createHQMechaRenderer(gl) {
       if (ch === 'glow' && el && el.glowLinear) {
         // Dynamically ignite the weapon's dedicated `glow` conduit/edge in the active elemental color!
         colorReplace = [el.glowLinear[0], el.glowLinear[1], el.glowLinear[2], 1.0];
-        emissiveBoost = el.emissiveBase * pulse;
+        emissiveBoost = el.emissiveBase * pulse * (colCfg.legendaryFx ? 1.85 : 1.0);
         pbrOverride = [0.15, 0.18, 1.0];
       } else if (ch === 'blade') {
         if (el && el.bladeTint) {
@@ -500,7 +500,12 @@ export function createHQMechaRenderer(gl) {
         if (hex) {
           const rgb = hexToLinearRgb(hex);
           colorReplace = [rgb[0], rgb[1], rgb[2], 1.0];
-          if (ch === 'glow' && slotId === 'weapon' && !isFlat) emissiveBoost = 1.25;
+          if (slotId === 'weapon' && colCfg.legendaryFx) {
+            if (ch === 'glow') { emissiveBoost = 2.6 + 0.9 * Math.sin(timeSec * 6.5); pbrOverride = [0.15, 0.18, 1.0]; }
+            else if (ch === 'secondary') { emissiveBoost = 0.85 + 0.35 * Math.sin(timeSec * 4.5); }
+          } else if (ch === 'glow' && slotId === 'weapon' && !isFlat) {
+            emissiveBoost = 1.25;
+          }
         }
       }
 
@@ -509,6 +514,7 @@ export function createHQMechaRenderer(gl) {
   }
 
   const _mWpnScale = mat4Create();
+  const _mWpnGhost = mat4Create();
   function drawSDWeapon(engine, weaponId, handMat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
     if (!weaponId || weaponId === 'none') return false;
     const w = weaponCache.get(weaponId);
@@ -521,6 +527,36 @@ export function createHQMechaRenderer(gl) {
       ? (mat4Scale(_mWpnScale, handMat, sc[0], sc[1], sc[2]), _mWpnScale)
       : handMat;
     drawBucketGroup(engine, w.groups, 'wpn', 'weapon', effMat, colors, hitFlash, slotFlash, elementId, timeSec);
+
+    // LEGENDARY GOD-TIER SIGNATURE VFX: Expanded Holographic Phantom Energy Blade + Twin Phase-Shifted Ghost Blades!
+    if (colors?.weapon?.legendaryFx && curAlpha >= 0.98) {
+      const pulse = 0.85 + 0.15 * Math.sin(timeSec * 6.0);
+      // 1. Expanded translucent ice-cyan HDR energy sheath enveloping the entire blade!
+      mat4Scale(_mWpnGhost, effMat, 1.32, 1.28, 1.07);
+      for (const ch of ['primary', 'secondary', 'blade', 'glow']) {
+        const bkt = w.groups[`wpn__${ch}`];
+        if (!bkt) continue;
+        engine.drawPBRMesh(bkt, _mWpnGhost, {
+          tint: [0.32 * pulse, 2.35 * pulse, 3.45 * pulse],
+          alpha: 0.24, outline: 0, emissiveBoost: 2.2,
+        });
+      }
+      // 2. Twin phase-shifted floating Star-Gold & Ice-Cyan phantom ghost blades!
+      const sway = Math.sin(timeSec * 3.8);
+      for (const side of [-1, 1]) {
+        mat4Translate(_mWpnGhost, effMat, side * (0.20 + 0.06 * Math.abs(sway)), 0.04 * sway * side, 0.05);
+        mat4RotateY(_mWpnGhost, _mWpnGhost, side * (0.045 + 0.025 * sway));
+        mat4Scale(_mWpnGhost, _mWpnGhost, 0.94, 0.94, 1.03);
+        const gTint = side < 0 ? [2.85, 2.10, 0.45] : [0.40, 2.65, 3.55];
+        for (const ch of ['primary', 'blade', 'glow']) {
+          const bkt = w.groups[`wpn__${ch}`];
+          if (!bkt) continue;
+          engine.drawPBRMesh(bkt, _mWpnGhost, {
+            tint: gTint, alpha: 0.17, outline: 0, emissiveBoost: 1.8,
+          });
+        }
+      }
+    }
     return true;
   }
 

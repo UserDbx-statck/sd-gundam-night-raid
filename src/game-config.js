@@ -16,10 +16,10 @@ export const DEFAULT_TUNING = {
   sniperCd: 1.15,
   sniperRecoil: 8.5,
   sniperChargeDur: 0.42,
-  rarLenCommon: 0.68,
-  rarLenRare: 0.84,
-  rarLenEpic: 0.98,
-  rarLenLegendary: 1.16,
+  rarLenCommon: 0.69,
+  rarLenRare: 0.92,
+  rarLenEpic: 1.06,
+  rarLenLegendary: 1.8,
 
   // 2. Melee, Parry & Cinematic Execution
   meleeSpeedMul: 1.56,      // Weighty, deliberate swings
