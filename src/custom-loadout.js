@@ -409,7 +409,7 @@ export function createHQMechaRenderer(gl) {
         return m;
       },
     }),
-    loadGLB(gl, './assets/models/shadow-sniper.glb?v=astance2', {
+    loadGLB(gl, './assets/models/shadow-sniper.glb?v=skirt1', {
       classify(_g, nodeName, matName) {
         return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('shadow', nodeName, matName)}`;
       },
@@ -419,7 +419,7 @@ export function createHQMechaRenderer(gl) {
         return m;
       },
     }).catch(() => null),
-    loadGLB(gl, './assets/models/winged-assault.glb?v=wing1', {
+    loadGLB(gl, './assets/models/winged-assault.glb?v=skirt1', {
       classify(_g, nodeName, matName) {
         return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('winged', nodeName, matName)}`;
       },
