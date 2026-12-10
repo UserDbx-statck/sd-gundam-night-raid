@@ -121,23 +121,23 @@ export function makeWingedHeroColors() {
 // 4-Tier Weapon Quality Visual Presets (Same GLB geometry -> 4 unmistakable rarity tiers via 4-channel PBR + VFX!)
 export const WEAPON_RARITY_PRESETS = {
   common: {
-    label: '普通 · 制式量产',
-    color: { primary: '#6c7480', secondary: '#454c57', frame: '#2a2f38', glow: '#49525e', finish: 'matte' },
+    label: '普通 · 制式量产 (0.68×长度)',
+    color: { primary: '#6c7480', secondary: '#454c57', frame: '#2a2f38', glow: '#49525e', finish: 'matte', scale: [0.84, 0.86, 0.68] },
     element: 'none',
   },
   rare: {
-    label: '精良 · 战术特装',
-    color: { primary: '#b8c8dc', secondary: '#2563eb', frame: '#242f40', glow: '#38bdf8', finish: 'anime_ink' },
+    label: '精良 · 战术特装 (0.84×长度)',
+    color: { primary: '#b8c8dc', secondary: '#2563eb', frame: '#242f40', glow: '#38bdf8', finish: 'anime_ink', scale: [0.92, 0.94, 0.84] },
     element: 'none',
   },
   epic: {
-    label: '史诗 · 原型特化',
-    color: { primary: '#2b3040', secondary: '#c084fc', frame: '#171a24', glow: '#a855f7', finish: 'metallic' },
+    label: '史诗 · 原型特化 (0.98×长度)',
+    color: { primary: '#2b3040', secondary: '#c084fc', frame: '#171a24', glow: '#a855f7', finish: 'metallic', scale: [1.00, 1.00, 0.98] },
     element: 'lightning',
   },
   legendary: {
-    label: '传说 · 圣光神兵',
-    color: { primary: '#f2f7fc', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' },
+    label: '传说 · 圣光神兵 (1.16×超长)',
+    color: { primary: '#f2f7fc', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink', scale: [1.08, 1.06, 1.16] },
     element: 'ice',
   },
 };
@@ -508,6 +508,7 @@ export function createHQMechaRenderer(gl) {
     }
   }
 
+  const _mWpnScale = mat4Create();
   function drawSDWeapon(engine, weaponId, handMat, colors, hitFlash = 0, slotFlash = 0, elementId = 'none', timeSec = 0) {
     if (!weaponId || weaponId === 'none') return false;
     const w = weaponCache.get(weaponId);
@@ -515,7 +516,11 @@ export function createHQMechaRenderer(gl) {
       ensureWeaponLoaded(weaponId);
       return false;
     }
-    drawBucketGroup(engine, w.groups, 'wpn', 'weapon', handMat, colors, hitFlash, slotFlash, elementId, timeSec);
+    const sc = colors?.weapon?.scale;
+    const effMat = (sc && (sc[0] !== 1 || sc[1] !== 1 || sc[2] !== 1))
+      ? (mat4Scale(_mWpnScale, handMat, sc[0], sc[1], sc[2]), _mWpnScale)
+      : handMat;
+    drawBucketGroup(engine, w.groups, 'wpn', 'weapon', effMat, colors, hitFlash, slotFlash, elementId, timeSec);
     return true;
   }
 
