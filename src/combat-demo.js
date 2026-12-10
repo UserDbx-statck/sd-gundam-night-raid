@@ -1519,7 +1519,7 @@ function fireHeavyCannon(shooter, target) {
 function fireSniper(shooter, target, chargeRatio = 0) {
   let yaw = shooter.aimYaw, pitch = 0;
   if (target && target.alive) {
-    const dx = target.x - shooter.x, dy = (target.y + 1.05) - (shooter.y + 1.32), dz = target.z - shooter.z;
+    const dx = target.x - shooter.x, dy = (target.y + (target.isBoss ? 2.55 : 1.15)) - (shooter.y + 1.38), dz = target.z - shooter.z;
     const dist = Math.hypot(dx, dz) || 1;
     const leadT = Math.min(0.14, dist / Math.max(60, tuning.sniperSpeed || 92));
     yaw = Math.atan2(target.x + target.vx * leadT - shooter.x, target.z + target.vz * leadT - shooter.z);
@@ -3406,7 +3406,8 @@ function stepSimulation(dt) {
             spawnShockwave(p.x, p.y, p.z, p.isCharged ? 4.2 : 3.0, 0.016, [0.35, 2.7, 2.6], 0.24, false);
             spawnSparks(p.x, p.y, p.z, 14, [0.45, 2.8, 2.7], 22);
             if (t.isBoss) {
-              hitstopT = Math.max(hitstopT, p.isCharged ? 0.055 : 0.035);
+              hitstop = Math.max(hitstop, p.isCharged ? 0.055 : 0.035);
+              hitstopJitter = Math.max(hitstopJitter, p.isCharged ? 0.22 : 0.14);
               hit = true; break;
             }
             continue;
@@ -4018,13 +4019,18 @@ function drawMechGLB(m) {
   const isBossStag = isStaggered && m.isBoss;
   const sq = clamp(m.squat || 0, 0, 1.15);
   const isSniperHeld = SD_WEAPON_CATALOG[m.isPlayer ? getWeaponIdForSlot(m, m.heldSlot) : m.activeWpnId]?.family === 'sniper';
-  const sniperCrouch = (isSniperHeld && !isStaggered && !airborne) ? clamp((m.sniperCharge || 0) * 0.9 + (m.sniperRecoilT > 0 ? 0.35 : 0), 0, 1) : 0;
+  // Dramatic One-Knee Marksman Kneel whenever aiming, charging, firing, or cycling the bolt (holds smoothly!)
+  const sniperKneelTarget = (isSniperHeld && !isStaggered && !airborne && spd < 10.5 &&
+    ((m.sniperCharge || 0) > 0.02 || (m.sniperRecoilT || 0) > 0 || (m.sniperBoltT || 0) > 0 || (m.fireAimT || 0) > 0.15))
+    ? 1.0 : 0.0;
+  m.sniperKneel = (m.sniperKneel || 0) + (sniperKneelTarget - (m.sniperKneel || 0)) * 0.22;
+  const sniperCrouch = m.sniperKneel;
   // Zero-clipping grounding: Boss rests cleanly ON TOP of the basalt altar when kneeling (never sinking through rock!)
   const stagDropVal = isBossStag ? -(tuning.staggerDrop ?? 0.18) * 0.35 + 0.18 : -(tuning.staggerDrop ?? 0.18);
-  const squatDrop = -sq * 0.32 - sniperCrouch * 0.24 + (isStaggered ? stagDropVal : 0);
+  const squatDrop = -sq * 0.32 - sniperCrouch * 0.42 + (isStaggered ? stagDropVal : 0);
   const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
   const stagPitchVal = isBossStag ? ((tuning.staggerPitch ?? 0.28) * 0.68 + stagHeave) : ((tuning.staggerPitch ?? 0.28) + stagHeave);
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? stagPitchVal : 0);
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + sniperCrouch * 0.16 + (m.flinchPitch || 0) * flinchK + (isStaggered ? stagPitchVal : 0);
   const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK;
 
   mat4Identity(mRoot);
@@ -4060,28 +4066,28 @@ function drawMechGLB(m) {
     wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
     shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
   } else if (isSniperHeld) {
-    // DEDICATED 4-STAGE SNIPER POSE:
-    // 1. Side-Stance Two-Handed Rifle Brace (torso turned 25 deg, left support arm cradles forend, head sighted down optic)
-    // 2. Breath-Hold Crouch-Brace (aimCrouch 0..1 lowers center of gravity & locks laser)
-    // 3. Heavy Railgun Recoil Kick (sRec kicks barrel up & shoulder back)
-    // 4. Crisp Bolt-Cycle Reset (sBolt pulls bolt back & snaps forward)
+    // DRAMATIC 4-STAGE MECHA SNIPER POSE (Unmistakable even from 44° overhead & 28° close-up!):
+    // 1. Deep 34° Side-Profile Marksman Stance + Left Arm/Shield Locked Forward as Bipod Rest
+    // 2. One-Knee Sniper Kneel (front knee planted, back knee bent deep) while Aiming/Charging
+    // 3. Violent Upward Barrel Kick + Shoulder Recoil Slide (sRec kicks barrel +0.78 rad!)
+    // 4. Crisp Side-Tilt Bolt-Cycle Reset (sBolt visibly tilts & racks the rail bolt!)
     const sRec = clamp((m.sniperRecoilT || 0) / 0.30, 0, 1);
     const sBolt = (m.sniperRecoilT <= 0 && (m.sniperBoltT || 0) > 0)
       ? Math.sin(clamp(m.sniperBoltT / 0.72, 0, 1) * Math.PI)
       : 0;
-    meleeTorsoYaw = -0.44 - sRec * 0.16 - sniperCrouch * 0.08;
-    armPitch = -1.24 - sRec * 0.44 + sBolt * 0.14;
-    armYaw = 0.36;
-    armRoll = -0.10 - sBolt * 0.26;
-    armKickZ = sRec * 0.28 + sBolt * 0.18;
-    wristYaw = -(meleeTorsoYaw + armYaw);
-    wristPitch = -armPitch * 0.92 - sRec * 0.18;
-    // Left support arm reaches across & forward to cradle the sniper rifle forend!
-    shPitch = -1.14 - sRec * 0.18;
-    shYaw = -0.72;
-    shRoll = 0.28;
-    sniperHeadYaw = 0.38;
-    sniperHeadPitch = 0.09 + sniperCrouch * 0.06;
+    meleeTorsoYaw = -0.58 - sRec * 0.28 - sniperCrouch * 0.10;
+    armPitch = -1.32 - sRec * 0.78 + sBolt * 0.45;
+    armYaw = 0.48 - sBolt * 0.22;
+    armRoll = -0.14 - sBolt * 0.58;
+    armKickZ = sRec * 0.46 + sBolt * 0.28;
+    wristYaw = -(meleeTorsoYaw + armYaw) + sBolt * 0.18;
+    wristPitch = -armPitch * 0.94 - sRec * 0.35;
+    // Left shield arm swings forward across chest to act as a tactical bipod/gunshield rest!
+    shPitch = -1.24 - sRec * 0.22;
+    shYaw = -0.92;
+    shRoll = 0.42;
+    sniperHeadYaw = 0.52;
+    sniperHeadPitch = 0.12 + sniperCrouch * 0.10 - sRec * 0.18;
   } else if (aiming || kick > 0.01) {
     meleeTorsoYaw = -0.18 - kick * 0.06;
     armPitch = -0.48 - kick * 0.20; armYaw = 0.10; armRoll = -0.06;
@@ -4156,12 +4162,19 @@ function drawMechGLB(m) {
     kneeAngWpn = 0.08 + sw * 0.48;
     kneeAngShd = 0.08 + sw * 0.34;
   }
-  // Overlay true landing-impact / takeoff-crouch / sniper-brace knee compression!
-  if ((sq > 0.01 || sniperCrouch > 0.01) && !airborne) {
-    legAngWpn -= sq * 0.56 + sniperCrouch * 0.36;
-    legAngShd -= sq * 0.48 - sniperCrouch * 0.18;
-    kneeAngWpn += sq * 0.96 + sniperCrouch * 0.62;
-    kneeAngShd += sq * 0.88 + sniperCrouch * 0.44;
+  // Overlay true landing-impact / takeoff-crouch / dramatic One-Knee Marksman Kneel!
+  if (sniperCrouch > 0.01 && !airborne) {
+    // Classic Gundam Dynames one-knee sniper kneel: left knee braced forward, right knee dropped down!
+    legAngShd = legAngShd * (1 - sniperCrouch) + (-0.68) * sniperCrouch;
+    kneeAngShd = kneeAngShd * (1 - sniperCrouch) + (1.05) * sniperCrouch;
+    legAngWpn = legAngWpn * (1 - sniperCrouch) + (0.55) * sniperCrouch;
+    kneeAngWpn = kneeAngWpn * (1 - sniperCrouch) + (1.38) * sniperCrouch;
+  }
+  if (sq > 0.01 && !airborne) {
+    legAngWpn -= sq * 0.56;
+    legAngShd -= sq * 0.48;
+    kneeAngWpn += sq * 0.96;
+    kneeAngShd += sq * 0.88;
   }
 
   const b = m.loadout?.build;
@@ -5616,14 +5629,15 @@ window.addEventListener('message', (ev) => {
     player.vx = 0; player.vz = 0;
     player.sniperCharging = true;
     player.sniperCharge = 1.0;
-    player.fireAimT = 1.8;
+    player.fireAimT = 2.2;
     audio.lockBeep();
-    addPopup(player.x, player.y + 4.1, player.z, '🎯 双手托枪 · 屏息蓄力瞄准', '#68ffea', true);
+    spawnShockwave(player.x, player.y + 1.2, player.z, 3.2, 0.012, [0.35, 2.7, 2.6], 0.25, false);
+    addPopup(player.x, player.y + 4.1, player.z, '🎯 单膝跪地架狙 · 屏息锁定', '#68ffea', true);
     setTimeout(() => {
       if (!player || !player.alive) return;
       player.sniperCharging = false;
       player.sniperCharge = 0;
       fireSniper(player, boss, 1.0);
-    }, 650);
+    }, 900);
   }
 });
