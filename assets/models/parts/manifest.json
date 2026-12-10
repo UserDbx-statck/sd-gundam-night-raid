@@ -1,0 +1,352 @@
+[
+  {
+    "id": "oni_samurai",
+    "name": "鬼武修罗",
+    "slot": "head",
+    "family": null,
+    "file": "head/oni_samurai_head.glb"
+  },
+  {
+    "id": "oni_samurai",
+    "name": "鬼武修罗",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/oni_samurai_wings.glb"
+  },
+  {
+    "id": "oni_samurai",
+    "name": "鬼武修罗",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/oni_samurai_pauldrons.glb"
+  },
+  {
+    "id": "oni_samurai",
+    "name": "鬼武修罗",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/oni_samurai_shield.glb"
+  },
+  {
+    "id": "oni_samurai",
+    "name": "鬼武修罗",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/oni_samurai_saber.glb"
+  },
+  {
+    "id": "abyss_demon",
+    "name": "深渊魔神",
+    "slot": "head",
+    "family": null,
+    "file": "head/abyss_demon_head.glb"
+  },
+  {
+    "id": "abyss_demon",
+    "name": "深渊魔神",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/abyss_demon_wings.glb"
+  },
+  {
+    "id": "abyss_demon",
+    "name": "深渊魔神",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/abyss_demon_pauldrons.glb"
+  },
+  {
+    "id": "abyss_demon",
+    "name": "深渊魔神",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/abyss_demon_shield.glb"
+  },
+  {
+    "id": "abyss_demon",
+    "name": "深渊魔神",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/abyss_demon_saber.glb"
+  },
+  {
+    "id": "valkyrie_halo",
+    "name": "圣殿女武神",
+    "slot": "head",
+    "family": null,
+    "file": "head/valkyrie_halo_head.glb"
+  },
+  {
+    "id": "valkyrie_halo",
+    "name": "圣殿女武神",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/valkyrie_halo_wings.glb"
+  },
+  {
+    "id": "valkyrie_halo",
+    "name": "圣殿女武神",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/valkyrie_halo_pauldrons.glb"
+  },
+  {
+    "id": "valkyrie_halo",
+    "name": "圣殿女武神",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/valkyrie_halo_shield.glb"
+  },
+  {
+    "id": "valkyrie_halo",
+    "name": "圣殿女武神",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/valkyrie_halo_saber.glb"
+  },
+  {
+    "id": "cyber_fox",
+    "name": "赛博妖狐",
+    "slot": "head",
+    "family": null,
+    "file": "head/cyber_fox_head.glb"
+  },
+  {
+    "id": "cyber_fox",
+    "name": "赛博妖狐",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/cyber_fox_wings.glb"
+  },
+  {
+    "id": "cyber_fox",
+    "name": "赛博妖狐",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/cyber_fox_pauldrons.glb"
+  },
+  {
+    "id": "cyber_fox",
+    "name": "赛博妖狐",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/cyber_fox_shield.glb"
+  },
+  {
+    "id": "cyber_fox",
+    "name": "赛博妖狐",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/cyber_fox_saber.glb"
+  },
+  {
+    "id": "arctic_wolf",
+    "name": "极地苍狼",
+    "slot": "head",
+    "family": null,
+    "file": "head/arctic_wolf_head.glb"
+  },
+  {
+    "id": "arctic_wolf",
+    "name": "极地苍狼",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/arctic_wolf_wings.glb"
+  },
+  {
+    "id": "arctic_wolf",
+    "name": "极地苍狼",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/arctic_wolf_pauldrons.glb"
+  },
+  {
+    "id": "arctic_wolf",
+    "name": "极地苍狼",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/arctic_wolf_shield.glb"
+  },
+  {
+    "id": "arctic_wolf",
+    "name": "极地苍狼",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/arctic_wolf_saber.glb"
+  },
+  {
+    "id": "dragon_emperor",
+    "name": "苍龙帝皇",
+    "slot": "head",
+    "family": null,
+    "file": "head/dragon_emperor_head.glb"
+  },
+  {
+    "id": "dragon_emperor",
+    "name": "苍龙帝皇",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/dragon_emperor_wings.glb"
+  },
+  {
+    "id": "dragon_emperor",
+    "name": "苍龙帝皇",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/dragon_emperor_pauldrons.glb"
+  },
+  {
+    "id": "dragon_emperor",
+    "name": "苍龙帝皇",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/dragon_emperor_shield.glb"
+  },
+  {
+    "id": "dragon_emperor",
+    "name": "苍龙帝皇",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/dragon_emperor_saber.glb"
+  },
+  {
+    "id": "desert_nomad",
+    "name": "废土游侠",
+    "slot": "head",
+    "family": null,
+    "file": "head/desert_nomad_head.glb"
+  },
+  {
+    "id": "desert_nomad",
+    "name": "废土游侠",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/desert_nomad_wings.glb"
+  },
+  {
+    "id": "desert_nomad",
+    "name": "废土游侠",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/desert_nomad_pauldrons.glb"
+  },
+  {
+    "id": "desert_nomad",
+    "name": "废土游侠",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/desert_nomad_shield.glb"
+  },
+  {
+    "id": "desert_nomad",
+    "name": "废土游侠",
+    "slot": "weapon",
+    "family": "sniper",
+    "file": "weapons/desert_nomad_sniper.glb"
+  },
+  {
+    "id": "industrial_siege",
+    "name": "重工攻城",
+    "slot": "head",
+    "family": null,
+    "file": "head/industrial_siege_head.glb"
+  },
+  {
+    "id": "industrial_siege",
+    "name": "重工攻城",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/industrial_siege_wings.glb"
+  },
+  {
+    "id": "industrial_siege",
+    "name": "重工攻城",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/industrial_siege_pauldrons.glb"
+  },
+  {
+    "id": "industrial_siege",
+    "name": "重工攻城",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/industrial_siege_shield.glb"
+  },
+  {
+    "id": "industrial_siege",
+    "name": "重工攻城",
+    "slot": "weapon",
+    "family": "cannon",
+    "file": "weapons/industrial_siege_cannon.glb"
+  },
+  {
+    "id": "stealth_mantis",
+    "name": "暗夜螳螂",
+    "slot": "head",
+    "family": null,
+    "file": "head/stealth_mantis_head.glb"
+  },
+  {
+    "id": "stealth_mantis",
+    "name": "暗夜螳螂",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/stealth_mantis_wings.glb"
+  },
+  {
+    "id": "stealth_mantis",
+    "name": "暗夜螳螂",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/stealth_mantis_pauldrons.glb"
+  },
+  {
+    "id": "stealth_mantis",
+    "name": "暗夜螳螂",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/stealth_mantis_shield.glb"
+  },
+  {
+    "id": "stealth_mantis",
+    "name": "暗夜螳螂",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/stealth_mantis_saber.glb"
+  },
+  {
+    "id": "solar_phoenix",
+    "name": "烈阳凤凰",
+    "slot": "head",
+    "family": null,
+    "file": "head/solar_phoenix_head.glb"
+  },
+  {
+    "id": "solar_phoenix",
+    "name": "烈阳凤凰",
+    "slot": "wings",
+    "family": null,
+    "file": "wings/solar_phoenix_wings.glb"
+  },
+  {
+    "id": "solar_phoenix",
+    "name": "烈阳凤凰",
+    "slot": "pauldrons",
+    "family": null,
+    "file": "pauldrons/solar_phoenix_pauldrons.glb"
+  },
+  {
+    "id": "solar_phoenix",
+    "name": "烈阳凤凰",
+    "slot": "shield",
+    "family": null,
+    "file": "shield/solar_phoenix_shield.glb"
+  },
+  {
+    "id": "solar_phoenix",
+    "name": "烈阳凤凰",
+    "slot": "weapon",
+    "family": "saber",
+    "file": "weapons/solar_phoenix_saber.glb"
+  }
+]

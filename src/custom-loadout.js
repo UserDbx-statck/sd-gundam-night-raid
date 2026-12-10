@@ -3,22 +3,37 @@
 
 import { loadGLB } from './glb-loader.js';
 import { mat4Create, mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=titan1';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=parts50';
 
 export const LOADOUT_STORAGE_KEY = 'sdg_hq_loadout_v2';
 
+export const MODULAR_PART_STYLES = [
+  { id: 'oni_samurai',      name: '鬼武修罗', wpnId: 'part_oni_samurai' },
+  { id: 'abyss_demon',      name: '深渊魔神', wpnId: 'part_abyss_demon' },
+  { id: 'valkyrie_halo',    name: '圣殿女武神', wpnId: 'part_valkyrie_halo' },
+  { id: 'cyber_fox',        name: '赛博妖狐', wpnId: 'part_cyber_fox' },
+  { id: 'arctic_wolf',      name: '极地苍狼', wpnId: 'part_arctic_wolf' },
+  { id: 'dragon_emperor',   name: '苍龙帝皇', wpnId: 'part_dragon_emperor' },
+  { id: 'desert_nomad',     name: '废土游侠', wpnId: 'part_desert_nomad' },
+  { id: 'industrial_siege', name: '重工攻城', wpnId: 'part_industrial_siege' },
+  { id: 'stealth_mantis',   name: '暗夜螳螂', wpnId: 'part_stealth_mantis' },
+  { id: 'solar_phoenix',    name: '烈阳凤凰', wpnId: 'part_solar_phoenix' },
+];
+const _PART_STYLE_OPTS = MODULAR_PART_STYLES.map((s) => ({ id: `p_${s.id}`, name: s.name, cls: 'shadow' }));
+const isNormKit = (k) => k === 'shadow' || k === 'winged' || k === 'titan' || (typeof k === 'string' && k.startsWith('p_'));
+
 export const MODULAR_SLOTS = [
-  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盔', cls: 'shadow' }, { id: 'winged', name: '光翼强袭盔', cls: 'winged' }, { id: 'titan', name: '重装防弹盔', cls: 'titan' }] },
-  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }, { id: 'shadow', name: '暗影通讯天线', cls: 'shadow' }, { id: 'winged', name: '光翼金色V天线', cls: 'winged' }, { id: 'titan', name: '重装雷达阵列', cls: 'titan' }] },
+  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盔', cls: 'shadow' }, { id: 'winged', name: '光翼强袭盔', cls: 'winged' }, { id: 'titan', name: '重装防弹盔', cls: 'titan' }, ..._PART_STYLE_OPTS] },
+  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }, { id: 'shadow', name: '暗影通讯天线', cls: 'shadow' }, { id: 'winged', name: '光翼金色V天线', cls: 'winged' }, { id: 'titan', name: '重装雷达阵列', cls: 'titan' }, ..._PART_STYLE_OPTS] },
   { id: 'torso',     label: '核心胸甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜胸甲', cls: 'crimson' }, { id: 'shadow', name: '暗影隐身胸', cls: 'shadow' }, { id: 'winged', name: '光翼强袭胸', cls: 'winged' }, { id: 'titan', name: '重装反应炉胸', cls: 'titan' }] },
   { id: 'pelvis',    label: '腰胯裙甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜裙甲', cls: 'crimson' }, { id: 'shadow', name: '暗影战术裙', cls: 'shadow' }, { id: 'winged', name: '光翼机动裙', cls: 'winged' }, { id: 'titan', name: '重装警戒长裙', cls: 'titan' }] },
-  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盾肩', cls: 'shadow' }, { id: 'winged', name: '光翼飞翼肩', cls: 'winged' }, { id: 'titan', name: '重装导弹荚肩', cls: 'titan' }] },
+  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盾肩', cls: 'shadow' }, { id: 'winged', name: '光翼飞翼肩', cls: 'winged' }, { id: 'titan', name: '重装导弹荚肩', cls: 'titan' }, ..._PART_STYLE_OPTS] },
   { id: 'arms',      label: '双臂手甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战臂', cls: 'crimson' }, { id: 'shadow', name: '暗影战术臂', cls: 'shadow' }, { id: 'winged', name: '光翼强袭臂', cls: 'winged' }, { id: 'titan', name: '重装铁甲臂', cls: 'titan' }] },
   { id: 'legs',      label: '大腿护甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜腿甲', cls: 'crimson' }, { id: 'shadow', name: '暗影机动腿', cls: 'shadow' }, { id: 'winged', name: '光翼空战腿', cls: 'winged' }, { id: 'titan', name: '重装液压腿', cls: 'titan' }] },
   { id: 'boots',     label: '战靴脚甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战靴', cls: 'crimson' }, { id: 'shadow', name: '暗影静音靴', cls: 'shadow' }, { id: 'winged', name: '光翼高机靴', cls: 'winged' }, { id: 'titan', name: '重装铁履靴', cls: 'titan' }] },
-  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }, { id: 'shadow', name: '暗影迷彩包', cls: 'shadow' }, { id: 'winged', name: '光翼双喷包', cls: 'winged' }, { id: 'titan', name: '重装双炉背包', cls: 'titan' }] },
-  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }, { id: 'shadow', name: '暗影隐匿折翼', cls: 'shadow' }, { id: 'winged', name: '光翼宽幅羽翼', cls: 'winged' }, { id: 'titan', name: '重装导弹翼架', cls: 'titan' }] },
-  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }, { id: 'shadow', name: '暗影折叠臂盾', cls: 'shadow' }, { id: 'winged', name: '光翼光束盾', cls: 'winged' }, { id: 'titan', name: '重装防爆重盾', cls: 'titan' }] },
+  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }, { id: 'shadow', name: '暗影迷彩包', cls: 'shadow' }, { id: 'winged', name: '光翼双喷包', cls: 'winged' }, { id: 'titan', name: '重装双炉背包', cls: 'titan' }, ..._PART_STYLE_OPTS] },
+  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }, { id: 'shadow', name: '暗影隐匿折翼', cls: 'shadow' }, { id: 'winged', name: '光翼宽幅羽翼', cls: 'winged' }, { id: 'titan', name: '重装导弹翼架', cls: 'titan' }, ..._PART_STYLE_OPTS] },
+  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }, { id: 'shadow', name: '暗影折叠臂盾', cls: 'shadow' }, { id: 'winged', name: '光翼光束盾', cls: 'winged' }, { id: 'titan', name: '重装防爆重盾', cls: 'titan' }, ..._PART_STYLE_OPTS] },
   { id: 'weapon',    label: '右手武装', options: [] }, // Rendered via dedicated Armory Weapon Evolution Selector!
 ];
 
@@ -461,6 +476,36 @@ export function createHQMechaRenderer(gl) {
     return true;
   });
 
+  const partPackPending = new Set();
+  function ensureModularPart(kitKey, slotId) {
+    if (!kitKey || typeof kitKey !== 'string' || !kitKey.startsWith('p_')) return;
+    const styleId = kitKey.slice(2);
+    const dir = (slotId === 'head' || slotId === 'plumes') ? 'head'
+      : (slotId === 'backpack' || slotId === 'wings') ? 'wings'
+      : slotId === 'pauldrons' ? 'pauldrons'
+      : slotId === 'shield' ? 'shield'
+      : null;
+    if (!dir) return;
+    const cacheKey = `${kitKey}::${dir}`;
+    if (partPackPending.has(cacheKey)) return;
+    partPackPending.add(cacheKey);
+    const url = `./assets/models/parts/${dir}/${styleId}_${dir}.glb`;
+    loadGLB(gl, url, {
+      classify(_g, nodeName, matName) {
+        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel(kitKey, nodeName, matName)}`;
+      },
+      mapMaterial(matName, m) {
+        const n = (matName || '').toLowerCase();
+        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.45) };
+        return m;
+      },
+    }).then((loaded) => {
+      if (!loaded) return;
+      if (!kits[kitKey]) kits[kitKey] = { groups: {} };
+      Object.assign(kits[kitKey].groups, loaded.groups);
+    }).catch(() => {});
+  }
+
   let curAlpha = 1.0;
   let curGhostTint = null;
 
@@ -584,6 +629,7 @@ export function createHQMechaRenderer(gl) {
 
     const drawPart = (parentMat, kitKey, partKey, slotId, px, py, pz, rx, ry, rz, expX = 0, expY = 0, expZ = 0) => {
       if (!kitKey || kitKey === 'none') return;
+      if (kitKey.startsWith('p_')) ensureModularPart(kitKey, slotId);
       const kit = kits[kitKey];
       if (!kit) return;
       mat4Translate(_mPart, parentMat, px + expX * e, py + expY * e, pz + expZ * e);
@@ -591,7 +637,7 @@ export function createHQMechaRenderer(gl) {
       if (rx) mat4RotateX(_mPart, _mPart, rx);
       if (rz) mat4RotateZ(_mPart, _mPart, rz);
       mat4Translate(_mPart, _mPart, -px, -py, -pz);
-      if (kitKey === 'shadow' || kitKey === 'winged' || kitKey === 'titan') {
+      if (isNormKit(kitKey)) {
         mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE);
         drawBucketGroup(engine, kit.groups, partKey, slotId, _mShadowNorm, colors, hitFlash, sf(slotId), 'none', timeSec);
       } else {
@@ -660,9 +706,10 @@ export function createHQMechaRenderer(gl) {
         : _mArm;
       drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', armMat, colors, hitFlash, sf('arms'), 'none', timeSec);
     }
+    if (b.pauldrons && b.pauldrons.startsWith('p_')) ensureModularPart(b.pauldrons, 'pauldrons');
     if (kits[b.pauldrons]) {
       mat4Translate(_mPart, _mArm, -0.42 * e, 0.36 * e, 0);
-      const pldMat = (b.pauldrons === 'shadow' || b.pauldrons === 'winged' || b.pauldrons === 'titan')
+      const pldMat = isNormKit(b.pauldrons)
         ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
         : _mPart;
       drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', pldMat, colors, hitFlash, sf('pauldrons'), 'none', timeSec);

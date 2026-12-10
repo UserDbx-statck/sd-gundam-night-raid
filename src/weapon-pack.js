@@ -122,6 +122,18 @@ export const SD_WEAPON_CATALOG = {
     tipZ: 2.35, glowBounds: [[-0.18, -0.15, 0.95], [0.18, 0.25, 2.35]],
     dmgMul: 1.62, reachMul: 1.42,
   },
+
+  // ── 10套模块化单件风格专武 (`assets/models/parts/weapons/`) ──
+  part_oni_samurai:      { id: 'part_oni_samurai',      file: './assets/models/parts/weapons/oni_samurai_saber.glb',       name: '鬼武修罗 · 绯红太刀',   short: '鬼武太刀', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 2.95, glowBounds: [[-0.16,-0.16,0.35],[0.16,0.16,2.92]], dmgMul: 1.70, reachMul: 1.48 },
+  part_abyss_demon:      { id: 'part_abyss_demon',      file: './assets/models/parts/weapons/abyss_demon_saber.glb',       name: '深渊魔神 · 紫焰魔镰',   short: '深渊魔镰', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 2.69, glowBounds: [[-0.22,-0.18,0.40],[0.22,0.85,2.65]], dmgMul: 1.74, reachMul: 1.50 },
+  part_valkyrie_halo:    { id: 'part_valkyrie_halo',    file: './assets/models/parts/weapons/valkyrie_halo_saber.glb',     name: '圣殿女武神 · 圣光长枪', short: '女武神枪', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 3.07, glowBounds: [[-0.18,-0.18,0.40],[0.18,0.18,3.04]], dmgMul: 1.72, reachMul: 1.55 },
+  part_cyber_fox:        { id: 'part_cyber_fox',        file: './assets/models/parts/weapons/cyber_fox_saber.glb',         name: '赛博妖狐 · 霓虹光刃',   short: '妖狐光刃', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 2.99, glowBounds: [[-0.14,-0.10,0.35],[0.14,0.10,2.95]], dmgMul: 1.68, reachMul: 1.48 },
+  part_arctic_wolf:      { id: 'part_arctic_wolf',      file: './assets/models/parts/weapons/arctic_wolf_saber.glb',       name: '极地苍狼 · 寒冰链锯剑', short: '苍狼链锯', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 2.92, glowBounds: [[-0.18,-0.18,0.35],[0.18,0.18,2.90]], dmgMul: 1.72, reachMul: 1.48 },
+  part_dragon_emperor:   { id: 'part_dragon_emperor',   file: './assets/models/parts/weapons/dragon_emperor_saber.glb',    name: '苍龙帝皇 · 青龙偃月刀', short: '青龙大刀', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 2.96, glowBounds: [[-0.20,-0.20,0.45],[0.20,0.38,2.94]], dmgMul: 1.75, reachMul: 1.54 },
+  part_desert_nomad:     { id: 'part_desert_nomad',     file: './assets/models/parts/weapons/desert_nomad_sniper.glb',     name: '废土游侠 · 反器材重狙', short: '废土重狙', family: 'sniper', tier: 5, tierLabel: '狙击·破甲', rarity: 'legendary', tipZ: 2.83, muzzleLocal: [0, 0.22, 2.83], glowBounds: [[-0.14,-0.06,0.30],[0.14,0.45,2.80]], dmgMul: 1.88, shieldDmgMul: 2.25, sniperVfx: true },
+  part_industrial_siege: { id: 'part_industrial_siege', file: './assets/models/parts/weapons/industrial_siege_cannon.glb', name: '重工攻城 · 破城重炮',   short: '攻城重炮', family: 'cannon', tier: 5, tierLabel: '单件重炮', rarity: 'legendary', tipZ: 2.62, muzzleLocal: [0, 0.14, 2.62], backblastLocal: [0, 0.10, -0.45], glowBounds: [[-0.24,-0.24,0.30],[0.24,0.24,2.58]], dmgMul: 1.65, splashMul: 1.35 },
+  part_stealth_mantis:   { id: 'part_stealth_mantis',   file: './assets/models/parts/weapons/stealth_mantis_saber.glb',    name: '暗夜螳螂 · 高周波镰刃', short: '螳螂镰刃', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 2.92, glowBounds: [[-0.14,-0.12,0.30],[0.14,0.12,2.90]], dmgMul: 1.70, reachMul: 1.46 },
+  part_solar_phoenix:    { id: 'part_solar_phoenix',    file: './assets/models/parts/weapons/solar_phoenix_saber.glb',     name: '烈阳凤凰 · 日冕巨剑',   short: '烈阳巨剑', family: 'saber',  tier: 5, tierLabel: '单件专武', rarity: 'legendary', tipZ: 3.04, glowBounds: [[-0.26,-0.24,0.35],[0.26,0.24,3.00]], dmgMul: 1.76, reachMul: 1.54 },
 };
 
 export const WEAPON_FAMILIES = [
