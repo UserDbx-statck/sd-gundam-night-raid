@@ -3856,11 +3856,15 @@ function drawMechGLB(m) {
       ? evalIaidoChargePose(m.iaidoCharge, time)
       : null;
   // Slow, heavy powered-down breathing heave (NO glitchy high-frequency twitching!)
-  const stagHeave = isStaggered ? Math.sin(time * 2.4 + (m.id || 0)) * 0.028 : 0;
+  const stagHeave = isStaggered ? Math.sin(time * 2.4 + (m.id || 0)) * 0.022 : 0;
+  const isBossStag = isStaggered && m.isBoss;
   const sq = clamp(m.squat || 0, 0, 1.15);
-  const squatDrop = -sq * 0.32 - (isStaggered ? (tuning.staggerDrop ?? 0.44) : 0);
+  // Zero-clipping grounding: Boss rests cleanly ON TOP of the basalt altar when kneeling (never sinking through rock!)
+  const stagDropVal = isBossStag ? -(tuning.staggerDrop ?? 0.18) * 0.35 + 0.18 : -(tuning.staggerDrop ?? 0.18);
+  const squatDrop = -sq * 0.32 + (isStaggered ? stagDropVal : 0);
   const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? (tuning.staggerPitch ?? 0.38) + stagHeave : 0);
+  const stagPitchVal = isBossStag ? ((tuning.staggerPitch ?? 0.28) * 0.68 + stagHeave) : ((tuning.staggerPitch ?? 0.28) + stagHeave);
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? stagPitchVal : 0);
   const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK;
 
   mat4Identity(mRoot);
@@ -3877,12 +3881,18 @@ function drawMechGLB(m) {
   let wristYaw = 0, wristPitch = 0;
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
 
-  if (isStaggered) {
-    // HIGH-CRAFT KNEELING STAGGER POSE: steady slumped torso, limp drooping weapon arm, sagging shield!
+  if (isBossStag) {
+    // BOSS EXCLUSIVE: Heroic Warrior One-Knee Blade-Plant Pose (plants greatsword vertically into the altar to prop itself up!)
+    meleeTorsoYaw = -0.16;
+    armPitch = -0.22 + stagHeave * 0.4; armYaw = -0.14; armRoll = 0.08;
+    wristPitch = 1.02; wristYaw = 0.12;
+    shPitch = -0.18 + stagHeave * 0.4; shYaw = -0.28; shRoll = 0.12;
+  } else if (isStaggered) {
+    // GRUNTS/ELITES: Powered-down slumped stagger pose!
     meleeTorsoYaw = 0;
-    armPitch = (tuning.staggerArmDroop ?? 0.42) + stagHeave * 0.6; armYaw = -0.32; armRoll = 0.24;
-    wristPitch = 0.35; wristYaw = -0.15;
-    shPitch = 0.38 + stagHeave * 0.5; shYaw = 0.28; shRoll = -0.22;
+    armPitch = (tuning.staggerArmDroop ?? 0.36) + stagHeave * 0.6; armYaw = -0.26; armRoll = 0.18;
+    wristPitch = 0.25; wristYaw = -0.12;
+    shPitch = 0.28 + stagHeave * 0.5; shYaw = 0.22; shRoll = -0.16;
   } else if (meleePose) {
     meleeTorsoYaw = meleePose.torsoYaw;
     armPitch = meleePose.armPitch; armYaw = meleePose.armYaw; armRoll = meleePose.armRoll;
@@ -3931,11 +3941,16 @@ function drawMechGLB(m) {
   mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
   let legAngWpn = 0, legAngShd = 0, kneeAngWpn = 0, kneeAngShd = 0;
-  if (isStaggered) {
-    // Deep kneeling stagger stance (one knee folded sharply down!)
-    const sKnee = tuning.staggerKnee ?? 1.05;
-    legAngWpn = -0.62; legAngShd = -0.44;
-    kneeAngWpn = sKnee; kneeAngShd = sKnee * 0.88;
+  if (isBossStag) {
+    // Clean asymmetric one-knee warrior kneel (front foot braced, back knee bent — ZERO rock clipping!)
+    const sKnee = tuning.staggerKnee ?? 0.78;
+    legAngWpn = -0.44; legAngShd = 0.22;
+    kneeAngWpn = sKnee * 0.86; kneeAngShd = sKnee * 0.72;
+  } else if (isStaggered) {
+    // Grunts/Elites balanced deep stagger crouch (zero floor clipping!)
+    const sKnee = tuning.staggerKnee ?? 0.78;
+    legAngWpn = -0.46; legAngShd = -0.34;
+    kneeAngWpn = sKnee; kneeAngShd = sKnee * 0.86;
   } else if (meleePose) {
     legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd;
     kneeAngWpn = meleePose.kneeAngWpn ?? 0.34;
@@ -3982,10 +3997,10 @@ function drawMechGLB(m) {
     legAngWpn, legAngShd, kneeAngWpn, kneeAngShd,
     legSplay: Math.abs(effBank) * 0.24 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + (meleePose ? meleePose.legSplay : 0),
     headYaw: clamp(-meleeTorsoYaw * 0.45, -0.35, 0.35),
-    headPitch: isStaggered ? (tuning.staggerHeadPitch ?? 0.44) : clamp(-effPitch * 0.35, -0.24, 0.24),
+    headPitch: isBossStag ? (tuning.staggerHeadPitch ?? 0.36) * 0.72 : isStaggered ? (tuning.staggerHeadPitch ?? 0.36) : clamp(-effPitch * 0.35, -0.24, 0.24),
     plumeSway: Math.sin(time * 4.8) * 0.08,
     plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
-    wingFlare: isStaggered ? 0.02 : (0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48),
+    wingFlare: isBossStag ? 0.18 : isStaggered ? 0.04 : (0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48),
     wingDrift: 0,
     armPitch, armYaw, armRoll,
     wristYaw: useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw,

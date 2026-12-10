@@ -34,11 +34,11 @@ export const DEFAULT_TUNING = {
   // 4. Mecha Articulation & Stagger Kneel Pose Studio
   flightPitch: 0.32,        // Forward lean during hover-glide
   driftBank: 0.54,          // Max lateral bank tilt during strafing
-  staggerDrop: 0.44,        // Vertical kneel drop when Staggered
-  staggerPitch: 0.38,       // Forward torso slump angle when Staggered
-  staggerHeadPitch: 0.44,   // Head bowed-down angle when Staggered
-  staggerKnee: 1.05,        // Knee bend angle when Staggered
-  staggerArmDroop: 0.42,    // Limp weapon arm droop when Staggered
+  staggerDrop: 0.18,        // Vertical kneel drop when Staggered (zero ground clipping!)
+  staggerPitch: 0.28,       // Forward torso slump angle when Staggered
+  staggerHeadPitch: 0.36,   // Head bowed-down angle when Staggered
+  staggerKnee: 0.78,        // Knee bend angle when Staggered
+  staggerArmDroop: 0.36,    // Limp weapon arm droop when Staggered
 
   // 5. Camera, Lighting & Zero-Occlusion HUD
   camHeight: 35.5,
