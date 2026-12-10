@@ -339,14 +339,14 @@ function stepAndRender(dt) {
     wristPitch = -armPitch * 0.90;
     shPitch = isCan ? -0.52 : -0.44; shYaw = isCan ? -0.56 : -0.46; shRoll = 0.22;
   } else if (state.pose === 'sniper') {
-    // Full 4-stage 360° inspectable Sniper Showcase Loop (2.4s):
-    // 0.00-1.05s: One-Knee Marksman Kneel + Left Shield Bipod Rest
-    // 1.05-1.35s: Violent Upward Barrel Kick (+0.78 rad) + Sonic Rail Shot
-    // 1.35-2.25s: Crisp Side-Tilt Bolt-Cycle Reset
+    // Grounded, Heroic SD Gundam Sniper Stance (2.4s loop — zero floating feet, zero arm-chest clipping!):
+    // 0.00-1.05s: Low-Center Wide Marksman Brace (both boots planted, rifle level at shoulder, shield guarding front-left)
+    // 1.05-1.35s: Crisp Heavy Shoulder Kick (+0.28 rad upward muzzle jump + 0.24m kickback)
+    // 1.35-2.15s: Clean Mechanical Bolt-Cycle Reset
     const prevT = sniperTimer;
     sniperTimer = (sniperTimer + dt) % 2.4;
     if (prevT < 1.05 && sniperTimer >= 1.05) {
-      recoilKick = 1.65; muzzleT = 0.12;
+      recoilKick = 1.45; muzzleT = 0.12;
       if (hasHandMat) {
         const sp = SD_WEAPON_CATALOG[effWpn] || SD_WEAPON_CATALOG.shadow_sniper;
         const ml = sp.muzzleLocal || [0, 0.20, sp.tipZ || 2.58];
@@ -359,18 +359,20 @@ function stepAndRender(dt) {
     }
     const sRec = (sniperTimer >= 1.05 && sniperTimer < 1.35) ? (1 - (sniperTimer - 1.05) / 0.30) : 0;
     const sBolt = (sniperTimer >= 1.35 && sniperTimer < 2.15) ? Math.sin(((sniperTimer - 1.35) / 0.80) * Math.PI) : 0;
-    yOff = -0.40;
-    pitch = 0.15;
-    legShd = -0.68; kneeShd = 1.05;
-    legWpn = 0.55;  kneeWpn = 1.38;
-    legSplay = 0.16;
-    torsoYaw = -0.58 - sRec * 0.28;
-    armPitch = -1.32 - sRec * 0.78 + sBolt * 0.45;
-    armYaw = 0.48 - sBolt * 0.22;
-    armRoll = -0.14 - sBolt * 0.58;
-    wristYaw = -(torsoYaw + armYaw) + sBolt * 0.18;
-    wristPitch = -armPitch * 0.94 - sRec * 0.35;
-    shPitch = -1.24 - sRec * 0.22; shYaw = -0.92; shRoll = 0.42;
+    yOff = -0.10;
+    pitch = 0.06 - sRec * 0.05;
+    // Planted wide tactical stance (both boots stay firmly on the ground!)
+    legShd = -0.22; kneeShd = 0.28;
+    legWpn = 0.18;  kneeWpn = 0.22;
+    legSplay = 0.08;
+    torsoYaw = -0.24 - sRec * 0.10;
+    armPitch = -0.58 - sRec * 0.28 + sBolt * 0.12;
+    armYaw = 0.14;
+    armRoll = -0.04 - sBolt * 0.22;
+    wristYaw = -(torsoYaw + armYaw);
+    wristPitch = -armPitch * 0.92 - sRec * 0.10;
+    // Left shield arm held cleanly out front-left as tactical ballistic cover (zero chest clipping!)
+    shPitch = -0.34 - sRec * 0.08; shYaw = 0.16; shRoll = 0.12;
   } else if (state.pose === 'melee') {
     meleeT -= dt;
     if (meleeT <= 0) {

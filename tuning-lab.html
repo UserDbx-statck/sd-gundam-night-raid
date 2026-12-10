@@ -249,12 +249,15 @@
     let viewMode = 'combat'; // 'combat' | 'pose360'
     const btnViewToggle = document.getElementById('act-view-toggle');
 
+    const stageHint = document.querySelector('.stage-hint');
+
     function setViewMode(mode, pose = 'sniper') {
       viewMode = mode;
+      if (stageHint) stageHint.style.display = mode === 'pose360' ? 'none' : '';
       if (mode === 'pose360') {
         btnViewToggle.textContent = '⚔ 返回实战演武场';
         btnViewToggle.classList.add('on');
-        iframe.src = `./customizer.html?lab=1&v=aim1&kit=${activeKit}&pose=${pose}`;
+        iframe.src = `./customizer.html?lab=1&v=pose2&kit=${activeKit}&pose=${pose}`;
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');

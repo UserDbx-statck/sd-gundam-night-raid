@@ -4040,10 +4040,10 @@ function drawMechGLB(m) {
   const sniperCrouch = m.sniperKneel;
   // Zero-clipping grounding: Boss rests cleanly ON TOP of the basalt altar when kneeling (never sinking through rock!)
   const stagDropVal = isBossStag ? -(tuning.staggerDrop ?? 0.18) * 0.35 + 0.18 : -(tuning.staggerDrop ?? 0.18);
-  const squatDrop = -sq * 0.32 - sniperCrouch * 0.42 + (isStaggered ? stagDropVal : 0);
+  const squatDrop = -sq * 0.32 - sniperCrouch * 0.10 + (isStaggered ? stagDropVal : 0);
   const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
   const stagPitchVal = isBossStag ? ((tuning.staggerPitch ?? 0.28) * 0.68 + stagHeave) : ((tuning.staggerPitch ?? 0.28) + stagHeave);
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + sniperCrouch * 0.16 + (m.flinchPitch || 0) * flinchK + (isStaggered ? stagPitchVal : 0);
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + sniperCrouch * 0.06 + (m.flinchPitch || 0) * flinchK + (isStaggered ? stagPitchVal : 0);
   const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK;
 
   mat4Identity(mRoot);
@@ -4079,28 +4079,24 @@ function drawMechGLB(m) {
     wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
     shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
   } else if (isSniperHeld) {
-    // DRAMATIC 4-STAGE MECHA SNIPER POSE (Unmistakable even from 44° overhead & 28° close-up!):
-    // 1. Deep 34° Side-Profile Marksman Stance + Left Arm/Shield Locked Forward as Bipod Rest
-    // 2. One-Knee Sniper Kneel (front knee planted, back knee bent deep) while Aiming/Charging
-    // 3. Violent Upward Barrel Kick + Shoulder Recoil Slide (sRec kicks barrel +0.78 rad!)
-    // 4. Crisp Side-Tilt Bolt-Cycle Reset (sBolt visibly tilts & racks the rail bolt!)
+    // GROUNDED HEROIC SD SNIPER STANCE (Clean proportions, zero floating feet, zero arm-chest clipping!):
     const sRec = clamp((m.sniperRecoilT || 0) / 0.30, 0, 1);
     const sBolt = (m.sniperRecoilT <= 0 && (m.sniperBoltT || 0) > 0)
       ? Math.sin(clamp(m.sniperBoltT / 0.72, 0, 1) * Math.PI)
       : 0;
-    meleeTorsoYaw = -0.58 - sRec * 0.28 - sniperCrouch * 0.10;
-    armPitch = -1.32 - aimElev * 0.85 - sRec * 0.78 + sBolt * 0.45;
-    armYaw = 0.48 - sBolt * 0.22;
-    armRoll = -0.14 - sBolt * 0.58;
-    armKickZ = sRec * 0.46 + sBolt * 0.28;
-    wristYaw = -(meleeTorsoYaw + armYaw) + sBolt * 0.18;
-    wristPitch = -armPitch * 0.94 - aimElev * 0.22 - sRec * 0.35;
-    // Left shield arm swings forward across chest to act as a tactical bipod/gunshield rest!
-    shPitch = -1.24 - aimElev * 0.55 - sRec * 0.22;
-    shYaw = -0.92;
-    shRoll = 0.42;
-    sniperHeadYaw = 0.52;
-    sniperHeadPitch = 0.10 - aimElev * 0.55 + sniperCrouch * 0.08 - sRec * 0.18;
+    meleeTorsoYaw = -0.24 - sRec * 0.10 - sniperCrouch * 0.04;
+    armPitch = -0.58 - aimElev * 0.85 - sRec * 0.28 + sBolt * 0.12;
+    armYaw = 0.14;
+    armRoll = -0.04 - sBolt * 0.22;
+    armKickZ = sRec * 0.24 + sBolt * 0.14;
+    wristYaw = -(meleeTorsoYaw + armYaw);
+    wristPitch = -armPitch * 0.92 - aimElev * 0.18 - sRec * 0.10;
+    // Left shield arm held cleanly out front-left as tactical ballistic cover!
+    shPitch = -0.34 - aimElev * 0.25 - sRec * 0.08;
+    shYaw = 0.16;
+    shRoll = 0.12;
+    sniperHeadYaw = 0.22;
+    sniperHeadPitch = 0.04 - aimElev * 0.55 - sRec * 0.08;
   } else if (aiming || kick > 0.01) {
     if (isCannonHeld) {
       // Heavy Cannon Shoulder-Mounted Firing Stance + 3D Elevation Aim-IK!
@@ -4187,13 +4183,12 @@ function drawMechGLB(m) {
     kneeAngWpn = 0.08 + sw * 0.48;
     kneeAngShd = 0.08 + sw * 0.34;
   }
-  // Overlay true landing-impact / takeoff-crouch / dramatic One-Knee Marksman Kneel!
+  // Overlay grounded wide marksman brace (both boots firmly planted!)
   if (sniperCrouch > 0.01 && !airborne) {
-    // Classic Gundam Dynames one-knee sniper kneel: left knee braced forward, right knee dropped down!
-    legAngShd = legAngShd * (1 - sniperCrouch) + (-0.68) * sniperCrouch;
-    kneeAngShd = kneeAngShd * (1 - sniperCrouch) + (1.05) * sniperCrouch;
-    legAngWpn = legAngWpn * (1 - sniperCrouch) + (0.55) * sniperCrouch;
-    kneeAngWpn = kneeAngWpn * (1 - sniperCrouch) + (1.38) * sniperCrouch;
+    legAngShd = legAngShd * (1 - sniperCrouch) + (-0.22) * sniperCrouch;
+    kneeAngShd = kneeAngShd * (1 - sniperCrouch) + (0.28) * sniperCrouch;
+    legAngWpn = legAngWpn * (1 - sniperCrouch) + (0.18) * sniperCrouch;
+    kneeAngWpn = kneeAngWpn * (1 - sniperCrouch) + (0.22) * sniperCrouch;
   }
   if (sq > 0.01 && !airborne) {
     legAngWpn -= sq * 0.56;
