@@ -25,6 +25,14 @@ import {
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
 } from './custom-loadout.js';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
+import { loadTuning } from './game-config.js';
+
+let tuning = loadTuning();
+const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
+let labFreezeDummy = false;
+window.addEventListener('storage', (e) => {
+  if (e.key === 'sdg_tuning_v1') tuning = loadTuning();
+});
 
 const glCanvas = document.getElementById('gl');
 const hudCanvas = document.getElementById('hud');
@@ -717,9 +725,11 @@ function initBattle(clearField = true, startPhase = 1) {
 }
 
 // ─── AAA 5-BEAT VFX SPAWNERS (threejs-aaa-vfx-builder style!) ─────────────────
-function addShake(mag) { cam.shakeMag = Math.min(3.2, cam.shakeMag + mag); }
+function addShake(mag) { cam.shakeMag = Math.min(3.2, cam.shakeMag + mag * (tuning.shakeMul ?? 1.0)); }
 
 function addPopup(x, y, z, text, color = '#fff', big = false) {
+  if (tuning.showDmgPopups === 0) return;
+  if (tuning.hideHudOnExec && player && player.meleeMove === 'execution' && player.meleeT > 0) return;
   // Keep combat screen crystal-clear: max 4 simultaneous sleek numbers, never stacking on the mech!
   if (popups.length >= 4) popups.shift();
   let yOff = 0;
@@ -1292,7 +1302,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       (target.isBoss || target.role === 'samurai' || target.role === 'bastion')) {
     target.meleeHitsTaken = (target.meleeHitsTaken || 0) + 1;
     target.meleeHitsDecayT = 1.8;
-    if (target.meleeHitsTaken >= 3 && !target.bossAct) {
+    if (target.meleeHitsTaken >= (tuning.antiStunlockHits || 3) && !target.bossAct) {
       target.meleeHitsTaken = 0;
       const counterYaw = attacker ? Math.atan2(attacker.x - target.x, attacker.z - target.z) : target.aimYaw;
       // Backstep out of melee spam & cue an instant Golden-Glint Parryable Counter-Cleave!
@@ -1398,7 +1408,7 @@ function fireAutocannon(shooter, target) {
     yaw = Math.atan2(lx, lz) + spread;
     pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
   }
-  const spd = 112;
+  const spd = tuning.rifleSpeed || 112;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
     shooter.x + Math.sin(yaw) * 1.9 - Math.cos(yaw) * 0.95,
@@ -1420,7 +1430,7 @@ function fireAutocannon(shooter, target) {
   shooter.recoilKick = Math.min(1.15, (shooter.recoilKick || 0) + 0.92);
   shooter.fireAimT = 0.72;
   // Subtle physical 120mm autocannon recoil impulse!
-  if (shooter.isPlayer) { shooter.vx -= fx * 1.15; shooter.vz -= fz * 1.15; }
+  if (shooter.isPlayer) { const rRec = tuning.rifleRecoil ?? 1.15; shooter.vx -= fx * rRec; shooter.vz -= fz * rRec; }
 
   projectiles.push({
     kind: 'tracer', team: shooter.team, owner: shooter, element: elId,
@@ -1439,7 +1449,7 @@ function fireAutocannon(shooter, target) {
       vz: sideZ * (5.5 + Math.random() * 2.8) + shooter.vz * 0.35,
       rx: Math.random() * 6, ry: Math.random() * 6, rz: Math.random() * 6,
       vrx: 18 + Math.random() * 14, vry: 14 + Math.random() * 12, vrz: 16 + Math.random() * 10,
-      scale: 0.28, tint: [1.55, 1.18, 0.32], life: 1.35, maxLife: 1.35,
+      scale: tuning.shellScale || 0.28, tint: [1.55, 1.18, 0.32], life: 1.35, maxLife: 1.35,
     });
   }
   pushSmoke(mx, my, mz, fx * 3.8, 1.1, fz * 3.8, 0.58, 1.25, 0.68, 0.66, 0.62, 0.38, 0.55);
@@ -1455,7 +1465,7 @@ function fireHeavyCannon(shooter, target) {
     yaw = Math.atan2(target.x + target.vx * Math.min(0.28, dist / 82) - shooter.x, target.z + target.vz * Math.min(0.28, dist / 82) - shooter.z);
     pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
   }
-  const spd = 84;
+  const spd = tuning.cannonSpeed || 84;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
     shooter.x + Math.sin(yaw) * 2.1 - Math.cos(yaw) * 0.95,
@@ -1474,7 +1484,8 @@ function fireHeavyCannon(shooter, target) {
   shooter.muzzleT = 0.12; shooter.muzzleCol = elCfg.lightCol ? elCfg.lightCol.map((c) => c * 2.3) : [2.4, 1.08, 0.28]; shooter.recoilT = 0.32;
   shooter.recoilKick = 1.48; shooter.fireAimT = 0.92;
   // Thunderous 10-ton Heavy Cannon backward slide recoil + giant ejected brass shell + lingering white cannon smoke!
-  shooter.vx -= fx * 8.4; shooter.vz -= fz * 8.4;
+  const cRec = tuning.cannonRecoil ?? 8.4;
+  shooter.vx -= fx * cRec; shooter.vz -= fz * cRec;
   const cSideX = -Math.cos(yaw), cSideZ = Math.sin(yaw);
   if (debris.length < 140) {
     debris.push({
@@ -1870,10 +1881,10 @@ function triggerMelee(shooter, target, forcedMove = null) {
     shooter.y = Math.max(sampleGroundHeight(shooter.x, shooter.z, execTarget.y) + 0.85, execTarget.y);
     shooter.aimYaw = yaw; shooter.moveYaw = yaw;
     shooter.vx = fx * 20; shooter.vz = fz * 20;
-    shooter.iframeT = Math.max(shooter.iframeT, 0.80);
+    shooter.iframeT = Math.max(shooter.iframeT, (tuning.execDur || 1.35) + 0.25);
     shooter.meleeMove = 'execution';
     shooter.meleeStep = 4;
-    shooter.meleeDur = MELEE_MOVE_META.execution.dur;
+    shooter.meleeDur = tuning.execDur || 1.35;
     shooter.meleeT = shooter.meleeDur;
     shooter.meleeCancelAt = MELEE_MOVE_META.execution.cancelAt;
     shooter.meleeWindowT = 0.95;
@@ -1897,7 +1908,7 @@ function triggerMelee(shooter, target, forcedMove = null) {
       hitX: execTarget.x, hitY: execTarget.y + 1.35, hitZ: execTarget.z,
     });
     if (shooter.isPlayer) {
-      slowMo = Math.max(slowMo, 0.42);
+      slowMo = Math.max(slowMo, (tuning.execDur || 1.35) * 0.78);
       cam.zoomPunch = Math.max(cam.zoomPunch, 0.65);
     }
     return;
@@ -1929,15 +1940,15 @@ function triggerMelee(shooter, target, forcedMove = null) {
 
   const meta = MELEE_MOVE_META[moveId] || MELEE_MOVE_META.combo_1;
   if (shooter.isPlayer && moveId !== 'execution') {
-    // Deliberate melee stamina cost (14 Boost per swing) — prevents mindless infinite [J] mashing!
-    shooter.boost = Math.max(0, shooter.boost - 14);
+    // Deliberate melee stamina cost — prevents mindless infinite [J] mashing!
+    shooter.boost = Math.max(0, shooter.boost - (tuning.meleeBoostCost ?? 14));
   }
   shooter.meleeMove = moveId;
   shooter.meleeStep = meta.step;
-  // Weighty, deliberate swing cadence (1.32x heavier timing + stricter commit frames!)
-  shooter.meleeDur = (meta.dur * 1.32) / (moveId === 'execution' ? 1 : wProf.spdMul);
+  // Weighty, deliberate swing cadence driven live by tuning.meleeSpeedMul!
+  shooter.meleeDur = (meta.dur * (tuning.meleeSpeedMul ?? 1.32)) / (moveId === 'execution' ? 1 : wProf.spdMul);
   shooter.meleeT = shooter.meleeDur;
-  shooter.meleeCancelAt = Math.max(0.78, meta.cancelAt);
+  shooter.meleeCancelAt = Math.max(tuning.meleeCancelAt ?? 0.78, meta.cancelAt);
   shooter.meleeWindowT = 1.05;
   if (moveId === 'combo_5') shooter.meleeRecoverCd = 0.46;
   else if (moveId === 'dash_flash') shooter.meleeRecoverCd = 0.24;
@@ -2218,8 +2229,8 @@ function stepMeleeTimedEvents(m, dt) {
       m.heAmmo = Math.min(m.maxHeAmmo, m.heAmmo + 2);
       m.heReserve = Math.min(20, m.heReserve + 2);
       audio.executionFinish();
-      triggerHitstop(0.125, 1.35);
-      slowMo = Math.max(slowMo, 0.34);
+      triggerHitstop(tuning.execHitstop ?? 0.14, 1.35);
+      slowMo = Math.max(slowMo, 0.28);
       cam.zoomPunch = 1.0;
       chroma = Math.max(chroma, 0.85);
       screenFlash = Math.max(screenFlash, 0.20);
@@ -2377,13 +2388,14 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
   m.walkBlend = 0;
 
   const targetPitch = m.dashT > 0
-    ? (m.boostDir < 0 ? -0.44 : 0.54)
+    ? (m.boostDir < 0 ? -0.44 : (tuning.flightPitch ?? 0.32) * 1.45)
     : m.isBraking
       ? -0.36
       : spd > 1.5
-        ? clamp(0.14 + (spd / 26) * 0.26, 0.14, 0.40)
+        ? clamp(0.12 + (spd / 26) * (tuning.flightPitch ?? 0.32), 0.12, 0.58)
         : 0.02;
-  const targetBank = clamp(-latVel / 22, -0.54, 0.54);
+  const maxBank = tuning.driftBank ?? 0.54;
+  const targetBank = clamp(-latVel / 22, -maxBank, maxBank);
   m.pitch += (targetPitch - m.pitch) * Math.min(1, dt * 11.0);
   m.bank += (targetBank - m.bank) * Math.min(1, dt * 10.0);
   m.legSweep += (clamp((spd > 1.2 ? 0.18 + spd / 20 : 0) + (hovering ? 0.42 : 0), 0, 1.0) - m.legSweep) * Math.min(1, dt * 9.5);
@@ -2473,12 +2485,13 @@ function stepPlayer(dt) {
       player.dashMeleeWindowT = 0.44;
       const cdMul = lab.modules.propulsion >= 1 ? 0.85 : 1.0;
       player.boost = Math.max(0, player.boost - (didJustEvade ? 0 : dashCost));
-      player.dashT = 0.36; player.dashCd = 0.48 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
+      player.dashT = tuning.dashDur ?? 0.36; player.dashCd = 0.48 * cdMul; player.iframeT = Math.max(player.iframeT, didJustEvade ? 0.55 : 0.24);
       const dx = iLen > 0 ? ix : Math.sin(player.aimYaw), dz = iLen > 0 ? iz : Math.cos(player.aimYaw);
       const align = dx * Math.sin(player.aimYaw) + dz * Math.cos(player.aimYaw);
       player.boostDir = align < -0.35 ? -1 : 1;
       const airMul = isAirborneNow ? 1.18 : 1.0;
-      player.vx = dx * 28.5 * airMul; player.vz = dz * 28.5 * airMul;
+      const dSpd = (tuning.dashSpeed ?? 28.5) * airMul;
+      player.vx = dx * dSpd; player.vz = dz * dSpd;
       if (isAirborneNow) player.vy = 0; // Crisp horizontal high-altitude Air-Dash cut!
       player.moveYaw = player.boostDir < 0 ? player.aimYaw : Math.atan2(dx, dz);
       if (!didJustEvade) audio.boostDash();
@@ -2576,7 +2589,7 @@ function stepPlayer(dt) {
       input.attackQueued = false;
       if (player.heCd <= 0 && player.heReloadT <= 0) {
         if (player.heAmmo > 0) {
-          player.heCd = 0.96; player.heAmmo--;
+          player.heCd = tuning.cannonCd ?? 0.96; player.heAmmo--;
           if (player.heAmmo <= 0 && player.heReserve > 0) {
             player.heReloadT = player.heReloadDur;
             audio.reloadClick(false);
@@ -2598,7 +2611,7 @@ function stepPlayer(dt) {
     if (input.attackQueued) input.attackQueued = false;
     if (input.attackHeld && player.fireCd <= 0 && player.reloadT <= 0) {
       if (player.ammo > 0) {
-        player.fireCd = 0.19;
+        player.fireCd = tuning.rifleCd ?? 0.19;
         player.ammo--;
         if (player.ammo <= 0 && player.reserveAmmo > 0) {
           player.reloadT = player.reloadDur;
@@ -2642,16 +2655,17 @@ function stepPlayer(dt) {
     if (player.empCd <= 0) triggerEmpShockwave(player);
   }
 
-  // Weighty Tactical Movement (lower hover drain 12/s so you ALWAYS have Boost left for High-Altitude [Space] Air-Dash!)
+  // Weighty Tactical Movement driven live by tuning!
   const hovering = input.hover && player.boost > 2;
   const regenMul = player.stats?.boostRegenMul || 1.0;
   const spdMul = player.stats?.speedMul || 1.0;
-  if (hovering) player.boost = Math.max(0, player.boost - 12 * dt);
-  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + 34 * regenMul * dt);
+  if (hovering) player.boost = Math.max(0, player.boost - (tuning.hoverDrain ?? 12) * dt);
+  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + (tuning.boostRegen ?? 34) * regenMul * dt);
 
-  // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics (gliding mass + real drift brake, ZERO twitchy tiny steps!)
-  const accel = (player.dashT > 0 ? 28 : player.iaidoCharging ? 20 : 42) * spdMul;
-  const drag = player.dashT > 0 ? 1.55 : (player.isBraking ? 4.15 : player.iaidoCharging ? 4.8 : 2.15);
+  // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics!
+  const baseAcc = tuning.moveAccel ?? 42;
+  const accel = (player.dashT > 0 ? baseAcc * 0.68 : player.iaidoCharging ? baseAcc * 0.48 : baseAcc) * spdMul;
+  const drag = player.dashT > 0 ? (tuning.glideDrag ?? 2.15) * 0.72 : (player.isBraking ? (tuning.brakeDrag ?? 4.15) : player.iaidoCharging ? 4.8 : (tuning.glideDrag ?? 2.15));
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
   player.vx *= damp; player.vz *= damp;
@@ -2662,6 +2676,11 @@ function stepPlayer(dt) {
 
 function stepAIMech(m, dt) {
   if (!m.alive) return;
+  if (labFreezeDummy && m.team === 'enemy') {
+    m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
+    stepMechPhysicsAndTracks(m, dt, false, 0, 0);
+    return;
+  }
   const foes = getEnemiesOf(m.team);
   let target = null, bestD = 1e9;
   for (const f of foes) {
@@ -2792,17 +2811,17 @@ function stepAIMech(m, dt) {
       if (m.bossSpecCd <= 0) {
         const distToP = Math.hypot(target.x - m.x, target.z - m.z);
         const fastMul = m.bossPhase >= 2 ? 0.72 : 1.0;
-        // Relentless, readable Boss pattern cadence (2.3-3.5s instead of lazy 6-8s!)
-        m.bossSpecCd = (2.3 + Math.random() * 1.2) * fastMul;
+        // Relentless, readable Boss pattern cadence driven live by tuning.bossSpecCd!
+        m.bossSpecCd = ((tuning.bossSpecCd ?? 2.6) + Math.random() * 1.1) * fastMul;
         audio.warnBeep();
         const diffCfg = DIFFICULTY_PRESETS[lab.difficulty] || DIFFICULTY_PRESETS.N1;
         if (distToP < 18 && Math.random() < 0.48) {
           // Golden-Glint Parryable Heavy Cleave! Player tapping [J] with blade triggers JUST PARRY!
           m.bossAct = 'parry_cleave';
-          m.bossActDur = 0.60;
+          m.bossActDur = Math.max(0.45, (tuning.parryWindow ?? 0.56) + 0.04);
           m.bossActT = m.bossActDur;
           m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
-          m.parryWinT = 0.56;
+          m.parryWinT = tuning.parryWindow ?? 0.56;
           spawnSparks(m.x, m.y + 3.2, m.z, 12, [3.2, 2.5, 0.65], 16, true);
         } else if (distToP > 22 || Math.random() < 0.46) {
           m.bossAct = 'sniper_charge';
@@ -3616,10 +3635,10 @@ function stepCamera(dt) {
     const hasBoss = mechs.some((m) => m.alive && m.isBoss);
     const pullMul = (hasBoss || lab.orbital.active || lab.exitOpen) ? 1.12 : 1.0;
     const camPreset = settings.cameraMode === 'close28'
-      ? { h: 17.5, b: 25.5, sx: 11.5, fov: 40 }
+      ? { h: 17.5, b: 25.5, sx: 11.5, fov: tuning.camFov ?? 40 }
       : settings.cameraMode === 'tactical56'
-        ? { h: 56.0, b: 38.0, sx: 16.0, fov: 39 }
-        : { h: 35.5, b: 37.5, sx: 16.5, fov: 40 }; // Default ~44° Elevated Wide Tactical View!
+        ? { h: 56.0, b: 38.0, sx: 16.0, fov: Math.max(32, (tuning.camFov ?? 40) - 1) }
+        : { h: tuning.camHeight ?? 35.5, b: tuning.camDist ?? 37.5, sx: 16.5, fov: tuning.camFov ?? 40 }; // Default ~44° Elevated Wide Tactical View!
     const zoomScale = (1.0 - cam.zoomPunch * 0.22) * pullMul;
     desiredPosX = cam.x + camPreset.sx * zoomScale + cam.shakeX;
     desiredPosY = camPreset.h * zoomScale + (player ? player.y * 0.45 : 0);
@@ -3835,11 +3854,13 @@ function drawMechGLB(m) {
     : m.iaidoCharging
       ? evalIaidoChargePose(m.iaidoCharge, time)
       : null;
+  const isStaggered = m.staggeredT > 0;
+  const stagTwitch = isStaggered ? Math.sin(time * 44 + (m.id || 0)) * 0.035 : 0;
   const sq = clamp(m.squat || 0, 0, 1.15);
-  const squatDrop = -sq * 0.32;
+  const squatDrop = -sq * 0.32 - (isStaggered ? (tuning.staggerDrop ?? 0.44) : 0);
   const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK;
-  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK;
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? (tuning.staggerPitch ?? 0.38) : 0);
+  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK + stagTwitch;
 
   mat4Identity(mRoot);
   mat4Translate(mRoot, mRoot, m.x, Math.max(0.04, m.y - 0.72 + squatDrop + (meleePose ? meleePose.yOff : 0)) + hoverFloat, m.z);
@@ -3855,7 +3876,13 @@ function drawMechGLB(m) {
   let wristYaw = 0, wristPitch = 0;
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
 
-  if (meleePose) {
+  if (isStaggered) {
+    // HIGH-CRAFT KNEELING STAGGER POSE: slumped torso, limp drooping weapon arm, sagging shield!
+    meleeTorsoYaw = stagTwitch * 2.2;
+    armPitch = tuning.staggerArmDroop ?? 0.42; armYaw = -0.32; armRoll = 0.24;
+    wristPitch = 0.35; wristYaw = -0.15;
+    shPitch = 0.38; shYaw = 0.28; shRoll = -0.22;
+  } else if (meleePose) {
     meleeTorsoYaw = meleePose.torsoYaw;
     armPitch = meleePose.armPitch; armYaw = meleePose.armYaw; armRoll = meleePose.armRoll;
     wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
@@ -3903,7 +3930,12 @@ function drawMechGLB(m) {
   mat4Translate(mTorso, mTorso, 0, -1.42, 0.03);
 
   let legAngWpn = 0, legAngShd = 0, kneeAngWpn = 0, kneeAngShd = 0;
-  if (meleePose) {
+  if (isStaggered) {
+    // Deep kneeling stagger stance (one knee folded sharply down!)
+    const sKnee = tuning.staggerKnee ?? 1.05;
+    legAngWpn = -0.62; legAngShd = -0.44;
+    kneeAngWpn = sKnee; kneeAngShd = sKnee * 0.88;
+  } else if (meleePose) {
     legAngWpn = meleePose.legAngWpn; legAngShd = meleePose.legAngShd;
     kneeAngWpn = meleePose.kneeAngWpn ?? 0.34;
     kneeAngShd = meleePose.kneeAngShd ?? 0.38;
@@ -3949,10 +3981,10 @@ function drawMechGLB(m) {
     legAngWpn, legAngShd, kneeAngWpn, kneeAngShd,
     legSplay: Math.abs(effBank) * 0.24 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + (meleePose ? meleePose.legSplay : 0),
     headYaw: clamp(-meleeTorsoYaw * 0.45, -0.35, 0.35),
-    headPitch: clamp(-effPitch * 0.35, -0.24, 0.24),
+    headPitch: isStaggered ? (tuning.staggerHeadPitch ?? 0.44) : clamp(-effPitch * 0.35, -0.24, 0.24),
     plumeSway: Math.sin(time * 4.8) * 0.08,
     plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
-    wingFlare: 0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48,
+    wingFlare: isStaggered ? 0.02 : (0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48),
     wingDrift: 0,
     armPitch, armYaw, armRoll,
     wristYaw: useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw,
@@ -4654,7 +4686,7 @@ function render() {
 
   engine.endSceneAndPost({
     pixelate: false, chroma: chroma * 0.55, flash: screenFlash * 0.48, slowMo: slowMo > 0 ? 0.5 : 0, time,
-    bloomScale: settings.visualStyle === 'hardcore' ? 0.11 : 0.14,
+    bloomScale: tuning.bloomScale ?? (settings.visualStyle === 'hardcore' ? 0.11 : 0.14),
     shockwaves: projShocks,
   });
 }
@@ -4869,6 +4901,9 @@ function renderHud() {
   drawCombatDemoHud(hudCtx, viewW, viewH, {
     locked, boss, enemyMarkers, allyMarkers, enemyDroneMarkers, popups: screenPopups, time,
     visualStyle: settings.visualStyle,
+    inExecution: !!(player && player.meleeMove === 'execution' && player.meleeT > 0),
+    hideHudOnExec: !!tuning.hideHudOnExec,
+    reticleRadius: tuning.reticleRadius ?? 28,
     labyrinth: {
       roomIndex: curRoomHud?.roomNum || 1,
       roomName: curRoomHud?.name || '',
@@ -5153,7 +5188,8 @@ function frame(now) {
     if (hitstop <= 0) hitstopJitter = 0;
   } else {
     hitstopJitter = 0;
-    const scale = slowMo > 0 ? 0.34 : 1.0;
+    const isExecNow = player && player.meleeMove === 'execution' && player.meleeT > 0;
+    const scale = slowMo > 0 ? (isExecNow ? (tuning.execSlowMo ?? 0.26) : 0.34) : 1.0;
     if (slowMo > 0) slowMo = Math.max(0, slowMo - rawDt);
     const dt = rawDt * scale;
     time += dt;
@@ -5167,3 +5203,60 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// ─── TUNING LAB EMBED BRIDGE (`tuning-lab.html` live iframe integration!) ─────
+if (isLabEmbed) {
+  if (drawer) drawer.style.display = 'none';
+  labFreezeDummy = true;
+  // Spawn Boss right on the central altar in clean 28°/44° view so sliders show immediate visual results!
+  initBattle(false, 3);
+}
+
+window.addEventListener('message', (ev) => {
+  const msg = ev.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'set_tuning' && msg.tuning) {
+    tuning = { ...tuning, ...msg.tuning };
+    const boss = mechs.find((m) => m.alive && m.isBoss);
+    if (boss && msg.tuning.bossHp) boss.maxHp = msg.tuning.bossHp;
+    if (boss && msg.tuning.bossShield) boss.maxShield = msg.tuning.bossShield;
+  } else if (msg.type === 'set_camera' && msg.mode) {
+    settings.cameraMode = msg.mode;
+  } else if (msg.type === 'toggle_freeze') {
+    labFreezeDummy = !!msg.freeze;
+  } else if (msg.type === 'preview_stagger') {
+    let boss = mechs.find((m) => m.alive && m.isBoss);
+    if (!boss) { initBattle(false, 3); boss = mechs.find((m) => m.alive && m.isBoss); }
+    if (boss && player) {
+      lockedId = boss.id;
+      const yaw = Math.atan2(boss.x - player.x, boss.z - player.z);
+      player.x = boss.x - Math.sin(yaw) * 10.5;
+      player.z = boss.z - Math.cos(yaw) * 10.5;
+      player.y = Math.max(sampleGroundHeight(player.x, player.z, boss.y) + 0.85, boss.y);
+      boss.shield = 0;
+      boss.staggerMaxT = 8.0;
+      boss.staggeredT = 8.0; // Extended kneel window so user can inspect & tune pose sliders live!
+      boss.bossAct = null;
+      audio.staggerBreak();
+    }
+  } else if (msg.type === 'preview_exec') {
+    let boss = mechs.find((m) => m.alive && m.isBoss);
+    if (!boss) { initBattle(false, 3); boss = mechs.find((m) => m.alive && m.isBoss); }
+    if (boss && player) {
+      lockedId = boss.id;
+      const yaw = Math.atan2(boss.x - player.x, boss.z - player.z);
+      player.x = boss.x - Math.sin(yaw) * 9.5;
+      player.z = boss.z - Math.cos(yaw) * 9.5;
+      player.y = Math.max(sampleGroundHeight(player.x, player.z, boss.y) + 0.85, boss.y);
+      boss.shield = 0;
+      boss.hp = Math.max(boss.hp, boss.maxHp * 0.7);
+      boss.staggeredT = 4.0;
+      boss.bossAct = null;
+      triggerMelee(player, boss);
+    }
+  } else if (msg.type === 'preview_boss') {
+    initBattle(false, 3);
+  } else if (msg.type === 'preview_room1') {
+    initBattle(true, 1);
+  }
+});

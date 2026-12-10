@@ -60,13 +60,14 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 2. Un-locked Enemy Micro Corner Brackets (Video 00:06-00:18 style!)
-  for (const e of hud.enemyMarkers || []) {
-    const r = 17 * s;
-    const arm = 5 * s;
+  // 2. Un-locked Enemy Micro Corner Brackets (Hidden during Cinematic Execution!)
+  const hideForExec = !!(hud.inExecution && hud.hideHudOnExec);
+  if (!hideForExec) for (const e of hud.enemyMarkers || []) {
+    const r = 20 * s;
+    const arm = 4 * s;
     ctx.save();
-    ctx.strokeStyle = 'rgba(235, 240, 245, 0.45)';
-    ctx.lineWidth = 1.2 * s;
+    ctx.strokeStyle = 'rgba(235, 240, 245, 0.36)';
+    ctx.lineWidth = 1.1 * s;
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       ctx.beginPath();
       ctx.moveTo(e.x + sx * r, e.y + sy * (r - arm));
@@ -74,18 +75,15 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
       ctx.lineTo(e.x + sx * (r - arm), e.y + sy * r);
       ctx.stroke();
     }
-    // Tiny arc HP hugger + Cyan Energy Shield outer arc when shielded!
-    ctx.beginPath();
-    ctx.arc(e.x, e.y, r + 3 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.max(0, e.hpRatio));
-    ctx.strokeStyle = 'rgba(255, 118, 64, 0.78)';
-    ctx.lineWidth = 1.8 * s;
-    ctx.stroke();
+    // Ultra-slim overhead micro-bar cleanly ABOVE the mech (100% unobstructed mech body!)
+    const bw = 28 * s, bx = e.x - bw * 0.5, by = e.y - r - 7 * s;
+    ctx.fillStyle = 'rgba(8, 12, 18, 0.55)';
+    ctx.fillRect(bx, by, bw, 3 * s);
+    ctx.fillStyle = 'rgba(255, 118, 64, 0.85)';
+    ctx.fillRect(bx, by, bw * Math.max(0, e.hpRatio), 3 * s);
     if (e.hasShield && e.shieldRatio > 0) {
-      ctx.beginPath();
-      ctx.arc(e.x, e.y, r + 6 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.max(0, e.shieldRatio));
-      ctx.strokeStyle = 'rgba(72, 232, 255, 0.88)';
-      ctx.lineWidth = 2.0 * s;
-      ctx.stroke();
+      ctx.fillStyle = 'rgba(72, 232, 255, 0.90)';
+      ctx.fillRect(bx, by - 3 * s, bw * Math.max(0, e.shieldRatio), 2 * s);
     }
     ctx.restore();
   }
@@ -107,56 +105,19 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.restore();
   }
 
-  // 3. Primary Locked Target Reticle (Crisp HP Ring + Cyan Shield Ring + Inner Golden STAGGER Ring + Execution Callout!)
-  if (hud.locked) {
+  // 3. ZERO-OCCLUSION LOCKED TARGET RETICLE (Hollow Wide Corners + Overhead Micro-Bar — Mech Body 100% Visible!)
+  if (hud.locked && !hideForExec) {
     const lk = hud.locked;
     const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 18);
-    const r = (lk.staggered ? 24 + pulse * 2.5 : 21) * s;
-    const arm = 7 * s;
+    const baseR = hud.reticleRadius || 28;
+    const r = (lk.staggered ? baseR + 2 + pulse * 2.0 : baseR) * s;
+    const arm = 6 * s;
     ctx.save();
     ctx.translate(lk.x, lk.y);
 
-    // Outer circular HP ring
-    ctx.strokeStyle = 'rgba(255, 170, 72, 0.24)';
-    ctx.lineWidth = 2.0 * s;
-    ctx.beginPath(); ctx.arc(0, 0, r + 4 * s, 0, Math.PI * 2); ctx.stroke();
-
-    ctx.strokeStyle = lk.staggered ? '#ffe45e' : '#ff6842';
-    ctx.lineWidth = 2.4 * s;
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 4 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.max(0, lk.hpRatio));
-    ctx.stroke();
-
-    // Outermost Cyan-Blue Energy Shield Ring (when enemy shield is active!)
-    if (lk.hasShield && lk.shieldRatio > 0) {
-      ctx.strokeStyle = 'rgba(72, 232, 255, 0.24)';
-      ctx.lineWidth = 2.4 * s;
-      ctx.beginPath(); ctx.arc(0, 0, r + 8.5 * s, 0, Math.PI * 2); ctx.stroke();
-
-      ctx.strokeStyle = '#48e8ff';
-      ctx.lineWidth = 2.8 * s;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 8.5 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.max(0, lk.shieldRatio));
-      ctx.stroke();
-    }
-
-    // Inner Golden STAGGER / ACS Overload Ring
-    const stag = Math.max(0, Math.min(1, lk.staggerRatio || 0));
-    if (stag > 0.01 || lk.staggered) {
-      ctx.strokeStyle = 'rgba(255, 224, 90, 0.20)';
-      ctx.lineWidth = 2.4 * s;
-      ctx.beginPath(); ctx.arc(0, 0, r - 3.5 * s, 0, Math.PI * 2); ctx.stroke();
-
-      ctx.strokeStyle = lk.staggered ? (pulse > 0.45 ? '#fff28a' : '#ff9b24') : '#ffd54a';
-      ctx.lineWidth = (lk.staggered ? 3.2 : 2.4) * s;
-      ctx.beginPath();
-      ctx.arc(0, 0, r - 3.5 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * stag);
-      ctx.stroke();
-    }
-
-    // Crisp outer brackets
-    ctx.strokeStyle = lk.staggered ? '#ffe866' : lk.hasShield ? '#7ef4ff' : 'rgba(255, 245, 232, 0.85)';
-    ctx.lineWidth = (lk.staggered ? 2.0 : 1.5) * s;
+    // Wide crisp 4-corner brackets OUTSIDE the mech silhouette (ZERO center rings covering the model!)
+    ctx.strokeStyle = lk.staggered ? '#ffe866' : lk.hasShield ? 'rgba(126, 244, 255, 0.85)' : 'rgba(255, 245, 232, 0.80)';
+    ctx.lineWidth = (lk.staggered ? 1.8 : 1.35) * s;
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       ctx.beginPath();
       ctx.moveTo(sx * r, sy * (r - arm));
@@ -164,29 +125,51 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
       ctx.lineTo(sx * (r - arm), sy * r);
       ctx.stroke();
     }
-    // Minimal altitude/distance/shield tag
-    ctx.font = `800 ${Math.round(9.5 * s)}px "SF Mono", "DIN Alternate", monospace`;
-    ctx.fillStyle = lk.staggered ? '#ffe866' : lk.hasShield ? '#7ef4ff' : 'rgba(255, 210, 148, 0.88)';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${lk.dist}m${lk.alt > 2 ? ` ▲${lk.alt}m` : ''}${lk.hasShield ? ' 🛡' : ''}`, r + 11 * s, -r * 0.4);
 
-    // Execution Prompt Pill directly below broken target!
+    // Ultra-slim overhead status micro-bars cleanly ABOVE the mech's head!
+    const bw = 42 * s, bx = -bw * 0.5, by = -r - 10 * s;
+    // Shield bar (top, 2.5px)
+    if (lk.hasShield && lk.shieldRatio > 0) {
+      ctx.fillStyle = 'rgba(10, 20, 30, 0.60)';
+      ctx.fillRect(bx, by - 4 * s, bw, 2.5 * s);
+      ctx.fillStyle = '#48e8ff';
+      ctx.fillRect(bx, by - 4 * s, bw * Math.max(0, lk.shieldRatio), 2.5 * s);
+    }
+    // HP bar (middle, 3.5px)
+    ctx.fillStyle = 'rgba(10, 14, 20, 0.65)';
+    ctx.fillRect(bx, by, bw, 3.5 * s);
+    ctx.fillStyle = lk.staggered ? '#ffe45e' : '#ff6842';
+    ctx.fillRect(bx, by, bw * Math.max(0, lk.hpRatio), 3.5 * s);
+    // Golden Stagger bar (bottom, 2px)
+    const stag = Math.max(0, Math.min(1, lk.staggerRatio || 0));
+    if (stag > 0.01 || lk.staggered) {
+      ctx.fillStyle = 'rgba(255, 224, 90, 0.22)';
+      ctx.fillRect(bx, by + 4.5 * s, bw, 2 * s);
+      ctx.fillStyle = lk.staggered ? (pulse > 0.45 ? '#fff28a' : '#ff9b24') : '#ffd54a';
+      ctx.fillRect(bx, by + 4.5 * s, bw * stag, 2 * s);
+    }
+
+    // Minimal distance tag off to top-right corner
+    ctx.font = `800 ${Math.round(9 * s)}px "SF Mono", "DIN Alternate", monospace`;
+    ctx.fillStyle = lk.staggered ? '#ffe866' : 'rgba(255, 218, 165, 0.80)';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${lk.dist}m`, r + 5 * s, -r + 5 * s);
+
+    // Compact Zero-Occlusion [J] Badge cleanly ABOVE overhead bars when staggered (never covers the kneeling mech!)
     if (lk.staggered) {
-      const txt = lk.canExecute
-        ? `⚡ [J] 破防处决 (${lk.staggerTimeLeft.toFixed(1)}s)`
-        : `⚡ STAGGER 靠近 [J] 处决 (${lk.staggerTimeLeft.toFixed(1)}s)`;
-      ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
-      const tw = ctx.measureText(txt).width + 14 * s;
-      const py = r + 15 * s;
-      ctx.fillStyle = lk.canExecute ? 'rgba(130, 42, 10, 0.90)' : 'rgba(34, 24, 8, 0.84)';
-      ctx.fillRect(-tw * 0.5, py - 9 * s, tw, 18 * s);
-      ctx.strokeStyle = lk.canExecute ? '#ffe45e' : 'rgba(255, 212, 84, 0.72)';
-      ctx.lineWidth = 1.4 * s;
-      ctx.strokeRect(-tw * 0.5, py - 9 * s, tw, 18 * s);
+      const py = by - (lk.hasShield ? 15 : 11) * s;
+      const pillTxt = lk.canExecute ? '[J]' : `⚡ ${lk.staggerTimeLeft.toFixed(1)}s`;
+      ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", sans-serif`;
+      const tw = ctx.measureText(pillTxt).width + 10 * s;
+      ctx.fillStyle = lk.canExecute ? 'rgba(145, 48, 10, 0.88)' : 'rgba(34, 24, 8, 0.78)';
+      ctx.fillRect(-tw * 0.5, py - 7 * s, tw, 14 * s);
+      ctx.strokeStyle = '#ffe45e';
+      ctx.lineWidth = 1.2 * s;
+      ctx.strokeRect(-tw * 0.5, py - 7 * s, tw, 14 * s);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = lk.canExecute ? '#fff6a8' : '#ffd86b';
-      ctx.fillText(txt, 0, py);
+      ctx.fillStyle = '#fff6a8';
+      ctx.fillText(pillTxt, 0, py);
     }
     ctx.restore();
   }

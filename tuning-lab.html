@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 全游戏参数调校工坊 (Tuning Lab)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #060a11; color: #e6f3fc;
+      font-family: "DIN Alternate", "SF Mono", "PingFang SC", ui-monospace, monospace;
+      display: flex;
+    }
+    /* Left 66% Live Interactive 3D Viewport */
+    .stage-wrap {
+      flex: 1; position: relative; display: flex; flex-direction: column;
+      border-right: 1px solid rgba(100, 239, 255, 0.25);
+    }
+    .stage-bar {
+      height: 46px; padding: 0 14px;
+      background: rgba(8, 14, 24, 0.96);
+      border-bottom: 1px solid rgba(100, 239, 255, 0.22);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: nowrap; overflow-x: auto;
+    }
+    .bar-group { display: flex; align-items: center; gap: 6px; }
+    .lab-badge {
+      font-size: 11px; font-weight: 900; letter-spacing: 1.4px; color: #7ef4ff;
+      padding-right: 8px; border-right: 1px solid rgba(255,255,255,0.16);
+      white-space: nowrap;
+    }
+    .s-btn {
+      background: rgba(16, 28, 42, 0.92);
+      border: 1px solid rgba(120, 175, 210, 0.35);
+      color: #dff4ff; font-family: inherit; font-size: 11px; font-weight: 800;
+      padding: 5px 10px; cursor: pointer; white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .s-btn:hover { background: rgba(30, 56, 80, 0.96); border-color: #7ef4ff; }
+    .s-btn.gold { border-color: #ffbe42; color: #ffe896; background: rgba(84, 46, 12, 0.85); }
+    .s-btn.red  { border-color: #ff6458; color: #ffd0ca; background: rgba(92, 22, 24, 0.88); }
+    .s-btn.on   { border-color: #52ffa8; color: #7effc4; background: rgba(14, 54, 40, 0.9); }
+    #preview-frame {
+      flex: 1; width: 100%; border: none; background: #05080e;
+    }
+    .stage-hint {
+      position: absolute; bottom: 10px; left: 12px; pointer-events: none;
+      background: rgba(6, 11, 18, 0.72); border: 1px solid rgba(100,239,255,0.22);
+      padding: 5px 10px; font-size: 10px; color: #9fc2d8;
+    }
+    .stage-hint b { color: #ffe498; }
+
+    /* Right 34% Parameter Control Studio */
+    .panel {
+      width: 420px; max-width: 38vw; height: 100%;
+      background: rgba(8, 13, 22, 0.98);
+      display: flex; flex-direction: column;
+    }
+    .panel-head {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid rgba(100, 239, 255, 0.22);
+    }
+    .panel-head h1 { font-size: 15px; font-weight: 900; letter-spacing: 1.2px; color: #7ef4ff; }
+    .panel-head p { font-size: 10.5px; color: #8cb2ca; margin-top: 3px; }
+    .tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
+      padding: 10px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .tab-btn {
+      padding: 6px 4px; cursor: pointer; font-family: inherit; font-size: 11px; font-weight: 900;
+      background: rgba(14, 22, 34, 0.9); border: 1px solid rgba(120, 170, 200, 0.25); color: #9fc2d8;
+    }
+    .tab-btn.active {
+      background: rgba(24, 62, 86, 0.95); border-color: #64efff; color: #ffffff;
+    }
+    .sliders {
+      flex: 1; overflow-y: auto; padding: 12px 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .sl-row {
+      background: rgba(12, 20, 32, 0.78);
+      border: 1px solid rgba(120, 170, 200, 0.16);
+      padding: 9px 11px;
+    }
+    .sl-top {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; color: #d8eefc; margin-bottom: 6px;
+    }
+    .sl-val {
+      font-weight: 900; color: #ffe48a; min-width: 48px; text-align: right;
+    }
+    input[type="range"] {
+      width: 100%; accent-color: #64efff; cursor: pointer;
+    }
+    .panel-foot {
+      padding: 12px 14px; border-top: 1px solid rgba(100, 239, 255, 0.22);
+      display: flex; flex-direction: column; gap: 7px;
+      background: rgba(6, 10, 18, 0.95);
+    }
+    .foot-row { display: flex; gap: 7px; }
+    .f-btn {
+      flex: 1; padding: 8px 10px; cursor: pointer; font-family: inherit;
+      font-size: 11.5px; font-weight: 900; text-align: center; text-decoration: none;
+      background: rgba(18, 30, 46, 0.95); border: 1px solid rgba(120, 175, 210, 0.40); color: #dff4ff;
+    }
+    .f-btn:hover { background: rgba(30, 56, 82, 0.98); border-color: #7ef4ff; }
+    .f-btn.primary {
+      background: linear-gradient(90deg, #107868, #1fa87a); border-color: #6effc8; color: #fff;
+    }
+    .f-btn.launch {
+      background: linear-gradient(90deg, #d42b42, #f28220); border-color: #ffd88a; color: #fff;
+    }
+    #toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: rgba(12, 46, 36, 0.95); border: 1px solid #52ffa8; color: #b8ffdc;
+      padding: 8px 16px; font-size: 12px; font-weight: 900; display: none; z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap">
+    <div class="stage-bar">
+      <div class="bar-group">
+        <span class="lab-badge">TUNING LAB // 实时演武场</span>
+        <button class="s-btn gold" id="act-stagger">🧎 定格破防跪地 (8s)</button>
+        <button class="s-btn red"  id="act-exec">⚔ 慢放处决演示</button>
+        <button class="s-btn on"   id="act-freeze">🧊 敌机木桩: 开</button>
+        <button class="s-btn"      id="act-boss">↺ 重置 Boss</button>
+      </div>
+      <div class="bar-group">
+        <button class="s-btn" data-cam="side38">44°</button>
+        <button class="s-btn" data-cam="tactical56">56°</button>
+        <button class="s-btn" data-cam="exvs">EXVS</button>
+        <button class="s-btn" data-cam="close28">28°近景</button>
+      </div>
+    </div>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1"></iframe>
+    <div class="stage-hint">
+      点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h1>全游戏参数调校工坊</h1>
+      <p>拖动滑块当毫秒实时生效 · 保存后自动同步到正式夜战模式</p>
+    </div>
+    <div class="tabs" id="tabs"></div>
+    <div class="sliders" id="sliders"></div>
+    <div class="panel-foot">
+      <div class="foot-row">
+        <button class="f-btn primary" id="btn-save">💾 保存并同步正式游戏</button>
+        <button class="f-btn" id="btn-reset">↺ 恢复默认</button>
+      </div>
+      <div class="foot-row">
+        <button class="f-btn" id="btn-copy">📋 复制参数 JSON</button>
+        <a class="f-btn launch" href="./combat-demo.html">▶ 进入正式战场</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast">已保存参数并同步到正式游戏！</div>
+
+  <script type="module">
+    import { TUNING_GROUPS, loadTuning, saveTuning, resetTuning } from './src/game-config.js';
+
+    const iframe = document.getElementById('preview-frame');
+    const tabsEl = document.getElementById('tabs');
+    const slidersEl = document.getElementById('sliders');
+    const toastEl = document.getElementById('toast');
+
+    let cfg = loadTuning();
+    let activeGroup = TUNING_GROUPS[0].id;
+    let frozen = true;
+
+    function post(msg) {
+      if (iframe.contentWindow) iframe.contentWindow.postMessage(msg, '*');
+    }
+    function showToast(txt) {
+      toastEl.textContent = txt;
+      toastEl.style.display = 'block';
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => { toastEl.style.display = 'none'; }, 2200);
+    }
+
+    function renderTabs() {
+      tabsEl.innerHTML = '';
+      for (const g of TUNING_GROUPS) {
+        const b = document.createElement('button');
+        b.className = `tab-btn${g.id === activeGroup ? ' active' : ''}`;
+        b.textContent = `${g.icon} ${g.label}`;
+        b.onclick = () => { activeGroup = g.id; renderTabs(); renderSliders(); };
+        tabsEl.appendChild(b);
+      }
+    }
+
+    function renderSliders() {
+      slidersEl.innerHTML = '';
+      const group = TUNING_GROUPS.find((g) => g.id === activeGroup) || TUNING_GROUPS[0];
+      for (const it of group.items) {
+        const row = document.createElement('div');
+        row.className = 'sl-row';
+        const v = Number(cfg[it.key]);
+        const dec = it.step < 0.1 ? 2 : it.step < 1 ? 1 : 0;
+        row.innerHTML = `
+          <div class="sl-top">
+            <span>${it.label}</span>
+            <span class="sl-val" id="v-${it.key}">${v.toFixed(dec)}</span>
+          </div>
+          <input type="range" min="${it.min}" max="${it.max}" step="${it.step}" value="${v}" />
+        `;
+        const inp = row.querySelector('input');
+        const valSpan = row.querySelector('.sl-val');
+        inp.addEventListener('input', () => {
+          const nv = parseFloat(inp.value);
+          cfg[it.key] = nv;
+          valSpan.textContent = nv.toFixed(dec);
+          post({ type: 'set_tuning', tuning: cfg });
+        });
+        slidersEl.appendChild(row);
+      }
+    }
+
+    iframe.addEventListener('load', () => {
+      post({ type: 'set_tuning', tuning: cfg });
+      post({ type: 'toggle_freeze', freeze: frozen });
+    });
+
+    document.getElementById('act-stagger').onclick = () => {
+      post({ type: 'set_camera', mode: 'close28' });
+      post({ type: 'preview_stagger' });
+    };
+    document.getElementById('act-exec').onclick = () => {
+      post({ type: 'preview_exec' });
+    };
+    document.getElementById('act-boss').onclick = () => {
+      post({ type: 'preview_boss' });
+    };
+    const btnFreeze = document.getElementById('act-freeze');
+    btnFreeze.onclick = () => {
+      frozen = !frozen;
+      btnFreeze.textContent = frozen ? '🧊 敌机木桩: 开' : '🔥 敌机木桩: 关 (活体)';
+      btnFreeze.classList.toggle('on', frozen);
+      post({ type: 'toggle_freeze', freeze: frozen });
+    };
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.onclick = () => post({ type: 'set_camera', mode: btn.dataset.cam });
+    });
+
+    document.getElementById('btn-save').onclick = () => {
+      cfg = saveTuning(cfg);
+      post({ type: 'set_tuning', tuning: cfg });
+      showToast('💾 已保存！正式战场已同步最新参数');
+    };
+    document.getElementById('btn-reset').onclick = () => {
+      cfg = resetTuning();
+      renderSliders();
+      post({ type: 'set_tuning', tuning: cfg });
+      showToast('↺ 已恢复默认参数');
+    };
+    document.getElementById('btn-copy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(cfg, null, 2));
+        showToast('📋 参数 JSON 已复制到剪贴板');
+      } catch {
+        showToast('复制失败，请检查浏览器权限');
+      }
+    };
+
+    renderTabs();
+    renderSliders();
+  </script>
+</body>
+</html>
