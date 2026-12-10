@@ -2,23 +2,23 @@
 // & Shared 4-Channel PBR Mecha + 13-Weapon SD Evolution Pack Renderer (with Elemental Enchantment Ignition!).
 
 import { loadGLB } from './glb-loader.js';
-import { mat4Create, mat4Translate, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js';
+import { mat4Create, mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=shd1';
 
 export const LOADOUT_STORAGE_KEY = 'sdg_hq_loadout_v2';
 
 export const MODULAR_SLOTS = [
-  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }] },
-  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }] },
-  { id: 'torso',     label: '核心胸甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜胸甲', cls: 'crimson' }] },
-  { id: 'pelvis',    label: '腰胯裙甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜裙甲', cls: 'crimson' }] },
-  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }] },
-  { id: 'arms',      label: '双臂手甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战臂', cls: 'crimson' }] },
-  { id: 'legs',      label: '大腿护甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜腿甲', cls: 'crimson' }] },
-  { id: 'boots',     label: '战靴脚甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战靴', cls: 'crimson' }] },
-  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }] },
-  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }] },
-  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }] },
+  { id: 'head',      label: '头部战盔', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战盔', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盔', cls: 'shadow' }] },
+  { id: 'plumes',    label: '头盔双翎', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜双翎', cls: 'crimson' }, { id: 'shadow', name: '暗影通讯天线', cls: 'shadow' }] },
+  { id: 'torso',     label: '核心胸甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜胸甲', cls: 'crimson' }, { id: 'shadow', name: '暗影隐身胸', cls: 'shadow' }] },
+  { id: 'pelvis',    label: '腰胯裙甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜裙甲', cls: 'crimson' }, { id: 'shadow', name: '暗影战术裙', cls: 'shadow' }] },
+  { id: 'pauldrons', label: '双肩重甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜龙肩', cls: 'crimson' }, { id: 'shadow', name: '暗影狙击盾肩', cls: 'shadow' }] },
+  { id: 'arms',      label: '双臂手甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战臂', cls: 'crimson' }, { id: 'shadow', name: '暗影战术臂', cls: 'shadow' }] },
+  { id: 'legs',      label: '大腿护甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜腿甲', cls: 'crimson' }, { id: 'shadow', name: '暗影机动腿', cls: 'shadow' }] },
+  { id: 'boots',     label: '战靴脚甲', options: [{ id: 'white_sd', name: '白甲素体' }, { id: 'crimson', name: '赤曜战靴', cls: 'crimson' }, { id: 'shadow', name: '暗影静音靴', cls: 'shadow' }] },
+  { id: 'backpack',  label: '推进背包', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜背包', cls: 'crimson' }, { id: 'shadow', name: '暗影迷彩包', cls: 'shadow' }] },
+  { id: 'wings',     label: '背部晶翼', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜晶翼', cls: 'crimson' }, { id: 'shadow', name: '暗影隐匿折翼', cls: 'shadow' }] },
+  { id: 'shield',    label: '左手盾甲', options: [{ id: 'none', name: '无' }, { id: 'crimson', name: '赤曜臂盾', cls: 'crimson' }, { id: 'shadow', name: '暗影折叠臂盾', cls: 'shadow' }] },
   { id: 'weapon',    label: '右手武装', options: [] }, // Rendered via dedicated Armory Weapon Evolution Selector!
 ];
 
@@ -186,6 +186,20 @@ export function computeLoadoutStats(build = DEFAULT_BUILD) {
   if (build.shield === 'crimson')    { crimsonCount++; armorMit += 0.10; empCdMul -= 0.22; }
   if (build.meleeId === 'crimson' || build.weapon === 'crimson') { crimsonCount++; }
 
+  // Shadow Sniper stealth-recon bonuses (high crit/ranged precision + stealth dash agility!)
+  let shadowCount = 0;
+  if (build.head === 'shadow')      { shadowCount++; rangedDmgMul += 0.14; }
+  if (build.plumes === 'shadow')    { shadowCount++; rangedDmgMul += 0.06; boostRegenMul += 0.10; }
+  if (build.torso === 'shadow')     { shadowCount++; maxHp += 120; speedMul += 0.05; }
+  if (build.pelvis === 'shadow')    { shadowCount++; speedMul += 0.05; }
+  if (build.pauldrons === 'shadow') { shadowCount++; armorMit += 0.06; rangedDmgMul += 0.08; }
+  if (build.arms === 'shadow')      { shadowCount++; rangedDmgMul += 0.10; }
+  if (build.legs === 'shadow')      { shadowCount++; speedMul += 0.08; maxBoost += 18; }
+  if (build.boots === 'shadow')     { shadowCount++; speedMul += 0.07; }
+  if (build.backpack === 'shadow')  { shadowCount++; maxBoost += 28; speedMul += 0.10; }
+  if (build.wings === 'shadow')     { shadowCount++; maxBoost += 24; boostRegenMul += 0.22; }
+  if (build.shield === 'shadow')    { shadowCount++; armorMit += 0.08; empCdMul -= 0.15; }
+
   const rSpec = SD_WEAPON_CATALOG[build.rifleId] || SD_WEAPON_CATALOG.rifle_01;
   const cSpec = SD_WEAPON_CATALOG[build.cannonId] || SD_WEAPON_CATALOG.cannon_01;
   const mSpec = SD_WEAPON_CATALOG[build.meleeId] || SD_WEAPON_CATALOG.saber_01;
@@ -226,6 +240,12 @@ export function hexToLinearRgb(hex) {
 
 function classifyMechaChannel(kitKey, nodeName, matName) {
   const n = (matName || '').toLowerCase();
+  if (kitKey === 'shadow') {
+    if (n.includes('glow') || n.includes('glass')) return 'glow';
+    if (n.includes('obsidian')) return 'primary';
+    if (n.includes('titanium') || n.includes('steel')) return 'secondary';
+    return 'frame';
+  }
   if (kitKey === 'white_sd') {
     if (n === 'cyan') return 'glow';
     if (n === 'white' || n === 'ivory') return 'primary';
@@ -247,11 +267,32 @@ function classifyMechaChannel(kitKey, nodeName, matName) {
 // mats: [graphite, dark, ivory, orange, edge, blade, glow]
 function classifySDWeaponChannel(matName) {
   const n = (matName || '').toLowerCase();
-  if (n === 'glow') return 'glow';
+  if (n.includes('glow')) return 'glow';
   if (n === 'blade') return 'blade';
-  if (n === 'ivory' || n === 'white') return 'primary';
-  if (n === 'orange' || n === 'edge') return 'secondary';
-  return 'frame'; // graphite, dark
+  if (n === 'ivory' || n === 'white' || n.includes('obsidian')) return 'primary';
+  if (n === 'orange' || n === 'edge' || n.includes('titanium') || n.includes('steel')) return 'secondary';
+  return 'frame'; // graphite, dark, M_frame
+}
+
+function classifyShadowNodeToPart(nodeName) {
+  const n = (nodeName || '').toLowerCase();
+  if (n === 'head') return 'head';
+  if (n === 'plumes') return 'plumeL';
+  if (n === 'torso') return 'torso';
+  if (n === 'pelvis') return 'pelvis';
+  if (n === 'pauldron_r') return 'pauldronWpn';
+  if (n === 'pauldron_l') return 'pauldronShd';
+  if (n.startsWith('arm_r')) return 'armWpn';
+  if (n.startsWith('arm_l')) return 'armShd';
+  if (n.startsWith('leg_r')) return 'legWpn';
+  if (n.startsWith('leg_l')) return 'legShd';
+  if (n === 'boot_r') return 'bootWpn';
+  if (n === 'boot_l') return 'bootShd';
+  if (n === 'backpack') return 'backpack';
+  if (n === 'wing_r') return 'wingWpn';
+  if (n === 'wing_l') return 'wingShd';
+  if (n === 'shield') return 'shield';
+  return 'torso';
 }
 
 function classifyNodeToPart(nodeName) {
@@ -280,7 +321,9 @@ function classifyNodeToPart(nodeName) {
 }
 
 export function createHQMechaRenderer(gl) {
-  const kits = { white_sd: null, crimson: null };
+  const kits = { white_sd: null, crimson: null, shadow: null };
+  const SHADOW_NORM_SCALE = 3.245 / 2.471; // Exact canonical normalization to match white_sd height (3.245m)!
+  const _mShadowNorm = mat4Create();
   const weaponCache = new Map();
   const weaponPromises = new Map();
   let ready = false;
@@ -325,17 +368,29 @@ export function createHQMechaRenderer(gl) {
         return m;
       },
     }),
+    loadGLB(gl, './assets/models/shadow-sniper.glb', {
+      classify(_g, nodeName, matName) {
+        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('shadow', nodeName, matName)}`;
+      },
+      mapMaterial(matName, m) {
+        const n = (matName || '').toLowerCase();
+        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.35) };
+        return m;
+      },
+    }).catch(() => null),
     ensureWeaponLoaded('rifle_01'),
     ensureWeaponLoaded('rifle_02'),
     ensureWeaponLoaded('rifle_03'),
+    ensureWeaponLoaded('shadow_sniper'),
     ensureWeaponLoaded('cannon_01'),
     ensureWeaponLoaded('cannon_03'),
     ensureWeaponLoaded('saber_01'),
     ensureWeaponLoaded('saber_02'),
     ensureWeaponLoaded('long_saber'),
-  ]).then(([wsd, crm]) => {
+  ]).then(([wsd, crm, shd]) => {
     kits.white_sd = wsd;
     kits.crimson = crm;
+    kits.shadow = shd;
     ready = true;
     return true;
   });
@@ -445,7 +500,12 @@ export function createHQMechaRenderer(gl) {
       if (rx) mat4RotateX(_mPart, _mPart, rx);
       if (rz) mat4RotateZ(_mPart, _mPart, rz);
       mat4Translate(_mPart, _mPart, -px, -py, -pz);
-      drawBucketGroup(engine, kit.groups, partKey, slotId, _mPart, colors, hitFlash, sf(slotId), 'none', timeSec);
+      if (kitKey === 'shadow') {
+        mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE);
+        drawBucketGroup(engine, kit.groups, partKey, slotId, _mShadowNorm, colors, hitFlash, sf(slotId), 'none', timeSec);
+      } else {
+        drawBucketGroup(engine, kit.groups, partKey, slotId, _mPart, colors, hitFlash, sf(slotId), 'none', timeSec);
+      }
     };
 
     engine.beginPBRMeshes();
@@ -475,18 +535,18 @@ export function createHQMechaRenderer(gl) {
     // 2. Torso, Head & Plumes
     drawPart(mTorso, b.torso, 'torso', 'torso', 0, 1.42, -0.03, 0, 0, 0, 0, 0.08, 0);
     drawPart(mTorso, b.head, 'head', 'head', 0, 2.03, -0.02, headPitch, headYaw, 0, 0, 0.72, 0);
-    if (b.plumes === 'crimson') {
-      drawPart(mTorso, 'crimson', 'plumeL', 'plumes', -0.42, 3.12, -0.06, plumePitch, headYaw * 0.5, -plumeSway, -0.52, 1.25, -0.20);
-      drawPart(mTorso, 'crimson', 'plumeR', 'plumes',  0.42, 3.12, -0.06, plumePitch, headYaw * 0.5,  plumeSway,  0.52, 1.25, -0.20);
+    if (b.plumes && b.plumes !== 'none') {
+      drawPart(mTorso, b.plumes, 'plumeL', 'plumes', -0.42, 3.12, -0.06, plumePitch, headYaw * 0.5, -plumeSway, -0.52, 1.25, -0.20);
+      drawPart(mTorso, b.plumes, 'plumeR', 'plumes',  0.42, 3.12, -0.06, plumePitch, headYaw * 0.5,  plumeSway,  0.52, 1.25, -0.20);
     }
 
     // 3. Backpack & Wings
-    if (b.backpack === 'crimson') {
-      drawPart(mTorso, 'crimson', 'backpack', 'backpack', 0, 1.74, -0.62, 0, 0, 0, 0, 0.16, -0.82);
+    if (b.backpack && b.backpack !== 'none') {
+      drawPart(mTorso, b.backpack, 'backpack', 'backpack', 0, 1.74, -0.62, 0, 0, 0, 0, 0.16, -0.82);
     }
-    if (b.wings === 'crimson') {
-      drawPart(mTorso, 'crimson', 'wingWpn', 'wings', -0.48, 1.82, -0.64, 0.06 * wingFlare, -wingFlare,  wingFlare * 0.28 + wingDrift, -0.85, 0.38, -1.25);
-      drawPart(mTorso, 'crimson', 'wingShd', 'wings',  0.48, 1.82, -0.64, 0.06 * wingFlare,  wingFlare, -wingFlare * 0.28 + wingDrift,  0.85, 0.38, -1.25);
+    if (b.wings && b.wings !== 'none') {
+      drawPart(mTorso, b.wings, 'wingWpn', 'wings', -0.48, 1.82, -0.64, 0.06 * wingFlare, -wingFlare,  wingFlare * 0.28 + wingDrift, -0.85, 0.38, -1.25);
+      drawPart(mTorso, b.wings, 'wingShd', 'wings',  0.48, 1.82, -0.64, 0.06 * wingFlare,  wingFlare, -wingFlare * 0.28 + wingDrift,  0.85, 0.38, -1.25);
     }
 
     // 4. Right Arm + Independent Pauldron + Exact Hand-Grip Weapon
@@ -497,13 +557,21 @@ export function createHQMechaRenderer(gl) {
     if (armRoll) mat4RotateZ(_mArm, _mArm, armRoll);
     mat4Translate(_mArm, _mArm, -sx, -sy, -sz);
 
-    if (kits[b.arms]) drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', _mArm, colors, hitFlash, sf('arms'), 'none', timeSec);
+    if (kits[b.arms]) {
+      const armMat = b.arms === 'shadow'
+        ? (mat4Scale(_mShadowNorm, _mArm, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+        : _mArm;
+      drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', armMat, colors, hitFlash, sf('arms'), 'none', timeSec);
+    }
     if (kits[b.pauldrons]) {
       mat4Translate(_mPart, _mArm, -0.42 * e, 0.36 * e, 0);
-      drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', _mPart, colors, hitFlash, sf('pauldrons'), 'none', timeSec);
+      const pldMat = b.pauldrons === 'shadow'
+        ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+        : _mPart;
+      drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', pldMat, colors, hitFlash, sf('pauldrons'), 'none', timeSec);
     }
 
-    const [hx, hy, hz] = HAND_GRIP_PIVOT;
+    const [hx, hy, hz] = b.arms === 'shadow' ? [-0.90, 1.12, 0.08] : HAND_GRIP_PIVOT;
     mat4Translate(_mHand, _mArm, hx - 0.38 * e, hy, hz + 0.32 * e);
     if (wristYaw) mat4RotateY(_mHand, _mHand, wristYaw);
     if (wristPitch) mat4RotateX(_mHand, _mHand, wristPitch);
@@ -523,8 +591,8 @@ export function createHQMechaRenderer(gl) {
     // 5. Left Shield Arm + Independent Pauldron + Shield
     drawPart(mTorso, b.arms, 'armShd', 'arms', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 0.55, 0.08, 0);
     drawPart(mTorso, b.pauldrons, 'pauldronShd', 'pauldrons', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 0.96, 0.44, 0);
-    if (b.shield === 'crimson') {
-      drawPart(mTorso, 'crimson', 'shield', 'shield', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 1.15, 0.06, 0.28);
+    if (b.shield && b.shield !== 'none') {
+      drawPart(mTorso, b.shield, 'shield', 'shield', 0.84, 1.74, -0.04, shPitch, shYaw, shRoll, 1.15, 0.06, 0.28);
     }
 
     // 6. Stowed / Holstered Backup Weapons on Back X-Rack (Rifle Left + Cannon Right) & Left Hip Scabbard (Saber / 6.4m Odachi)!

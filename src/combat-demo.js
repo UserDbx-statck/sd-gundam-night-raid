@@ -19,11 +19,11 @@ import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=shd1';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js';
+} from './custom-loadout.js?v=shd1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js';
 
@@ -1408,7 +1408,8 @@ function fireAutocannon(shooter, target) {
     yaw = Math.atan2(lx, lz) + spread;
     pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
   }
-  const spd = tuning.rifleSpeed || 112;
+  const isShadowSniper = shooter.activeWpnId === 'shadow_sniper' || shooter.loadout?.build?.rifleId === 'shadow_sniper';
+  const spd = (tuning.rifleSpeed || 51) * (isShadowSniper ? 1.55 : 1.0);
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
     shooter.x + Math.sin(yaw) * 1.9 - Math.cos(yaw) * 0.95,
@@ -1433,12 +1434,16 @@ function fireAutocannon(shooter, target) {
   if (shooter.isPlayer) { const rRec = tuning.rifleRecoil ?? 1.15; shooter.vx -= fx * rRec; shooter.vz -= fz * rRec; }
 
   projectiles.push({
-    kind: 'tracer', team: shooter.team, owner: shooter, element: elId,
+    kind: 'tracer', team: shooter.team, owner: shooter, element: elId, isSniper: isShadowSniper,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
-    len: 3.1, width: 0.10, dmg: rDmg, stagger: 10 * (shooter.stats?.staggerMul || 1.0),
-    col: elId !== 'none' ? elCfg.projCol : (shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22]),
+    len: isShadowSniper ? 4.2 : 3.1, width: isShadowSniper ? 0.08 : 0.10, dmg: rDmg * (isShadowSniper ? 1.28 : 1.0), stagger: (isShadowSniper ? 22 : 10) * (shooter.stats?.staggerMul || 1.0),
+    col: isShadowSniper ? [0.22, 2.35, 1.95] : (elId !== 'none' ? elCfg.projCol : (shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22])),
     life: 1.95,
   });
+  if (isShadowSniper) {
+    // Shadow Sniper Signature VFX: miniature emerald-cyan supersonic muzzle shock-ring!
+    spawnShockwave(mx, my, mz, 2.6, 0.010, [0.22, 2.35, 1.95], 0.16, false, 0.55, false);
+  }
   // Physical 3D Tumbling Golden Brass Shell Casing bouncing off the sand + crisp white-gray gunsmoke!
   const sideX = -Math.cos(yaw), sideZ = Math.sin(yaw);
   if (debris.length < 140) {
@@ -2496,6 +2501,13 @@ function stepPlayer(dt) {
       player.moveYaw = player.boostDir < 0 ? player.aimYaw : Math.atan2(dx, dz);
       if (!didJustEvade) audio.boostDash();
 
+      // SHADOW SNIPER SIGNATURE VFX: Optical Camo Stealth Dash when Shadow Backpack or Wings equipped!
+      const hasShadowStealth = player.loadout?.build?.backpack === 'shadow' || player.loadout?.build?.wings === 'shadow';
+      if (hasShadowStealth) {
+        player.stealthT = 0.44;
+        spawnAfterimage(player, [0.16, 2.25, 1.85], 0.42);
+      }
+
       if (player.boostDir < 0) {
         player.brakeT = 0.32;
         spawnSparks(player.x + Math.sin(player.aimYaw) * 1.1, player.y + 1.2, player.z + Math.cos(player.aimYaw) * 1.1, 8, [2.4, 1.5, 0.55], 16);
@@ -3062,6 +3074,7 @@ function stepSimulation(dt) {
   if (lab.evadeBadgeT > 0) lab.evadeBadgeT = Math.max(0, lab.evadeBadgeT - dt);
   if (lab.parryBadgeT > 0) lab.parryBadgeT = Math.max(0, lab.parryBadgeT - dt);
   for (const m of mechs) {
+    if (m.stealthT > 0) m.stealthT = Math.max(0, m.stealthT - dt);
     if (m.flinchT > 0) m.flinchT = Math.max(0, m.flinchT - dt);
     if (m.parryWinT > 0) m.parryWinT = Math.max(0, m.parryWinT - dt);
     if (m.evadeBuffT > 0) m.evadeBuffT = Math.max(0, m.evadeBuffT - dt);
@@ -4019,9 +4032,16 @@ function drawMechGLB(m) {
     shYaw, shPitch, shRoll,
   };
 
+  const stealthActive = (m.stealthT || 0) > 0;
   hqRenderer.drawHQMecha(
     engine, assets, mRoot, mTorso, b, m.loadout?.colors, anim,
-    { hitFlash: m.flashT > 0 ? 0.34 : 0.0, element: b?.element || 'none', time }
+    {
+      hitFlash: m.flashT > 0 ? 0.34 : 0.0,
+      element: b?.element || 'none',
+      time,
+      alpha: stealthActive ? 0.36 : 1.0,
+      ghostTint: stealthActive ? [0.22, 1.95, 1.75] : null,
+    }
   );
   if (!m.handMat) m.handMat = new Float32Array(16);
   m.handMat.set(_cdHandMat);
@@ -4603,6 +4623,14 @@ function render() {
         [p1[0] + cx, p1[1] + cy, p1[2] + cz], [p0[0] + cx, p0[1] + cy, p0[2] + cz],
         2.3, 2.3, 2.5, a * 0.92
       );
+    }
+  }
+  // SHADOW SNIPER HELMET SIGNATURE VFX: Razor-thin emerald-cyan tactical targeting laser sight to locked target!
+  if (player && player.alive && player.loadout?.build?.head === 'shadow') {
+    const lkTgt = getLockedTargetForPlayer();
+    if (lkTgt && lkTgt.alive) {
+      const [lx0, ly0, lz0] = player.muzzlePos || [player.x, player.y + 1.5, player.z];
+      pushBeamQuad(lx0, ly0, lz0, lkTgt.x, lkTgt.y + 1.25, lkTgt.z, 0.045, 0.18, 2.35, 1.95, 0.48);
     }
   }
   // Enemy Drone 0.45s Thin Red Laser Sight Telegraph!

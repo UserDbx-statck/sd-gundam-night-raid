@@ -32,6 +32,13 @@ export const SD_WEAPON_CATALOG = {
     glowBounds: [[-0.165, 0.097, 0.255], [0.165, 0.261, 2.50]],
     dmgMul: 1.55, rateMul: 1.18,
   },
+  shadow_sniper: {
+    id: 'shadow_sniper', file: './assets/models/weapons/shadow_sniper_rifle.glb',
+    name: '暗影狙击 · 消音磁轨长狙 (3.16m)', short: '暗影长狙', family: 'rifle', tier: 4, tierLabel: '暗影特装', rarity: 'legendary',
+    tipZ: 2.58, muzzleLocal: [0, 0.20, 2.58],
+    glowBounds: [[-0.08, 0.12, 0.20], [0.08, 0.28, 2.52]],
+    dmgMul: 1.72, rateMul: 0.92, sniperVfx: true,
+  },
 
   // ── 重炮进阶线 (Giant-Scale Heavy Cannon T1 1.65m -> T4 3.40m = 1.05× Mech Height!) ──
   cannon_01: {

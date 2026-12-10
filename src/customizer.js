@@ -12,13 +12,13 @@ import { createSDAssets } from './sd-models.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
-} from './weapon-pack.js';
+} from './weapon-pack.js?v=shd1';
 import {
   MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS,
   makeEmptyColors, makeUniformColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js';
+} from './custom-loadout.js?v=shd1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -94,6 +94,10 @@ const PRESETS = {
   },
   full_crimson: {
     build: { head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson', pauldrons: 'crimson', arms: 'crimson', legs: 'crimson', boots: 'crimson', backpack: 'crimson', wings: 'crimson', shield: 'crimson', weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson', element: 'fire' },
+    uniformPaint: null,
+  },
+  full_shadow: {
+    build: { head: 'shadow', plumes: 'shadow', torso: 'shadow', pelvis: 'shadow', pauldrons: 'shadow', arms: 'shadow', legs: 'shadow', boots: 'shadow', backpack: 'shadow', wings: 'shadow', shield: 'shadow', weapon: 'shadow_sniper', rifleId: 'shadow_sniper', cannonId: 'cannon_03', meleeId: 'saber_03', element: 'none' },
     uniformPaint: null,
   },
 };
@@ -581,7 +585,7 @@ function renderArmoryCard() {
   fillRow('wpn-rifle-opts',  [['rifle_01', 'I'], ['rifle_02', 'II'], ['rifle_03', 'III'], ['rifle_04', 'IV 传说']]);
   fillRow('wpn-cannon-opts', [['cannon_01', 'I'], ['cannon_02', 'II'], ['cannon_03', 'III'], ['cannon_04', 'IV 传说']]);
   fillRow('wpn-saber-opts',  [['saber_01', 'I'], ['saber_02', 'II'], ['saber_03', 'III'], ['saber_04', 'IV'], ['long_saber', '超长太刀']]);
-  fillRow('wpn-special-opts', [['crimson', '赤曜·方天画戟', 'crimson'], ['none', '空拳']]);
+  fillRow('wpn-special-opts', [['shadow_sniper', '暗影·消音长狙', 'shadow'], ['crimson', '赤曜·方天画戟', 'crimson'], ['none', '空拳']]);
 
   const elCfg = WEAPON_ELEMENTS[state.build.element || 'none'] || WEAPON_ELEMENTS.none;
   document.getElementById('elem-desc').textContent = elCfg.statusLabel;
