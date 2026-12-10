@@ -4841,24 +4841,16 @@ function render() {
       const [lx0, ly0, lz0] = player.muzzlePos || [player.x, player.y + 1.5, player.z];
       let lx1 = lkTgt.x, ly1 = lkTgt.y + (lkTgt.isBoss ? 2.55 : 1.15), lz1 = lkTgt.z;
       let blocked = false;
-      const steps = 40;
+      const totalDist = Math.hypot(lx1 - lx0, ly1 - ly0, lz1 - lz0);
+      const steps = Math.max(24, Math.min(120, Math.ceil(totalDist / 0.75)));
       for (let s = 1; s < steps; s++) {
         const u = s / steps;
         const rx = lx0 + (lx1 - lx0) * u;
         const ry = ly0 + (ly1 - ly0) * u;
         const rz = lz0 + (lz1 - lz0) * u;
-        for (const ms of MESAS) {
-          if (Math.hypot(rx - ms.x, rz - ms.z) < ms.r + 0.25 && ry < ms.h + 0.12) {
-            lx1 = rx; ly1 = ry; lz1 = rz; blocked = true; break;
-          }
+        if (projectileHitsTerrain(rx, ry, rz).hit) {
+          lx1 = rx; ly1 = ry; lz1 = rz; blocked = true; break;
         }
-        if (blocked) break;
-        for (const rk of ROCK_PROPS) {
-          if (Math.hypot(rx - rk.x, rz - rk.z) < rk.r + 0.20 && ry < rk.h + 0.12) {
-            lx1 = rx; ly1 = ry; lz1 = rz; blocked = true; break;
-          }
-        }
-        if (blocked) break;
       }
       const ch = clamp(player.sniperCharge || 0.25, 0, 1);
       const wOuter = 0.20 - ch * 0.06; // Crisp visible outer laser aura (tightens as charge fills!)
