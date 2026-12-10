@@ -3844,8 +3844,9 @@ function drawMechGLB(m) {
   engine.beginPBRMeshes();
   const spd = Math.hypot(m.vx, m.vz);
   const airborne = m.y > sampleGroundHeight(m.x, m.z, m.y) + 1.45;
-  // Smooth vernier hover-float oscillation (zero footstep bouncing!)
-  const hoverFloat = (spd > 1.8 || airborne)
+  const isStaggered = m.staggeredT > 0;
+  // Smooth vernier hover-float oscillation (ZERO float or jitter when kneeling in staggered breakdown!)
+  const hoverFloat = (!isStaggered && (spd > 1.8 || airborne))
     ? (0.14 * clamp(spd / 12, 0, 1) + Math.sin(time * 3.4 + (m.id || 0)) * 0.038)
     : 0;
 
@@ -3854,13 +3855,13 @@ function drawMechGLB(m) {
     : m.iaidoCharging
       ? evalIaidoChargePose(m.iaidoCharge, time)
       : null;
-  const isStaggered = m.staggeredT > 0;
-  const stagTwitch = isStaggered ? Math.sin(time * 44 + (m.id || 0)) * 0.035 : 0;
+  // Slow, heavy powered-down breathing heave (NO glitchy high-frequency twitching!)
+  const stagHeave = isStaggered ? Math.sin(time * 2.4 + (m.id || 0)) * 0.028 : 0;
   const sq = clamp(m.squat || 0, 0, 1.15);
   const squatDrop = -sq * 0.32 - (isStaggered ? (tuning.staggerDrop ?? 0.44) : 0);
   const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
-  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? (tuning.staggerPitch ?? 0.38) : 0);
-  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK + stagTwitch;
+  const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? (tuning.staggerPitch ?? 0.38) + stagHeave : 0);
+  const effBank = m.bank + (meleePose ? meleePose.bodyBank : 0) + (m.flinchRoll || 0) * flinchK;
 
   mat4Identity(mRoot);
   mat4Translate(mRoot, mRoot, m.x, Math.max(0.04, m.y - 0.72 + squatDrop + (meleePose ? meleePose.yOff : 0)) + hoverFloat, m.z);
@@ -3877,11 +3878,11 @@ function drawMechGLB(m) {
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
 
   if (isStaggered) {
-    // HIGH-CRAFT KNEELING STAGGER POSE: slumped torso, limp drooping weapon arm, sagging shield!
-    meleeTorsoYaw = stagTwitch * 2.2;
-    armPitch = tuning.staggerArmDroop ?? 0.42; armYaw = -0.32; armRoll = 0.24;
+    // HIGH-CRAFT KNEELING STAGGER POSE: steady slumped torso, limp drooping weapon arm, sagging shield!
+    meleeTorsoYaw = 0;
+    armPitch = (tuning.staggerArmDroop ?? 0.42) + stagHeave * 0.6; armYaw = -0.32; armRoll = 0.24;
     wristPitch = 0.35; wristYaw = -0.15;
-    shPitch = 0.38; shYaw = 0.28; shRoll = -0.22;
+    shPitch = 0.38 + stagHeave * 0.5; shYaw = 0.28; shRoll = -0.22;
   } else if (meleePose) {
     meleeTorsoYaw = meleePose.torsoYaw;
     armPitch = meleePose.armPitch; armYaw = meleePose.armYaw; armRoll = meleePose.armRoll;
