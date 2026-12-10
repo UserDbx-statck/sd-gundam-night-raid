@@ -103,6 +103,20 @@ export const ENEMY_CRIMSON_BOSS_LOADOUT = {
   colors: makeEmptyColors('anime_ink'),
 };
 
+// Classic Protagonist Gundam (Strike Freedom / Wing Zero) Per-Part Hero Colorway for Winged Assault!
+export function makeWingedHeroColors() {
+  const c = makeUniformColors({ primary: '#eef3f9', secondary: '#1d4ed8', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' });
+  c.plumes    = { primary: '#f5b82e', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.torso     = { primary: '#1d4ed8', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.pelvis    = { primary: '#eef3f9', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.pauldrons = { primary: '#eef3f9', secondary: '#1d4ed8', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.boots     = { primary: '#1d4ed8', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.backpack  = { primary: '#1e293b', secondary: '#f5b82e', frame: '#18202c', glow: '#22e8ff', finish: 'anime_ink' };
+  c.wings     = { primary: '#f2f7fc', secondary: '#1d4ed8', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  c.shield    = { primary: '#1d4ed8', secondary: '#f5b82e', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' };
+  return c;
+}
+
 export function loadSavedLoadout() {
   try {
     const raw = localStorage.getItem(LOADOUT_STORAGE_KEY);
@@ -240,6 +254,7 @@ export function hexToLinearRgb(hex) {
 
 function classifyMechaChannel(kitKey, nodeName, matName) {
   const n = (matName || '').toLowerCase();
+  if (n === 'primary' || n === 'secondary' || n === 'frame' || n === 'glow') return n;
   if (kitKey === 'shadow') {
     if (n.includes('glow') || n.includes('glass')) return 'glow';
     if (n.includes('obsidian')) return 'primary';
@@ -385,6 +400,7 @@ export function createHQMechaRenderer(gl) {
       mapMaterial(matName, m) {
         const n = (matName || '').toLowerCase();
         if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.45) };
+        if (n === 'secondary') return { ...m, base: [0.06, 0.22, 0.72] };
         return m;
       },
     }).catch(() => null),

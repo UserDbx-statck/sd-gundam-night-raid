@@ -15,10 +15,10 @@ import {
 } from './weapon-pack.js?v=sniper1';
 import {
   MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS,
-  makeEmptyColors, makeUniformColors,
+  makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=wing1';
+} from './custom-loadout.js?v=wing3';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -102,7 +102,7 @@ const PRESETS = {
   },
   full_winged: {
     build: { head: 'winged', plumes: 'winged', torso: 'winged', pelvis: 'winged', pauldrons: 'winged', arms: 'winged', legs: 'winged', boots: 'winged', backpack: 'winged', wings: 'winged', shield: 'winged', weapon: 'none', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber', element: 'ice' },
-    uniformPaint: null,
+    customColors: makeWingedHeroColors,
   },
 };
 
@@ -110,7 +110,7 @@ function applyPreset(key) {
   const p = PRESETS[key];
   if (!p) return;
   state.build = { ...p.build };
-  state.colors = p.uniformPaint ? makeUniformColors(p.uniformPaint) : makeEmptyColors();
+  state.colors = p.customColors ? p.customColors() : p.uniformPaint ? makeUniformColors(p.uniformPaint) : makeEmptyColors();
   hqRenderer.ensureWeaponLoaded(state.build.weapon);
   elemVfx.clear();
   document.querySelectorAll('#preset-pills .pill').forEach((b) => b.classList.toggle('on', b.dataset.preset === key));
@@ -876,6 +876,8 @@ if (_labParams.get('lab') === '1') {
   const kitParam = _labParams.get('kit');
   const presetMap = { shadow: 'full_shadow', winged: 'full_winged', white_sd: 'white_base', crimson: 'full_crimson' };
   if (kitParam && presetMap[kitParam]) applyPreset(presetMap[kitParam]);
+  // Keep 360° wing silhouette clean without bulky back holstered weapons clipping the angel wings!
+  if (kitParam === 'winged') state.showHolsters = false;
   const poseParam = _labParams.get('pose');
   if (poseParam) {
     state.pose = poseParam;

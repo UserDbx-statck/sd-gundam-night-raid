@@ -21,9 +21,9 @@ import { drawCombatDemoHud } from './combat-demo-hud.js?v=sniper1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=sniper1';
 import {
-  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
+  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=wing1';
+} from './custom-loadout.js?v=wing3';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=sniper1';
 
@@ -5618,6 +5618,7 @@ window.addEventListener('message', (ev) => {
         weapon: 'rifle_04', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'long_saber',
         element: 'ice', droneMode: 'missile_pod', finish: 'cel_ink',
       };
+      nextColors = makeWingedHeroColors();
     } else if (k === 'crimson') {
       nextBuild = {
         head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
