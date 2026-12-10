@@ -15,7 +15,7 @@ import {
 import { createGLEngine } from './gl-engine.js';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
-import { createWorldMeshes } from './world-meshes.js?v=exvs1';
+import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
@@ -3177,15 +3177,19 @@ function stepSimulation(dt) {
     }
   }
 
-  // Step Projectiles (Tracers & HE Shells)
+  // Step Projectiles (3D Ballistic Bullets & Heavy Cannon Shells with Smooth Continuous Trails!)
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life -= dt;
+    if (!p.trail) p.trail = [];
+    p.trail.push({ x: p.x, y: p.y, z: p.z, w: p.kind === 'he' ? 0.23 : 0.085 });
+    const maxPts = p.kind === 'he' ? 24 : 6;
+    if (p.trail.length > maxPts) p.trail.shift();
     if (p.kind === 'he') {
       p.smokeT -= dt;
       if (p.smokeT <= 0) {
-        p.smokeT = 0.025;
-        pushSmoke(p.x, p.y, p.z, 0, 0.8, 0, 0.95, 1.8, 0.85, 0.78, 0.70, 0.45, 0.55);
+        p.smokeT = 0.055; // Subtle trailing wisp behind the smooth continuous ribbon (no dotted balls!)
+        pushSmoke(p.x, p.y, p.z, 0, 0.4, 0, 0.52, 1.05, 0.78, 0.80, 0.84, 0.24, 0.48);
       }
     }
     if (p.life <= 0) { projectiles.splice(i, 1); continue; }
@@ -3717,6 +3721,11 @@ function collectLights() {
   }
   for (const py of pylons) {
     if (py.alive && py.kind === 'shield_gen') addL(py.x, py.y + 2.6, py.z, 14, 0.18, 0.86, 1.0, 0.95);
+  }
+  // Heavy Cannon Shells cast a warm amber-orange point light onto the dark cracked desert floor as they fly!
+  for (let i = 0; i < projectiles.length && lights.length < 23; i++) {
+    const p = projectiles[i];
+    if (p.kind === 'he') addL(p.x, p.y + 0.4, p.z, 12.5, 1.0, 0.52, 0.18, 1.15);
   }
   engine.setLights(lights);
 }
@@ -4273,6 +4282,33 @@ function render() {
     const col = dr.team === 'player' ? [0.45, 0.92, 1.15] : [1.15, 0.42, 0.32];
     engine.drawMesh(worldMeshes.interceptDrone, mPart, { tint: col, outline: 0 });
   }
+  // 3D Physical Ballistic Projectiles: Solid Dark Cannon Warheads, Pointed Rifle Bullets & Cruciform-Fin Missiles!
+  for (const p of projectiles) {
+    const yaw = Math.atan2(p.vx, p.vz);
+    const hSpd = Math.hypot(p.vx, p.vz) || 1;
+    const pitch = -Math.atan2(p.vy, hSpd);
+    mat4Identity(mPart);
+    mat4Translate(mPart, mPart, p.x, p.y, p.z);
+    mat4RotateY(mPart, mPart, yaw);
+    mat4RotateX(mPart, mPart, pitch);
+    if (p.kind === 'he' && worldMeshes.cannonShell) {
+      engine.drawMesh(worldMeshes.cannonShell, mPart, { outline: 0.014 });
+    } else if (worldMeshes.rifleBullet) {
+      engine.drawMesh(worldMeshes.rifleBullet, mPart, { outline: 0 });
+    }
+  }
+  if (worldMeshes.tacticalMissile) {
+    for (const ms of missiles) {
+      const yaw = Math.atan2(ms.vx, ms.vz);
+      const hSpd = Math.hypot(ms.vx, ms.vz) || 1;
+      const pitch = -Math.atan2(ms.vy, hSpd);
+      mat4Identity(mPart);
+      mat4Translate(mPart, mPart, ms.x, ms.y, ms.z);
+      mat4RotateY(mPart, mPart, yaw);
+      mat4RotateX(mPart, mPart, pitch);
+      engine.drawMesh(worldMeshes.tacticalMissile, mPart, { outline: 0.012 });
+    }
+  }
   if (assets.armorShard) {
     for (const d of debris) {
       const fade = Math.min(1, (d.life / d.maxLife) * 2.5);
@@ -4346,8 +4382,13 @@ function render() {
   }
   engine.fxFlush(vpMat, 1, false);
 
-  // 4.0 Continuous Soft Translucent Missile Exhaust Core Ribbons (eliminates circular dot gaps right behind rockets!)
+  // 4.0 Continuous Smooth Smoke Ribbons (Heavy Cannon Solid Off-White Smoke Ribbon + Missile Exhaust Ribbons!)
   engine.fxReset();
+  for (const p of projectiles) {
+    if (p.kind === 'he' && p.trail && p.trail.length >= 2) {
+      pushRibbon(p.trail, 0.86, 0.90, 0.96, 0.82, 0.23);
+    }
+  }
   for (const ms of missiles) {
     if (ms.trail && ms.trail.length >= 2) {
       pushRibbon(ms.trail, ms.col[0] * 0.92, ms.col[1] * 0.92, ms.col[2] * 0.92, 0.52, 0.34);
@@ -4387,13 +4428,18 @@ function render() {
     engine.fxFlush(vpMat, 1, true);
   }
 
-  // 6. Crisp Fine Ballistic Tracers, HE Shells & Slashes (Zero bloated bloom bars!)
+  // 6. Tapered Ballistic Bullet Speed Wakes (NO uniform laser-beam sticks!) & Slashes
   engine.fxReset();
   for (const p of projectiles) {
-    const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
-    const bx = p.x - (p.vx / sp) * p.len, by = p.y - (p.vy / sp) * p.len, bz = p.z - (p.vz / sp) * p.len;
-    pushBeamQuad(bx, by, bz, p.x, p.y, p.z, p.width * 1.45, p.col[0], p.col[1], p.col[2], 0.88);
-    pushBeamQuad(bx, by + 0.03, bz, p.x, p.y + 0.03, p.z, p.width * 0.52, 1.85, 1.78, 1.65, 0.92);
+    if (p.kind === 'he') continue; // Heavy Cannon uses solid 3D warhead + continuous white smoke ribbon + warm halo!
+    if (p.trail && p.trail.length >= 2) {
+      // Tapered razor-thin white-gold speed wake: sharp at bullet tail, fading to hair-thin zero at end!
+      pushRibbon(p.trail, p.col[0] * 0.95, p.col[1] * 0.92, p.col[2] * 0.85, 0.78, 0.085);
+    } else {
+      const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
+      const bx = p.x - (p.vx / sp) * 1.4, by = p.y - (p.vy / sp) * 1.4, bz = p.z - (p.vz / sp) * 1.4;
+      pushBeamQuad(bx, by, bz, p.x, p.y, p.z, 0.075, p.col[0], p.col[1], p.col[2], 0.75);
+    }
   }
   for (const s of slashes) {
     const u = 1 - s.life / s.maxLife, alpha = (1 - u * u) * 0.72;
@@ -4622,6 +4668,14 @@ function render() {
   engine.fxFlush(vpMat, 0, true);
 
   engine.fxReset();
+  // Reference-Matched Warm Amber-Orange Glow Halo directly behind/around each dark Heavy Cannon warhead!
+  for (const p of projectiles) {
+    if (p.kind === 'he') {
+      const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
+      const hx = p.x - (p.vx / sp) * 0.25, hy = p.y - (p.vy / sp) * 0.25, hz = p.z - (p.vz / sp) * 0.25;
+      pushCamBillboard(hx, hy, hz, 1.55, 1.75, 0.92, 0.28, 0.78, -1);
+    }
+  }
   for (const ms of missiles) {
     pushCamBillboard(ms.x, ms.y, ms.z, 0.62, 2.0, 1.15, 0.36, 0.92, -1);
   }

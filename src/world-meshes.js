@@ -355,6 +355,40 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
+  // 15. Reference-Matched 3D Ballistic Projectiles (Dark Solid Warheads + Clean Speed Wakes!)
+  function buildRifleBullet() {
+    const mb = new MeshBuilder();
+    const brass = [0.28, 0.24, 0.16];
+    const tip = [0.95, 0.88, 0.68];
+    mb.addCylinder(0, 0, -0.05, 0.072, 0.068, 0.36, 6, brass, 0.12, 'z');
+    mb.addCylinder(0, 0,  0.22, 0.068, 0.012, 0.22, 6, tip,   0.85, 'z');
+    return mb.upload(gl);
+  }
+
+  function buildCannonShell() {
+    const mb = new MeshBuilder();
+    // Dark gunmetal solid warhead matching reference screenshot (silhouettes crisply inside warm amber exhaust halo!)
+    const steel = [0.05, 0.06, 0.08];
+    const band = [0.42, 0.32, 0.14];
+    mb.addCylinder(0, 0, -0.10, 0.16, 0.15, 0.86, 8, steel, 0.0, 'z');
+    mb.addCylinder(0, 0,  0.46, 0.15, 0.02, 0.34, 8, steel, 0.0, 'z');
+    mb.addCylinder(0, 0, -0.30, 0.17, 0.17, 0.10, 8, band,  0.15, 'z');
+    return mb.upload(gl);
+  }
+
+  function buildTacticalMissile() {
+    const mb = new MeshBuilder();
+    const body = [0.18, 0.20, 0.24];
+    const nose = [0.68, 0.14, 0.12];
+    const fin = [0.08, 0.09, 0.11];
+    mb.addCylinder(0, 0, -0.08, 0.11, 0.10, 0.78, 6, body, 0.0, 'z');
+    mb.addCylinder(0, 0,  0.42, 0.10, 0.015, 0.26, 6, nose, 0.15, 'z');
+    // 4 cruciform tail fins
+    mb.addBox(0, 0, -0.40, 0.42, 0.03, 0.22, fin);
+    mb.addBox(0, 0, -0.40, 0.03, 0.42, 0.22, fin);
+    return mb.upload(gl);
+  }
+
   return {
     playerHelipad: buildHelipad(true),
     rivalHelipad: buildHelipad(false),
@@ -388,5 +422,8 @@ export function createWorldMeshes(gl) {
     extractionGate: buildExtractionGate(),
     skirmisherHound: buildSkirmisherHound(),
     horizonRing: buildHorizonRing(),
+    rifleBullet: buildRifleBullet(),
+    cannonShell: buildCannonShell(),
+    tacticalMissile: buildTacticalMissile(),
   };
 }
