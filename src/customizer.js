@@ -97,7 +97,7 @@ const PRESETS = {
     uniformPaint: null,
   },
   full_shadow: {
-    build: { head: 'shadow', plumes: 'shadow', torso: 'shadow', pelvis: 'shadow', pauldrons: 'shadow', arms: 'shadow', legs: 'shadow', boots: 'shadow', backpack: 'shadow', wings: 'shadow', shield: 'shadow', weapon: 'shadow_sniper', rifleId: 'shadow_sniper', cannonId: 'cannon_03', meleeId: 'saber_03', element: 'none' },
+    build: { head: 'shadow', plumes: 'shadow', torso: 'shadow', pelvis: 'shadow', pauldrons: 'shadow', arms: 'shadow', legs: 'shadow', boots: 'shadow', backpack: 'shadow', wings: 'shadow', shield: 'shadow', weapon: 'shadow_sniper', rifleId: 'rifle_03', cannonId: 'shadow_sniper', meleeId: 'long_saber', element: 'none' },
     uniformPaint: null,
   },
 };
@@ -531,7 +531,7 @@ function selectWeapon(wpnId) {
   const spec = SD_WEAPON_CATALOG[wpnId];
   if (spec) {
     if (spec.family === 'rifle') state.build.rifleId = wpnId;
-    else if (spec.family === 'cannon') state.build.cannonId = wpnId;
+    else if (spec.family === 'cannon' || spec.family === 'sniper') state.build.cannonId = wpnId;
     else if (spec.family === 'saber' || spec.family === 'halberd') state.build.meleeId = wpnId;
   }
   const prevFam = SD_WEAPON_CATALOG[prevWpn]?.family;

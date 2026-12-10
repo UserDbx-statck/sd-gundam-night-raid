@@ -17,15 +17,15 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
 import { loadGLB } from './glb-loader.js';
-import { drawCombatDemoHud } from './combat-demo-hud.js';
+import { drawCombatDemoHud } from './combat-demo-hud.js?v=sniper1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=shd1';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=sniper1';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=astance2';
+} from './custom-loadout.js?v=sniper1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
-import { loadTuning } from './game-config.js';
+import { loadTuning } from './game-config.js?v=sniper1';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -1515,6 +1515,79 @@ function fireHeavyCannon(shooter, target) {
   if (shooter.isPlayer) { audio.heavyCannon(); addShake(0.42); }
 }
 
+// 2b. Dedicated Heavy Rail Sniper Shot (Slot 2 Armor/Shield-Breaker Alternative to Heavy Cannon!)
+function fireSniper(shooter, target, chargeRatio = 0) {
+  let yaw = shooter.aimYaw, pitch = 0;
+  if (target && target.alive) {
+    const dx = target.x - shooter.x, dy = (target.y + 1.05) - (shooter.y + 1.32), dz = target.z - shooter.z;
+    const dist = Math.hypot(dx, dz) || 1;
+    const leadT = Math.min(0.14, dist / Math.max(60, tuning.sniperSpeed || 92));
+    yaw = Math.atan2(target.x + target.vx * leadT - shooter.x, target.z + target.vz * leadT - shooter.z);
+    pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
+  }
+  const isCharged = chargeRatio >= 0.85;
+  const spd = (tuning.sniperSpeed || 92) * (isCharged ? 1.18 : 1.0);
+  const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
+  const [mx, my, mz] = shooter.muzzlePos || [
+    shooter.x + Math.sin(yaw) * 2.5 - Math.cos(yaw) * 0.72,
+    shooter.y + 1.38,
+    shooter.z + Math.cos(yaw) * 2.5 + Math.sin(yaw) * 0.72,
+  ];
+  const elId = shooter.loadout?.build?.element || 'none';
+  const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+  const sDmg = Math.round((shooter.isPlayer ? 152 : 58) * (shooter.stats?.cannonDmgMul || 1.0) * (isCharged ? 1.55 : 1.0));
+
+  shooter.heldFirearm = 'sniper';
+  shooter.muzzleT = 0.11;
+  shooter.muzzleCol = isCharged ? [0.75, 3.2, 3.0] : [0.35, 2.5, 2.4];
+  shooter.recoilT = 0.30;
+  shooter.recoilKick = isCharged ? 1.75 : 1.45;
+  shooter.sniperRecoilT = 0.30;
+  shooter.sniperBoltT = 0.72;
+  shooter.fireAimT = 1.35;
+
+  // 10-ton backward skid recoil impulse + twin foot brake dust puffs!
+  const sRec = (tuning.sniperRecoil ?? 8.5) * (isCharged ? 1.25 : 1.0);
+  shooter.vx -= fx * sRec;
+  shooter.vz -= fz * sRec;
+  const cSideX = -Math.cos(yaw), cSideZ = Math.sin(yaw);
+  for (const sgn of [-1, 1]) {
+    pushSmoke(
+      shooter.x + cSideX * 0.55 * sgn, shooter.y + 0.18, shooter.z + cSideZ * 0.55 * sgn,
+      -fx * 3.5 + cSideX * 1.6 * sgn, 1.1, -fz * 3.5 + cSideZ * 1.6 * sgn,
+      0.85, 1.85, 0.58, 0.54, 0.48, 0.48, 0.72
+    );
+  }
+  // Eject large gleaming brass sniper casing
+  if (debris.length < 140) {
+    debris.push({
+      x: shooter.x + cSideX * 0.95, y: shooter.y + 1.46, z: shooter.z + cSideZ * 0.95,
+      vx: cSideX * 7.2 + shooter.vx * 0.25, vy: 6.8, vz: cSideZ * 7.2 + shooter.vz * 0.25,
+      rx: 0, ry: 0, rz: 0, vrx: 18, vry: 13, vrz: 14,
+      scale: (tuning.shellScale ?? 0.38) * 1.22, tint: [1.75, 1.34, 0.36], life: 1.9, maxLife: 1.9,
+    });
+  }
+  // Muzzle sonic shock-ring + supersonic emerald-white rail round!
+  spawnShockwave(mx, my, mz, isCharged ? 3.4 : 2.5, 0.014, [0.35, 2.6, 2.5], 0.22, false);
+  spawnSparks(mx, my, mz, isCharged ? 12 : 8, [0.45, 2.7, 2.6], 18);
+  pushSmoke(mx, my, mz, fx * 4.5, 0.9, fz * 4.5, 0.95, 2.1, 0.65, 0.85, 0.88, 0.42, 0.65);
+
+  projectiles.push({
+    kind: 'sniper', team: shooter.team, owner: shooter, element: elId,
+    x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
+    len: isCharged ? 7.4 : 5.6, width: isCharged ? 0.19 : 0.14,
+    dmg: sDmg, stagger: (isCharged ? 98 : 68) * (shooter.stats?.staggerMul || 1.0),
+    col: elId !== 'none' ? elCfg.beamCol : (isCharged ? [0.65, 3.1, 2.9] : [0.30, 2.6, 2.5]),
+    isCharged, pierced: new Set(), life: 2.2, smokeT: 0,
+  });
+  if (shooter.isPlayer) {
+    audio.heavyCannon();
+    audio.metalRicochet();
+    addShake(isCharged ? 0.40 : 0.26);
+    if (isCharged) addPopup(shooter.x, shooter.y + 3.8, shooter.z, '✦ 精密狙击 · 穿甲暴击!', '#68ffea', true);
+  }
+}
+
 // 3. Zero-Lock Shoulder Micro-Missile Salvo ([U]) — Dodgeable Enemy Tracking (`3.4 rad/s`) vs Snappy Player Missiles!
 function fireMissileSalvo(shooter, count = 4, originOverride = null) {
   const targets = getEnemiesOf(shooter.team);
@@ -2596,7 +2669,52 @@ function stepPlayer(dt) {
       player.iaidoChimed = false;
     }
   } else if (player.heldSlot === 'cannon') {
-    if (input.attackQueued || input.attackHeld) {
+    const slot2Wpn = getWeaponIdForSlot(player, 'cannon');
+    const isSniperSlot = SD_WEAPON_CATALOG[slot2Wpn]?.family === 'sniper';
+    if (isSniperSlot) {
+      // Dedicated Sniper Mechanics: Hold [J] to crouch-brace & focus laser (1.55x Precision Crit), release or tap to fire!
+      const cDur = tuning.sniperChargeDur ?? 0.42;
+      if (input.attackHeld && player.heCd <= 0 && player.heReloadT <= 0) {
+        if (player.heAmmo > 0) {
+          player.sniperCharging = true;
+          player.sniperCharge = Math.min(1, (player.sniperCharge || 0) + dt / Math.max(0.12, cDur));
+          player.fireAimT = Math.max(player.fireAimT || 0, 0.45);
+          if (player.sniperCharge >= 1 && !player.sniperChimed) {
+            player.sniperChimed = true;
+            audio.lockBeep();
+            spawnShockwave(player.x, player.y + 1.3, player.z, 2.6, 0.010, [0.35, 2.6, 2.5], 0.16, false);
+          }
+        } else if (player.heReserve > 0) {
+          player.heReloadT = player.heReloadDur;
+          audio.reloadClick(false);
+        } else if (input.attackQueued && player.dryClickT <= 0) {
+          player.dryClickT = 0.7;
+          audio.reloadClick(false);
+          addPopup(player.x, player.y + 2.2, player.z, '狙击弹尽 · 切太刀 [3] 近战补给!', '#68ffea', false);
+        }
+        input.attackQueued = false;
+      } else if (player.sniperCharging || input.attackQueued) {
+        input.attackQueued = false;
+        const chargeVal = player.sniperCharge || 0;
+        player.sniperCharging = false;
+        player.sniperCharge = 0;
+        player.sniperChimed = false;
+        if (player.heCd <= 0 && player.heReloadT <= 0) {
+          if (player.heAmmo > 0) {
+            player.heCd = tuning.sniperCd ?? 1.15;
+            player.heAmmo--;
+            if (player.heAmmo <= 0 && player.heReserve > 0) {
+              player.heReloadT = player.heReloadDur;
+              audio.reloadClick(false);
+            }
+            fireSniper(player, softTarget, chargeVal);
+          } else if (player.heReserve > 0) {
+            player.heReloadT = player.heReloadDur;
+            audio.reloadClick(false);
+          }
+        }
+      }
+    } else if (input.attackQueued || input.attackHeld) {
       const wasClick = input.attackQueued;
       input.attackQueued = false;
       if (player.heCd <= 0 && player.heReloadT <= 0) {
@@ -3075,6 +3193,8 @@ function stepSimulation(dt) {
   if (lab.parryBadgeT > 0) lab.parryBadgeT = Math.max(0, lab.parryBadgeT - dt);
   for (const m of mechs) {
     if (m.stealthT > 0) m.stealthT = Math.max(0, m.stealthT - dt);
+    if (m.sniperRecoilT > 0) m.sniperRecoilT = Math.max(0, m.sniperRecoilT - dt);
+    else if (m.sniperBoltT > 0) m.sniperBoltT = Math.max(0, m.sniperBoltT - dt);
     if (m.flinchT > 0) m.flinchT = Math.max(0, m.flinchT - dt);
     if (m.parryWinT > 0) m.parryWinT = Math.max(0, m.parryWinT - dt);
     if (m.evadeBuffT > 0) m.evadeBuffT = Math.max(0, m.evadeBuffT - dt);
@@ -3274,6 +3394,22 @@ function stepSimulation(dt) {
                 });
               }
             }
+          } else if (p.kind === 'sniper') {
+            if (p.pierced && p.pierced.has(t.id)) continue;
+            if (p.pierced) p.pierced.add(t.id);
+            const sp = Math.hypot(p.vx, p.vz) || 1;
+            damageMech(t, p.dmg, p.owner, {
+              kx: (p.vx / sp) * 14, kz: (p.vz / sp) * 14,
+              staggerDmg: p.stagger, isHeavy: true, weaponKind: 'cannon', element: p.element,
+              hitX: p.x, hitY: p.y, hitZ: p.z,
+            });
+            spawnShockwave(p.x, p.y, p.z, p.isCharged ? 4.2 : 3.0, 0.016, [0.35, 2.7, 2.6], 0.24, false);
+            spawnSparks(p.x, p.y, p.z, 14, [0.45, 2.8, 2.7], 22);
+            if (t.isBoss) {
+              hitstopT = Math.max(hitstopT, p.isCharged ? 0.055 : 0.035);
+              hit = true; break;
+            }
+            continue;
           } else {
             const sp = Math.hypot(p.vx, p.vz) || 1;
             damageMech(t, p.dmg, p.owner, { kx: (p.vx / sp) * 4, kz: (p.vz / sp) * 4, staggerDmg: p.stagger, weaponKind: 'rifle', element: p.element, hitX: p.x, hitY: p.y, hitZ: p.z });
@@ -3881,9 +4017,11 @@ function drawMechGLB(m) {
   const stagHeave = isStaggered ? Math.sin(time * 2.4 + (m.id || 0)) * 0.022 : 0;
   const isBossStag = isStaggered && m.isBoss;
   const sq = clamp(m.squat || 0, 0, 1.15);
+  const isSniperHeld = SD_WEAPON_CATALOG[m.isPlayer ? getWeaponIdForSlot(m, m.heldSlot) : m.activeWpnId]?.family === 'sniper';
+  const sniperCrouch = (isSniperHeld && !isStaggered && !airborne) ? clamp((m.sniperCharge || 0) * 0.9 + (m.sniperRecoilT > 0 ? 0.35 : 0), 0, 1) : 0;
   // Zero-clipping grounding: Boss rests cleanly ON TOP of the basalt altar when kneeling (never sinking through rock!)
   const stagDropVal = isBossStag ? -(tuning.staggerDrop ?? 0.18) * 0.35 + 0.18 : -(tuning.staggerDrop ?? 0.18);
-  const squatDrop = -sq * 0.32 + (isStaggered ? stagDropVal : 0);
+  const squatDrop = -sq * 0.32 - sniperCrouch * 0.24 + (isStaggered ? stagDropVal : 0);
   const flinchK = m.flinchT > 0 ? Math.sin((m.flinchT / Math.max(0.01, m.flinchDur)) * Math.PI) : 0;
   const stagPitchVal = isBossStag ? ((tuning.staggerPitch ?? 0.28) * 0.68 + stagHeave) : ((tuning.staggerPitch ?? 0.28) + stagHeave);
   const effPitch = m.pitch + (meleePose ? meleePose.bodyPitch : 0) + sq * 0.15 + (m.flinchPitch || 0) * flinchK + (isStaggered ? stagPitchVal : 0);
@@ -3899,9 +4037,10 @@ function drawMechGLB(m) {
   const kick = m.recoilKick || 0;
   const aiming = (m.fireAimT || 0) > 0;
   let meleeTorsoYaw = 0;
-  let armPitch = -0.14, armYaw = -0.14, armRoll = 0.06;
+  let armPitch = -0.14, armYaw = -0.14, armRoll = 0.06, armKickZ = 0;
   let wristYaw = 0, wristPitch = 0;
   let shPitch = -0.18, shYaw = 0.0, shRoll = 0.0;
+  let sniperHeadYaw = 0, sniperHeadPitch = 0;
 
   if (isBossStag) {
     // BOSS EXCLUSIVE: Heroic Warrior One-Knee Blade-Plant Pose (weapon tip rests cleanly ON TOP of altar rock — zero ground clipping!)
@@ -3920,6 +4059,29 @@ function drawMechGLB(m) {
     armPitch = meleePose.armPitch; armYaw = meleePose.armYaw; armRoll = meleePose.armRoll;
     wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
     shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
+  } else if (isSniperHeld) {
+    // DEDICATED 4-STAGE SNIPER POSE:
+    // 1. Side-Stance Two-Handed Rifle Brace (torso turned 25 deg, left support arm cradles forend, head sighted down optic)
+    // 2. Breath-Hold Crouch-Brace (aimCrouch 0..1 lowers center of gravity & locks laser)
+    // 3. Heavy Railgun Recoil Kick (sRec kicks barrel up & shoulder back)
+    // 4. Crisp Bolt-Cycle Reset (sBolt pulls bolt back & snaps forward)
+    const sRec = clamp((m.sniperRecoilT || 0) / 0.30, 0, 1);
+    const sBolt = (m.sniperRecoilT <= 0 && (m.sniperBoltT || 0) > 0)
+      ? Math.sin(clamp(m.sniperBoltT / 0.72, 0, 1) * Math.PI)
+      : 0;
+    meleeTorsoYaw = -0.44 - sRec * 0.16 - sniperCrouch * 0.08;
+    armPitch = -1.24 - sRec * 0.44 + sBolt * 0.14;
+    armYaw = 0.36;
+    armRoll = -0.10 - sBolt * 0.26;
+    armKickZ = sRec * 0.28 + sBolt * 0.18;
+    wristYaw = -(meleeTorsoYaw + armYaw);
+    wristPitch = -armPitch * 0.92 - sRec * 0.18;
+    // Left support arm reaches across & forward to cradle the sniper rifle forend!
+    shPitch = -1.14 - sRec * 0.18;
+    shYaw = -0.72;
+    shRoll = 0.28;
+    sniperHeadYaw = 0.38;
+    sniperHeadPitch = 0.09 + sniperCrouch * 0.06;
   } else if (aiming || kick > 0.01) {
     meleeTorsoYaw = -0.18 - kick * 0.06;
     armPitch = -0.48 - kick * 0.20; armYaw = 0.10; armRoll = -0.06;
@@ -3994,12 +4156,12 @@ function drawMechGLB(m) {
     kneeAngWpn = 0.08 + sw * 0.48;
     kneeAngShd = 0.08 + sw * 0.34;
   }
-  // Overlay true landing-impact / takeoff-crouch knee compression (boots stay planted while knees fold!)
-  if (sq > 0.01 && !airborne) {
-    legAngWpn -= sq * 0.56;
-    legAngShd -= sq * 0.48;
-    kneeAngWpn += sq * 0.96;
-    kneeAngShd += sq * 0.88;
+  // Overlay true landing-impact / takeoff-crouch / sniper-brace knee compression!
+  if ((sq > 0.01 || sniperCrouch > 0.01) && !airborne) {
+    legAngWpn -= sq * 0.56 + sniperCrouch * 0.36;
+    legAngShd -= sq * 0.48 - sniperCrouch * 0.18;
+    kneeAngWpn += sq * 0.96 + sniperCrouch * 0.62;
+    kneeAngShd += sq * 0.88 + sniperCrouch * 0.44;
   }
 
   const b = m.loadout?.build;
@@ -4017,16 +4179,16 @@ function drawMechGLB(m) {
 
   const anim = {
     legAngWpn, legAngShd, kneeAngWpn, kneeAngShd,
-    legSplay: Math.abs(effBank) * 0.24 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + (meleePose ? meleePose.legSplay : 0),
-    headYaw: clamp(-meleeTorsoYaw * 0.45, -0.35, 0.35),
-    headPitch: isBossStag ? (tuning.staggerHeadPitch ?? 0.36) * 0.72 : isStaggered ? (tuning.staggerHeadPitch ?? 0.36) : clamp(-effPitch * 0.35, -0.24, 0.24),
+    legSplay: Math.abs(effBank) * 0.24 + (m.isBraking ? 0.16 : 0) + sq * 0.14 + sniperCrouch * 0.14 + (meleePose ? meleePose.legSplay : 0),
+    headYaw: isSniperHeld ? sniperHeadYaw : clamp(-meleeTorsoYaw * 0.45, -0.35, 0.35),
+    headPitch: isBossStag ? (tuning.staggerHeadPitch ?? 0.36) * 0.72 : isStaggered ? (tuning.staggerHeadPitch ?? 0.36) : isSniperHeld ? sniperHeadPitch : clamp(-effPitch * 0.35, -0.24, 0.24),
     plumeSway: Math.sin(time * 4.8) * 0.08,
     plumePitch: clamp(-spd * 0.018, -0.52, 0.15),
     wingFlare: isBossStag ? 0.18 : isStaggered ? 0.04 : (0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48),
     wingDrift: 0,
-    armPitch, armYaw, armRoll,
-    wristYaw: useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw,
-    wristPitch: useFirearm ? (-armPitch * 0.85) : wristPitch,
+    armPitch, armYaw, armRoll, armKickZ,
+    wristYaw: isSniperHeld ? wristYaw : (useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw),
+    wristPitch: isSniperHeld ? wristPitch : (useFirearm ? (-armPitch * 0.85) : wristPitch),
     weaponOverride: activeWpnId,
     outHandMat: _cdHandMat,
     shYaw, shPitch, shRoll,
@@ -5051,6 +5213,7 @@ function renderHud() {
       missiles: player.missiles, droneEnergy: player.droneEnergy,
       empCd: player.empCd, empMaxCd: player.empMaxCd,
       heldSlot: player.heldSlot,
+      isSniperSlot2: SD_WEAPON_CATALOG[getWeaponIdForSlot(player, 'cannon')]?.family === 'sniper',
       meleeLabel: SD_WEAPON_CATALOG[getWeaponIdForSlot(player, 'melee')]?.short || '军刀',
       meleeMoveLabel: player.iaidoCharging
         ? (player.iaidoCharge >= 0.95 ? '✦ 居合蓄满' : '居合蓄势')
@@ -5365,7 +5528,7 @@ window.addEventListener('message', (ev) => {
         head: 'shadow', plumes: 'shadow', torso: 'shadow', pelvis: 'shadow',
         pauldrons: 'shadow', arms: 'shadow', legs: 'shadow', boots: 'shadow',
         backpack: 'shadow', wings: 'shadow', shield: 'shadow',
-        weapon: 'shadow_sniper', rifleId: 'shadow_sniper', cannonId: 'cannon_03', meleeId: 'long_saber',
+        weapon: 'shadow_sniper', rifleId: 'rifle_03', cannonId: 'shadow_sniper', meleeId: 'long_saber',
         element: 'none', droneMode: 'missile_pod', finish: 'cel_ink',
       };
     } else if (k === 'crimson') {
@@ -5391,7 +5554,9 @@ window.addEventListener('message', (ev) => {
     }
     player.loadout = { build: nextBuild, colors: nextColors };
     player.stats = computeLoadoutStats(nextBuild);
-    player.weaponSlot = nextBuild.weapon === 'crimson' || nextBuild.weapon === 'long_saber' || nextBuild.weapon?.startsWith('saber_') ? 'melee' : 'rifle';
+    const wFam = SD_WEAPON_CATALOG[nextBuild.weapon]?.family;
+    player.heldSlot = (wFam === 'saber' || wFam === 'halberd') ? 'melee' : (wFam === 'cannon' || wFam === 'sniper') ? 'cannon' : 'rifle';
+    player.weaponSlot = player.heldSlot;
     player.activeWpnId = nextBuild.weapon || nextBuild.rifleId || 'rifle_03';
     hqRenderer.ensureWeaponLoaded(player.activeWpnId);
     if (nextBuild.rifleId) hqRenderer.ensureWeaponLoaded(nextBuild.rifleId);
@@ -5401,22 +5566,64 @@ window.addEventListener('message', (ev) => {
       k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
       k === 'shadow' ? '#68ffea' : '#ffe498', true);
   } else if (msg.type === 'preview_shadow_demo' && player) {
-    // Trigger Optical Camo Stealth Dash + Supersonic Emerald Sniper Shot right in front of the camera
+    // Trigger Optical Camo Stealth Dash + Dedicated 4-Stage Sniper Crouch-Brace & Sonic Shot!
     const boss = mechs.find((m) => m.alive && m.isBoss) || mechs.find((m) => m.alive && m.team === 'enemy');
     if (boss) lockedId = boss.id;
-    player.weaponSlot = 'rifle';
+    player.heldSlot = 'cannon';
+    player.weaponSlot = 'cannon';
     player.activeWpnId = 'shadow_sniper';
-    if (player.loadout?.build) player.loadout.build.weapon = 'shadow_sniper';
+    if (player.loadout?.build) {
+      player.loadout.build.cannonId = 'shadow_sniper';
+      player.loadout.build.weapon = 'shadow_sniper';
+    }
     hqRenderer.ensureWeaponLoaded('shadow_sniper');
-    player.stealthT = 0.65;
+    player.stealthT = 0.52;
     player.dashT = tuning.dashDur;
     const strafeYaw = player.aimYaw + Math.PI * 0.5;
     player.dashDirX = Math.sin(strafeYaw);
     player.dashDirZ = Math.cos(strafeYaw);
-    player.vx = player.dashDirX * tuning.dashSpeed * 0.85;
-    player.vz = player.dashDirZ * tuning.dashSpeed * 0.85;
+    player.vx = player.dashDirX * tuning.dashSpeed * 0.72;
+    player.vz = player.dashDirZ * tuning.dashSpeed * 0.72;
     audio.boostDash();
-    addPopup(player.x, player.y + 4.2, player.z, '👻 光学迷彩冲刺 + 音爆狙击', '#58ffe8', true);
-    setTimeout(() => { if (player && player.alive) fireAutocannon(player, boss); }, 180);
+    addPopup(player.x, player.y + 4.2, player.z, '🎯 光学迷彩切位 → 蹲姿架狙!', '#58ffe8', true);
+    // Stage 2: Crouch-brace & focus laser, then Stage 3-4: Heavy Recoil Sonic Sniper Shot + Bolt-Cycle!
+    setTimeout(() => {
+      if (!player || !player.alive) return;
+      player.sniperCharging = true;
+      player.sniperCharge = 1.0;
+      player.fireAimT = 1.2;
+      audio.lockBeep();
+    }, 340);
+    setTimeout(() => {
+      if (!player || !player.alive) return;
+      player.sniperCharging = false;
+      player.sniperCharge = 0;
+      fireSniper(player, boss, 1.0);
+    }, 760);
+  } else if (msg.type === 'preview_sniper_pose' && player) {
+    // Clean close-up 28° demonstration of Two-Handed Sniper Stance -> Crouch Focus -> Heavy Recoil & Bolt-Cycle!
+    const boss = mechs.find((m) => m.alive && m.isBoss) || mechs.find((m) => m.alive && m.team === 'enemy');
+    if (boss) lockedId = boss.id;
+    settings.cameraMode = 'close28';
+    player.heldSlot = 'cannon';
+    player.weaponSlot = 'cannon';
+    player.activeWpnId = 'shadow_sniper';
+    if (player.loadout?.build) {
+      player.loadout.build.cannonId = 'shadow_sniper';
+      player.loadout.build.weapon = 'shadow_sniper';
+    }
+    hqRenderer.ensureWeaponLoaded('shadow_sniper');
+    player.vx = 0; player.vz = 0;
+    player.sniperCharging = true;
+    player.sniperCharge = 1.0;
+    player.fireAimT = 1.8;
+    audio.lockBeep();
+    addPopup(player.x, player.y + 4.1, player.z, '🎯 双手托枪 · 屏息蓄力瞄准', '#68ffea', true);
+    setTimeout(() => {
+      if (!player || !player.alive) return;
+      player.sniperCharging = false;
+      player.sniperCharge = 0;
+      fireSniper(player, boss, 1.0);
+    }, 650);
   }
 });

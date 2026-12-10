@@ -523,36 +523,37 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillText(rEmpty ? 'EMPTY' : pl.reloadT > 0 ? 'RELOAD' : `${String(pl.ammo).padStart(2, '0')} / ${pl.reserveAmmo}`, rx, baseY + 35 * s);
     ctx.globalAlpha = 1.0;
 
-    // Row 3: [2] Heavy HE Cannon (Shield Breaker · Finite Reserve!)
+    // Row 3: [2] Heavy HE Cannon OR Rail Sniper (Armor/Shield Breaker · Finite Reserve!)
     const cActive = held === 'cannon';
+    const isSnp = !!pl.isSniperSlot2;
     const cEmpty = pl.heAmmo <= 0 && pl.heReserve <= 0;
-    drawActiveRowBg(baseY + 46 * s, cActive, '#ffae42');
+    drawActiveRowBg(baseY + 46 * s, cActive, isSnp ? '#38f2d8' : '#ffae42');
     ctx.globalAlpha = cActive ? 1.0 : 0.48;
     ctx.textAlign = 'left';
     ctx.font = `900 ${Math.round(9.5 * s)}px "SF Mono", monospace`;
-    ctx.fillStyle = cActive ? '#ffbe42' : '#9bb4c8';
+    ctx.fillStyle = cActive ? (isSnp ? '#68ffea' : '#ffbe42') : '#9bb4c8';
     ctx.fillText('2', sx, baseY + 58 * s);
     const maxHe = pl.maxHeAmmo || 4;
-    drawWeaponIcon(ctx, 'cannon', sx + 26 * s, baseY + 55 * s, 0.88 * s, cEmpty ? '#ff5248' : pl.heReloadT > 0 ? '#ff6b42' : '#ff9c42');
+    drawWeaponIcon(ctx, 'cannon', sx + 26 * s, baseY + 55 * s, 0.88 * s, cEmpty ? '#ff5248' : pl.heReloadT > 0 ? '#ff6b42' : (isSnp ? '#58ffe8' : '#ff9c42'));
     if (pl.heReloadT > 0) {
       const hrPct = 1 - Math.max(0, Math.min(1, pl.heReloadT / Math.max(0.1, pl.heReloadDur || 1.85)));
       ctx.fillStyle = 'rgba(255, 110, 62, 0.22)';
       ctx.fillRect(sx + 50 * s, baseY + 52 * s, 64 * s, 6 * s);
-      ctx.fillStyle = '#ff7638';
+      ctx.fillStyle = isSnp ? '#58ffe8' : '#ff7638';
       ctx.fillRect(sx + 50 * s, baseY + 52 * s, 64 * s * hrPct, 6 * s);
     } else {
       ctx.font = `800 ${Math.round(9 * s)}px "PingFang SC", sans-serif`;
-      ctx.fillStyle = '#64f0ff';
-      ctx.fillText('破盾', sx + 48 * s, baseY + 58 * s);
+      ctx.fillStyle = isSnp ? '#68ffea' : '#64f0ff';
+      ctx.fillText(isSnp ? '狙击' : '破盾', sx + 48 * s, baseY + 58 * s);
       const pipW = 8.5;
       for (let i = 0; i < maxHe; i++) {
-        ctx.fillStyle = i < pl.heAmmo ? '#ff9838' : 'rgba(255, 152, 56, 0.22)';
+        ctx.fillStyle = i < pl.heAmmo ? (isSnp ? '#48ffe4' : '#ff9838') : 'rgba(255, 152, 56, 0.22)';
         ctx.fillRect(sx + 74 * s + i * (pipW + 3) * s, baseY + 51 * s, pipW * s, 8 * s);
       }
     }
     ctx.textAlign = 'right';
     ctx.font = `900 ${Math.round(12 * s)}px "DIN Alternate", "SF Mono", monospace`;
-    ctx.fillStyle = cEmpty ? '#ff5248' : pl.heReloadT > 0 ? '#ff7638' : '#ff9c42';
+    ctx.fillStyle = cEmpty ? '#ff5248' : pl.heReloadT > 0 ? '#ff7638' : (isSnp ? '#68ffea' : '#ff9c42');
     ctx.fillText(cEmpty ? 'EMPTY' : pl.heReloadT > 0 ? 'LOAD' : `${String(pl.heAmmo).padStart(2, '0')} / ${pl.heReserve}`, rx, baseY + 58 * s);
     ctx.globalAlpha = 1.0;
 

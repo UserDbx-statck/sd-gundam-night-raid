@@ -484,7 +484,7 @@ export function createHQMechaRenderer(gl) {
       headPitch = 0, headYaw = 0,
       plumeSway = 0, plumePitch = 0,
       wingFlare = 0.14, wingDrift = 0,
-      armPitch = -0.10, armYaw = -0.08, armRoll = 0.02,
+      armPitch = -0.10, armYaw = -0.08, armRoll = 0.02, armKickZ = 0,
       wristYaw = 0.08, wristPitch = 0.08,
       shPitch = -0.12, shYaw = 0, shRoll = 0,
       weaponOverride = null,
@@ -520,13 +520,19 @@ export function createHQMechaRenderer(gl) {
       if (legSplay) mat4RotateZ(_mLeg, _mLeg, sideSign * legSplay);
       mat4Translate(_mLeg, _mLeg, -hx, -hy, -hz);
       if (b.legs && b.legs !== 'none' && kits[b.legs]) {
-        drawBucketGroup(engine, kits[b.legs].groups, legPart, 'legs', _mLeg, colors, hitFlash, sf('legs'), 'none', timeSec);
+        const legMat = b.legs === 'shadow'
+          ? (mat4Scale(_mShadowNorm, _mLeg, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+          : _mLeg;
+        drawBucketGroup(engine, kits[b.legs].groups, legPart, 'legs', legMat, colors, hitFlash, sf('legs'), 'none', timeSec);
       }
       if (b.boots && b.boots !== 'none' && kits[b.boots]) {
         mat4Translate(_mPart, _mLeg, kx + sideSign * 0.17 * e, ky - 0.38 * e, kz + 0.10 * e);
         if (kneeAng) mat4RotateX(_mPart, _mPart, kneeAng);
         mat4Translate(_mPart, _mPart, -kx, -ky, -kz);
-        drawBucketGroup(engine, kits[b.boots].groups, bootPart, 'boots', _mPart, colors, hitFlash, sf('boots'), 'none', timeSec);
+        const bootMat = b.boots === 'shadow'
+          ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+          : _mPart;
+        drawBucketGroup(engine, kits[b.boots].groups, bootPart, 'boots', bootMat, colors, hitFlash, sf('boots'), 'none', timeSec);
       }
     };
     drawLegChain(-1, 'legWpn', 'bootWpn', legAngWpn, kneeAngWpn);
@@ -551,7 +557,7 @@ export function createHQMechaRenderer(gl) {
 
     // 4. Right Arm + Independent Pauldron + Exact Hand-Grip Weapon
     const sx = -0.84, sy = 1.74, sz = -0.04;
-    mat4Translate(_mArm, mTorso, sx - 0.55 * e, sy + 0.08 * e, sz);
+    mat4Translate(_mArm, mTorso, sx - 0.55 * e, sy + 0.08 * e, sz - armKickZ);
     if (armYaw) mat4RotateY(_mArm, _mArm, armYaw);
     if (armPitch) mat4RotateX(_mArm, _mArm, armPitch);
     if (armRoll) mat4RotateZ(_mArm, _mArm, armRoll);

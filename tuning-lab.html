@@ -153,10 +153,11 @@
         <button class="s-btn" data-kit="custom">⚙ 换装台配置</button>
       </div>
       <div class="bar-group">
-        <button class="s-btn shadow" id="act-shadow-demo">👻 隐身冲刺 + 音爆狙击演示</button>
+        <button class="s-btn shadow" id="act-sniper-pose">🎯 狙击架枪演示 (28°)</button>
+        <button class="s-btn shadow" id="act-shadow-demo">👻 隐身切位 + 狙击</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=astance2"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=sniper1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -184,7 +185,7 @@
   <div id="toast">已保存参数并同步到正式游戏！</div>
 
   <script type="module">
-    import { TUNING_GROUPS, loadTuning, saveTuning, resetTuning } from './src/game-config.js';
+    import { TUNING_GROUPS, loadTuning, saveTuning, resetTuning } from './src/game-config.js?v=sniper1';
 
     const iframe = document.getElementById('preview-frame');
     const tabsEl = document.getElementById('tabs');
@@ -260,6 +261,10 @@
     document.querySelectorAll('[data-kit]').forEach((btn) => {
       btn.onclick = () => selectKit(btn.dataset.kit);
     });
+    document.getElementById('act-sniper-pose').onclick = () => {
+      if (activeKit !== 'shadow') selectKit('shadow');
+      setTimeout(() => post({ type: 'preview_sniper_pose' }), 80);
+    };
     document.getElementById('act-shadow-demo').onclick = () => {
       if (activeKit !== 'shadow') selectKit('shadow');
       setTimeout(() => post({ type: 'preview_shadow_demo' }), 80);

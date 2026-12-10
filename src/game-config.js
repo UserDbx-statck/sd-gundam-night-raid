@@ -12,6 +12,10 @@ export const DEFAULT_TUNING = {
   cannonSpeed: 39,
   cannonCd: 1.0,
   cannonRecoil: 10.0,
+  sniperSpeed: 92,
+  sniperCd: 1.15,
+  sniperRecoil: 8.5,
+  sniperChargeDur: 0.42,
 
   // 2. Melee, Parry & Cinematic Execution
   meleeSpeedMul: 1.56,      // Weighty, deliberate swings
@@ -65,9 +69,13 @@ export const TUNING_GROUPS = [
       { key: 'rifleCd',      label: '步枪射击间隔 (s)',       min: 0.08, max: 0.45, step: 0.01 },
       { key: 'rifleRecoil',  label: '步枪后坐微推 (m/s)',     min: 0,   max: 4.0, step: 0.1 },
       { key: 'shellScale',   label: '3D 黄铜抛壳尺寸',        min: 0.12, max: 0.70, step: 0.02 },
-      { key: 'cannonSpeed',  label: '重炮炮弹飞行速度 (m/s)', min: 35,  max: 160, step: 2 },
-      { key: 'cannonCd',     label: '重炮装填间隔 (s)',       min: 0.40, max: 1.80, step: 0.02 },
-      { key: 'cannonRecoil', label: '重炮后坐后滑 (m/s)',     min: 0,   max: 16,  step: 0.4 },
+      { key: 'cannonSpeed',     label: '重炮炮弹飞行速度 (m/s)', min: 35,  max: 160, step: 2 },
+      { key: 'cannonCd',        label: '重炮装填间隔 (s)',       min: 0.40, max: 1.80, step: 0.02 },
+      { key: 'cannonRecoil',    label: '重炮后坐后滑 (m/s)',     min: 0,   max: 16,  step: 0.4 },
+      { key: 'sniperSpeed',     label: '狙击磁轨弹速 (m/s)',     min: 55,  max: 180, step: 2 },
+      { key: 'sniperCd',        label: '狙击拉栓间隔 (s)',       min: 0.55, max: 2.00, step: 0.05 },
+      { key: 'sniperRecoil',    label: '狙击重后坐滑退 (m/s)',   min: 0,   max: 16,  step: 0.5 },
+      { key: 'sniperChargeDur', label: '狙击屏息蓄力时长 (s)',   min: 0.18, max: 1.00, step: 0.02 },
     ],
   },
   {
