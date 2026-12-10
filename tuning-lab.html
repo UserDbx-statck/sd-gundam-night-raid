@@ -14,7 +14,7 @@
     }
     /* Left 66% Live Interactive 3D Viewport */
     .stage-wrap {
-      flex: 1; position: relative; display: flex; flex-direction: column;
+      flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column;
       border-right: 1px solid rgba(100, 239, 255, 0.25);
     }
     .stage-bar {
@@ -41,6 +41,15 @@
     .s-btn.gold { border-color: #ffbe42; color: #ffe896; background: rgba(84, 46, 12, 0.85); }
     .s-btn.red  { border-color: #ff6458; color: #ffd0ca; background: rgba(92, 22, 24, 0.88); }
     .s-btn.on   { border-color: #52ffa8; color: #7effc4; background: rgba(14, 54, 40, 0.9); }
+    .s-btn.shadow { border-color: rgba(56, 242, 216, 0.72); color: #8efcf0; background: rgba(10, 44, 48, 0.92); }
+    .s-btn.shadow.on { border-color: #58ffe8; color: #ffffff; background: rgba(14, 82, 78, 0.98); box-shadow: 0 0 10px rgba(56, 242, 216, 0.35); }
+    .kit-bar {
+      height: 38px; padding: 0 14px;
+      background: rgba(6, 12, 20, 0.96);
+      border-bottom: 1px solid rgba(56, 242, 216, 0.22);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      overflow-x: auto;
+    }
     #preview-frame {
       flex: 1; width: 100%; border: none; background: #05080e;
     }
@@ -135,7 +144,19 @@
         <button class="s-btn" data-cam="close28">28°近景</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1"></iframe>
+    <div class="kit-bar">
+      <div class="bar-group">
+        <span class="lab-badge" style="color:#68ffea;">机体与新增组件预览</span>
+        <button class="s-btn shadow on" data-kit="shadow">🎯 暗影狙击(外八高模)</button>
+        <button class="s-btn" data-kit="white_sd">🛡 白甲素体</button>
+        <button class="s-btn" data-kit="crimson">🔥 赤曜机神</button>
+        <button class="s-btn" data-kit="custom">⚙ 换装台配置</button>
+      </div>
+      <div class="bar-group">
+        <button class="s-btn shadow" id="act-shadow-demo">👻 隐身冲刺 + 音爆狙击演示</button>
+      </div>
+    </div>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=astance2"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -222,10 +243,27 @@
       }
     }
 
+    let activeKit = 'shadow';
+
+    function selectKit(kit) {
+      activeKit = kit;
+      document.querySelectorAll('[data-kit]').forEach((b) => b.classList.toggle('on', b.dataset.kit === kit));
+      post({ type: 'set_kit', kit });
+    }
+
     iframe.addEventListener('load', () => {
       post({ type: 'set_tuning', tuning: cfg });
       post({ type: 'toggle_freeze', freeze: frozen });
+      setTimeout(() => selectKit(activeKit), 350);
     });
+
+    document.querySelectorAll('[data-kit]').forEach((btn) => {
+      btn.onclick = () => selectKit(btn.dataset.kit);
+    });
+    document.getElementById('act-shadow-demo').onclick = () => {
+      if (activeKit !== 'shadow') selectKit('shadow');
+      setTimeout(() => post({ type: 'preview_shadow_demo' }), 80);
+    };
 
     document.getElementById('act-stagger').onclick = () => {
       post({ type: 'set_camera', mode: 'close28' });

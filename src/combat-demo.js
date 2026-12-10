@@ -23,7 +23,7 @@ import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLoca
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=shd1';
+} from './custom-loadout.js?v=astance2';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js';
 
@@ -5356,5 +5356,67 @@ window.addEventListener('message', (ev) => {
     initBattle(false, 3);
   } else if (msg.type === 'preview_room1') {
     initBattle(true, 1);
+  } else if (msg.type === 'set_kit' && msg.kit && player) {
+    const k = msg.kit;
+    let nextBuild;
+    let nextColors = {};
+    if (k === 'shadow') {
+      nextBuild = {
+        head: 'shadow', plumes: 'shadow', torso: 'shadow', pelvis: 'shadow',
+        pauldrons: 'shadow', arms: 'shadow', legs: 'shadow', boots: 'shadow',
+        backpack: 'shadow', wings: 'shadow', shield: 'shadow',
+        weapon: 'shadow_sniper', rifleId: 'shadow_sniper', cannonId: 'cannon_03', meleeId: 'long_saber',
+        element: 'none', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
+    } else if (k === 'crimson') {
+      nextBuild = {
+        head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
+        pauldrons: 'crimson', arms: 'crimson', legs: 'crimson', boots: 'crimson',
+        backpack: 'crimson', wings: 'crimson', shield: 'crimson',
+        weapon: 'crimson', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'crimson',
+        element: 'fire', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
+    } else if (k === 'white_sd') {
+      nextBuild = {
+        head: 'white_sd', plumes: 'none', torso: 'white_sd', pelvis: 'white_sd',
+        pauldrons: 'white_sd', arms: 'white_sd', legs: 'white_sd', boots: 'white_sd',
+        backpack: 'none', wings: 'none', shield: 'none',
+        weapon: 'rifle_03', rifleId: 'rifle_03', cannonId: 'cannon_03', meleeId: 'saber_03',
+        element: 'none', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
+    } else {
+      const saved = loadSavedLoadout();
+      nextBuild = { ...saved.build };
+      nextColors = saved.colors || {};
+    }
+    player.loadout = { build: nextBuild, colors: nextColors };
+    player.stats = computeLoadoutStats(nextBuild);
+    player.weaponSlot = nextBuild.weapon === 'crimson' || nextBuild.weapon === 'long_saber' || nextBuild.weapon?.startsWith('saber_') ? 'melee' : 'rifle';
+    player.activeWpnId = nextBuild.weapon || nextBuild.rifleId || 'rifle_03';
+    hqRenderer.ensureWeaponLoaded(player.activeWpnId);
+    if (nextBuild.rifleId) hqRenderer.ensureWeaponLoaded(nextBuild.rifleId);
+    if (nextBuild.cannonId) hqRenderer.ensureWeaponLoaded(nextBuild.cannonId);
+    if (nextBuild.meleeId) hqRenderer.ensureWeaponLoaded(nextBuild.meleeId);
+    addPopup(player.x, player.y + 4.0, player.z,
+      k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
+      k === 'shadow' ? '#68ffea' : '#ffe498', true);
+  } else if (msg.type === 'preview_shadow_demo' && player) {
+    // Trigger Optical Camo Stealth Dash + Supersonic Emerald Sniper Shot right in front of the camera
+    const boss = mechs.find((m) => m.alive && m.isBoss) || mechs.find((m) => m.alive && m.team === 'enemy');
+    if (boss) lockedId = boss.id;
+    player.weaponSlot = 'rifle';
+    player.activeWpnId = 'shadow_sniper';
+    if (player.loadout?.build) player.loadout.build.weapon = 'shadow_sniper';
+    hqRenderer.ensureWeaponLoaded('shadow_sniper');
+    player.stealthT = 0.65;
+    player.dashT = tuning.dashDur;
+    const strafeYaw = player.aimYaw + Math.PI * 0.5;
+    player.dashDirX = Math.sin(strafeYaw);
+    player.dashDirZ = Math.cos(strafeYaw);
+    player.vx = player.dashDirX * tuning.dashSpeed * 0.85;
+    player.vz = player.dashDirZ * tuning.dashSpeed * 0.85;
+    audio.boostDash();
+    addPopup(player.x, player.y + 4.2, player.z, '👻 光学迷彩冲刺 + 音爆狙击', '#58ffe8', true);
+    setTimeout(() => { if (player && player.alive) fireAutocannon(player, boss); }, 180);
   }
 });

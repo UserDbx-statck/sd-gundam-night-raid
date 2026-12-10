@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=shd1';
+} from './custom-loadout.js?v=astance2';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);

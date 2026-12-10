@@ -368,7 +368,7 @@ export function createHQMechaRenderer(gl) {
         return m;
       },
     }),
-    loadGLB(gl, './assets/models/shadow-sniper.glb', {
+    loadGLB(gl, './assets/models/shadow-sniper.glb?v=astance2', {
       classify(_g, nodeName, matName) {
         return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('shadow', nodeName, matName)}`;
       },
