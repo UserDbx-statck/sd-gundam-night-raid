@@ -2674,7 +2674,7 @@ function stepPlayer(dt) {
     if (isSniperSlot) {
       // Dedicated Sniper Mechanics: Hold [J] to crouch-brace & focus laser (1.55x Precision Crit), release or tap to fire!
       const cDur = tuning.sniperChargeDur ?? 0.42;
-      if (input.attackHeld && player.heCd <= 0 && player.heReloadT <= 0) {
+      if ((input.attackHeld || (player.sniperDemoAimT || 0) > 0) && player.heCd <= 0 && player.heReloadT <= 0) {
         if (player.heAmmo > 0) {
           player.sniperCharging = true;
           player.sniperCharge = Math.min(1, (player.sniperCharge || 0) + dt / Math.max(0.12, cDur));
@@ -3193,6 +3193,7 @@ function stepSimulation(dt) {
   if (lab.parryBadgeT > 0) lab.parryBadgeT = Math.max(0, lab.parryBadgeT - dt);
   for (const m of mechs) {
     if (m.stealthT > 0) m.stealthT = Math.max(0, m.stealthT - dt);
+    if (m.sniperDemoAimT > 0) m.sniperDemoAimT = Math.max(0, m.sniperDemoAimT - dt);
     if (m.sniperRecoilT > 0) m.sniperRecoilT = Math.max(0, m.sniperRecoilT - dt);
     else if (m.sniperBoltT > 0) m.sniperBoltT = Math.max(0, m.sniperBoltT - dt);
     if (m.flinchT > 0) m.flinchT = Math.max(0, m.flinchT - dt);
@@ -4054,7 +4055,7 @@ function drawMechGLB(m) {
   mat4Scale(mRoot, mRoot, glbScale, glbScale, glbScale);
 
   const kick = m.recoilKick || 0;
-  const aiming = (m.fireAimT || 0) > 0;
+  const aiming = (m.fireAimT || 0) > 0 || !!m.sniperCharging || (m.isPlayer && input.attackHeld);
   let meleeTorsoYaw = 0;
   let armPitch = -0.14, armYaw = -0.14, armRoll = 0.06, armKickZ = 0;
   let wristYaw = 0, wristPitch = 0;
@@ -4079,39 +4080,44 @@ function drawMechGLB(m) {
     wristYaw = meleePose.wristYaw; wristPitch = meleePose.wristPitch;
     shPitch = meleePose.shPitch; shYaw = meleePose.shYaw; shRoll = meleePose.shRoll;
   } else if (isSniperHeld) {
-    // GROUNDED HEROIC SD SNIPER STANCE (Clean proportions, zero floating feet, zero arm-chest clipping!):
+    // GROUNDED HEROIC SD SNIPER STANCE + TRUE 100% AIM-IK (`armPitch + wristPitch = -aimElev`!):
     const sRec = clamp((m.sniperRecoilT || 0) / 0.30, 0, 1);
     const sBolt = (m.sniperRecoilT <= 0 && (m.sniperBoltT || 0) > 0)
       ? Math.sin(clamp(m.sniperBoltT / 0.72, 0, 1) * Math.PI)
       : 0;
+    const elevActive = (aiming || sRec > 0.01) ? aimElev : aimElev * 0.35;
     meleeTorsoYaw = -0.24 - sRec * 0.10 - sniperCrouch * 0.04;
-    armPitch = -0.58 - aimElev * 0.85 - sRec * 0.28 + sBolt * 0.12;
+    armPitch = -0.58 - elevActive * 0.72 - sRec * 0.28 + sBolt * 0.12;
     armYaw = 0.14;
     armRoll = -0.04 - sBolt * 0.22;
     armKickZ = sRec * 0.24 + sBolt * 0.14;
     wristYaw = -(meleeTorsoYaw + armYaw);
-    wristPitch = -armPitch * 0.92 - aimElev * 0.18 - sRec * 0.10;
+    wristPitch = 0.58 - elevActive * 0.28 - sRec * 0.10;
     // Left shield arm held cleanly out front-left as tactical ballistic cover!
-    shPitch = -0.34 - aimElev * 0.25 - sRec * 0.08;
+    shPitch = -0.34 - elevActive * 0.25 - sRec * 0.08;
     shYaw = 0.16;
     shRoll = 0.12;
     sniperHeadYaw = 0.22;
-    sniperHeadPitch = 0.04 - aimElev * 0.55 - sRec * 0.08;
+    sniperHeadPitch = 0.04 - elevActive * 0.65 - sRec * 0.08;
   } else if (aiming || kick > 0.01) {
     if (isCannonHeld) {
-      // Heavy Cannon Shoulder-Mounted Firing Stance + 3D Elevation Aim-IK!
+      // Heavy Cannon Shoulder-Mounted Firing Stance + TRUE 100% 3D Aim-IK (`armPitch + wristPitch = -aimElev`)!
       meleeTorsoYaw = -0.26 - kick * 0.12;
-      armPitch = -1.18 - aimElev * 0.86 - kick * 0.34;
+      armPitch = -1.02 - aimElev * 0.72 - kick * 0.30;
       armYaw = 0.18; armRoll = -0.06;
       armKickZ = kick * 0.22;
-      shPitch = -0.52 - aimElev * 0.35; shYaw = -0.56; shRoll = 0.24;
+      wristYaw = -(meleeTorsoYaw + armYaw);
+      wristPitch = 1.02 - aimElev * 0.28;
+      shPitch = -0.46 - aimElev * 0.30; shYaw = 0.10; shRoll = 0.14;
     } else {
-      // Assault Rifle Extended Aiming Stance + 3D Elevation Aim-IK!
+      // Assault Rifle Extended Aiming Stance + TRUE 100% 3D Aim-IK (`armPitch + wristPitch = -aimElev`)!
       meleeTorsoYaw = -0.20 - kick * 0.06;
-      armPitch = -0.96 - aimElev * 0.88 - kick * 0.18;
+      armPitch = -0.78 - aimElev * 0.72 - kick * 0.16;
       armYaw = 0.14; armRoll = -0.06;
       armKickZ = kick * 0.10;
-      shPitch = -0.44 - aimElev * 0.30; shYaw = -0.46; shRoll = 0.20;
+      wristYaw = -(meleeTorsoYaw + armYaw);
+      wristPitch = 0.78 - aimElev * 0.28;
+      shPitch = -0.38 - aimElev * 0.25; shYaw = 0.12; shRoll = 0.12;
     }
   } else if (m.isBraking) {
     armPitch = -0.28; armYaw = -0.16; armRoll = -0.06;
@@ -4226,8 +4232,8 @@ function drawMechGLB(m) {
     wingFlare: isBossStag ? 0.18 : isStaggered ? 0.04 : (0.10 + (m.wingOpen + (meleePose ? meleePose.wingBoost : 0)) * 0.48),
     wingDrift: 0,
     armPitch, armYaw, armRoll, armKickZ,
-    wristYaw: isSniperHeld ? wristYaw : (useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw),
-    wristPitch: isSniperHeld ? wristPitch : (useFirearm ? (-armPitch * 0.88 - aimElev * 0.22) : wristPitch),
+    wristYaw: (isSniperHeld || aiming) ? wristYaw : (useFirearm ? -(meleeTorsoYaw + armYaw) : wristYaw),
+    wristPitch: (isSniperHeld || aiming) ? wristPitch : (useFirearm ? (-armPitch * 0.88 - aimElev * 0.22) : wristPitch),
     weaponOverride: activeWpnId,
     outHandMat: _cdHandMat,
     shYaw, shPitch, shRoll,
@@ -4828,14 +4834,14 @@ function render() {
   }
   // SHADOW SNIPER TACTICAL LASER SIGHT (Option A):
   // Only lights up while actively charging/aiming the Sniper Rifle, AND raycasts against MESAS & ROCK_PROPS so obstacles visibly block it!
-  if (player && player.alive && player.sniperCharging && (player.sniperCharge || 0) > 0.02 &&
+  if (player && player.alive && player.sniperCharging &&
       SD_WEAPON_CATALOG[getWeaponIdForSlot(player, player.heldSlot)]?.family === 'sniper') {
     const lkTgt = getLockedTargetForPlayer();
     if (lkTgt && lkTgt.alive) {
       const [lx0, ly0, lz0] = player.muzzlePos || [player.x, player.y + 1.5, player.z];
       let lx1 = lkTgt.x, ly1 = lkTgt.y + (lkTgt.isBoss ? 2.55 : 1.15), lz1 = lkTgt.z;
       let blocked = false;
-      const steps = 28;
+      const steps = 40;
       for (let s = 1; s < steps; s++) {
         const u = s / steps;
         const rx = lx0 + (lx1 - lx0) * u;
@@ -4854,12 +4860,17 @@ function render() {
         }
         if (blocked) break;
       }
-      const ch = clamp(player.sniperCharge || 0, 0, 1);
-      const beamW = 0.065 - ch * 0.025; // Tightens as breath-hold charge nears 100%!
-      const beamA = 0.42 + ch * 0.50;
-      pushBeamQuad(lx0, ly0, lz0, lx1, ly1, lz1, beamW, blocked ? 2.6 : 0.22, blocked ? 0.55 : 2.55, blocked ? 0.35 : 2.25, beamA);
-      // Glowing laser dot at obstacle impact point (red-amber if blocked by rock/mesa, bright emerald if clear on target!)
-      pushBeamQuad(lx1 - 0.18, ly1, lz1, lx1 + 0.18, ly1, lz1, 0.22, blocked ? 3.0 : 0.45, blocked ? 0.65 : 3.0, blocked ? 0.25 : 2.8, 0.92);
+      const ch = clamp(player.sniperCharge || 0.25, 0, 1);
+      const wOuter = 0.20 - ch * 0.06; // Crisp visible outer laser aura (tightens as charge fills!)
+      const wCore = 0.085 - ch * 0.025;
+      const beamA = 0.62 + ch * 0.35;
+      const rC = blocked ? 3.1 : 0.20, gC = blocked ? 0.55 : 2.85, bC = blocked ? 0.22 : 2.55;
+      pushBeamQuad(lx0, ly0, lz0, lx1, ly1, lz1, wOuter, rC, gC, bC, beamA * 0.65);
+      pushBeamQuad(lx0, ly0 + 0.02, lz0, lx1, ly1 + 0.02, lz1, wCore, blocked ? 3.2 : 1.5, blocked ? 1.8 : 3.2, blocked ? 0.9 : 3.0, beamA);
+      // Bright cross-shaped laser impact dot at obstacle surface (amber-red if blocked) or target (emerald-white if clear)!
+      const dR = blocked ? 0.52 : 0.38;
+      pushBeamQuad(lx1 - dR, ly1, lz1, lx1 + dR, ly1, lz1, dR * 0.72, rC, gC, bC, 0.96);
+      pushBeamQuad(lx1, ly1 - dR, lz1, lx1, ly1 + dR, lz1, dR * 0.72, rC, gC, bC, 0.96);
     }
   }
   // Enemy Drone 0.45s Thin Red Laser Sight Telegraph!
@@ -5681,17 +5692,12 @@ window.addEventListener('message', (ev) => {
     }
     hqRenderer.ensureWeaponLoaded('shadow_sniper');
     player.vx = 0; player.vz = 0;
+    player.sniperDemoAimT = 0.85;
     player.sniperCharging = true;
-    player.sniperCharge = 1.0;
+    player.sniperCharge = 0.15;
     player.fireAimT = 2.2;
     audio.lockBeep();
     spawnShockwave(player.x, player.y + 1.2, player.z, 3.2, 0.012, [0.35, 2.7, 2.6], 0.25, false);
-    addPopup(player.x, player.y + 4.1, player.z, '🎯 单膝跪地架狙 · 屏息锁定', '#68ffea', true);
-    setTimeout(() => {
-      if (!player || !player.alive) return;
-      player.sniperCharging = false;
-      player.sniperCharge = 0;
-      fireSniper(player, boss, 1.0);
-    }, 900);
+    addPopup(player.x, player.y + 4.1, player.z, '🎯 狙击架枪 · 激光瞄准蓄力', '#68ffea', true);
   }
 });
