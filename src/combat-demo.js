@@ -25,7 +25,7 @@ import {
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
 } from './custom-loadout.js?v=rar2';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
-import { loadTuning } from './game-config.js?v=sniper1';
+import { loadTuning } from './game-config.js?v=rar3';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -5552,6 +5552,24 @@ if (isLabEmbed) {
   initBattle(false, 3);
 }
 
+let activeLabRarity = 'legendary';
+const LAB_RAR_LEN_KEYS = { common: 'rarLenCommon', rare: 'rarLenRare', epic: 'rarLenEpic', legendary: 'rarLenLegendary' };
+function applyLabRarityScale(rarKey, showToast = false) {
+  activeLabRarity = rarKey;
+  const rp = WEAPON_RARITY_PRESETS[rarKey];
+  if (!rp || !player || !player.loadout) return;
+  if (!player.loadout.colors) player.loadout.colors = {};
+  const baseSc = rp.color.scale || [1, 1, 1];
+  const lenMul = tuning[LAB_RAR_LEN_KEYS[rarKey]] ?? baseSc[2];
+  player.loadout.colors.weapon = { ...rp.color, scale: [baseSc[0], baseSc[1], lenMul] };
+  if (player.loadout.build) player.loadout.build.element = rp.element;
+  if (showToast) {
+    elemVfx.clear();
+    addPopup(player.x, player.y + 4.0, player.z, `✦ 武器品质: ${rp.label}`,
+      rarKey === 'legendary' ? '#ffd858' : rarKey === 'epic' ? '#c084fc' : rarKey === 'rare' ? '#60c8ff' : '#b8c4d0', true);
+  }
+}
+
 window.addEventListener('message', (ev) => {
   const msg = ev.data;
   if (!msg || typeof msg !== 'object') return;
@@ -5560,6 +5578,7 @@ window.addEventListener('message', (ev) => {
     const boss = mechs.find((m) => m.alive && m.isBoss);
     if (boss && msg.tuning.bossHp) boss.maxHp = msg.tuning.bossHp;
     if (boss && msg.tuning.bossShield) boss.maxShield = msg.tuning.bossShield;
+    if (isLabEmbed) applyLabRarityScale(activeLabRarity, false);
   } else if (msg.type === 'set_camera' && msg.mode) {
     settings.cameraMode = msg.mode;
   } else if (msg.type === 'toggle_freeze') {
@@ -5654,15 +5673,7 @@ window.addEventListener('message', (ev) => {
       k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
       k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
   } else if (msg.type === 'set_rarity' && msg.rarity && player) {
-    const rp = WEAPON_RARITY_PRESETS[msg.rarity];
-    if (rp && player.loadout) {
-      if (!player.loadout.colors) player.loadout.colors = {};
-      player.loadout.colors.weapon = { ...rp.color };
-      if (player.loadout.build) player.loadout.build.element = rp.element;
-      elemVfx.clear();
-      addPopup(player.x, player.y + 4.0, player.z, `✦ 武器品质: ${rp.label}`,
-        msg.rarity === 'legendary' ? '#ffd858' : msg.rarity === 'epic' ? '#c084fc' : msg.rarity === 'rare' ? '#60c8ff' : '#b8c4d0', true);
-    }
+    applyLabRarityScale(msg.rarity, true);
   } else if (msg.type === 'preview_shadow_demo' && player) {
     // Trigger Optical Camo Stealth Dash + Dedicated 4-Stage Sniper Crouch-Brace & Sonic Shot!
     const boss = mechs.find((m) => m.alive && m.isBoss) || mechs.find((m) => m.alive && m.team === 'enemy');

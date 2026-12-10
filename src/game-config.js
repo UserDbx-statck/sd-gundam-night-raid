@@ -16,6 +16,10 @@ export const DEFAULT_TUNING = {
   sniperCd: 1.15,
   sniperRecoil: 8.5,
   sniperChargeDur: 0.42,
+  rarLenCommon: 0.68,
+  rarLenRare: 0.84,
+  rarLenEpic: 0.98,
+  rarLenLegendary: 1.16,
 
   // 2. Melee, Parry & Cinematic Execution
   meleeSpeedMul: 1.56,      // Weighty, deliberate swings
@@ -76,6 +80,10 @@ export const TUNING_GROUPS = [
       { key: 'sniperCd',        label: '狙击拉栓间隔 (s)',       min: 0.55, max: 2.00, step: 0.05 },
       { key: 'sniperRecoil',    label: '狙击重后坐滑退 (m/s)',   min: 0,   max: 16,  step: 0.5 },
       { key: 'sniperChargeDur', label: '狙击屏息蓄力时长 (s)',   min: 0.18, max: 1.00, step: 0.02 },
+      { key: 'rarLenCommon',    label: '⚪ 普通品质武器长度倍率', min: 0.45, max: 1.40, step: 0.02 },
+      { key: 'rarLenRare',      label: '🔵 精良品质武器长度倍率', min: 0.50, max: 1.50, step: 0.02 },
+      { key: 'rarLenEpic',      label: '🟣 史诗品质武器长度倍率', min: 0.60, max: 1.60, step: 0.02 },
+      { key: 'rarLenLegendary', label: '🟡 传说品质武器长度倍率', min: 0.70, max: 1.80, step: 0.02 },
     ],
   },
   {

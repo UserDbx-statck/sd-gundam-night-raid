@@ -886,22 +886,31 @@ if (_labParams.get('lab') === '1') {
     document.querySelectorAll('#pose-group .dock-btn[data-pose]').forEach((b) => b.classList.toggle('on', b.dataset.pose === poseParam));
   }
   cam.targetDist = 10.6; cam.dist = 10.6;
+  let curLabRarity = _labParams.get('rarity') || 'legendary';
+  let curLabTuning = {};
+  const RAR_LEN_KEYS = { common: 'rarLenCommon', rare: 'rarLenRare', epic: 'rarLenEpic', legendary: 'rarLenLegendary' };
   const applyRarity = (rarKey) => {
+    curLabRarity = rarKey;
     const rp = WEAPON_RARITY_PRESETS[rarKey];
     if (!rp) return;
     if (!state.colors) state.colors = makeEmptyColors();
-    state.colors.weapon = { ...rp.color };
+    const baseSc = rp.color.scale || [1, 1, 1];
+    const lenMul = curLabTuning[RAR_LEN_KEYS[rarKey]] ?? baseSc[2];
+    state.colors.weapon = { ...rp.color, scale: [baseSc[0], baseSc[1], lenMul] };
     state.build.element = rp.element;
     elemVfx.clear();
   };
-  const rarParam = _labParams.get('rarity');
-  if (rarParam) applyRarity(rarParam);
+  applyRarity(curLabRarity);
   window.addEventListener('message', (ev) => {
     const msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
-    if (msg.type === 'set_kit' && presetMap[msg.kit]) {
+    if (msg.type === 'set_tuning' && msg.tuning) {
+      curLabTuning = { ...curLabTuning, ...msg.tuning };
+      applyRarity(curLabRarity);
+    } else if (msg.type === 'set_kit' && presetMap[msg.kit]) {
       applyPreset(presetMap[msg.kit]);
       state.showHolsters = msg.kit !== 'winged';
+      applyRarity(curLabRarity);
     } else if (msg.type === 'set_rarity' && msg.rarity) {
       applyRarity(msg.rarity);
     } else if (msg.type === 'preview_sniper_pose') {
