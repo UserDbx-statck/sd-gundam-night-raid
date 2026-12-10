@@ -1437,7 +1437,7 @@ function fireAutocannon(shooter, target) {
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
     len: 3.1, width: 0.10, dmg: rDmg, stagger: 10 * (shooter.stats?.staggerMul || 1.0),
     col: elId !== 'none' ? elCfg.projCol : (shooter.team === 'player' ? [1.65, 1.32, 0.62] : [1.75, 0.52, 0.22]),
-    life: 1.05,
+    life: 1.95,
   });
   // Physical 3D Tumbling Golden Brass Shell Casing bouncing off the sand + crisp white-gray gunsmoke!
   const sideX = -Math.cos(yaw), sideZ = Math.sin(yaw);
@@ -1504,7 +1504,7 @@ function fireHeavyCannon(shooter, target) {
     kind: 'he', team: shooter.team, owner: shooter, element: elId,
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
     len: 3.8, width: 0.24, dmg: cDmg, stagger: 70 * (shooter.stats?.staggerMul || 1.0), splashR: 7.4,
-    col: elId !== 'none' ? elCfg.heavyCol : [2.1, 0.88, 0.24], life: 1.4, smokeT: 0,
+    col: elId !== 'none' ? elCfg.heavyCol : [2.1, 0.88, 0.24], life: 2.6, smokeT: 0,
   });
   pushSmoke(mx, my, mz, -fx * 4, 1.2, -fz * 4, 1.4, 2.0, 0.48, 0.45, 0.42, 0.42, 0.55);
   if (shooter.isPlayer) { audio.heavyCannon(); addShake(0.42); }

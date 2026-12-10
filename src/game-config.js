@@ -4,29 +4,29 @@
 export const TUNING_STORAGE_KEY = 'sdg_tuning_v1';
 
 export const DEFAULT_TUNING = {
-  // 1. Weapons & Ballistics
-  rifleSpeed: 112,
-  rifleCd: 0.19,
-  rifleRecoil: 1.15,
-  shellScale: 0.28,
-  cannonSpeed: 84,
-  cannonCd: 0.96,
-  cannonRecoil: 8.4,
+  // 1. Weapons & Ballistics (User-Tuned Readable Heavy Ballistics!)
+  rifleSpeed: 51,
+  rifleCd: 0.30,
+  rifleRecoil: 2.0,
+  shellScale: 0.38,
+  cannonSpeed: 39,
+  cannonCd: 1.0,
+  cannonRecoil: 10.0,
 
   // 2. Melee, Parry & Cinematic Execution
-  meleeSpeedMul: 1.32,      // >1 = heavier, slower deliberate swings
-  meleeBoostCost: 14,
-  meleeCancelAt: 0.78,
-  execDur: 1.35,            // Total 3-hit Phantom Cross Execution duration (s)
-  execSlowMo: 0.26,         // Bullet-time speed scale during Execution (0.15 - 0.80)
-  execHitstop: 0.14,        // Final cleave freeze-frame impact (s)
-  shakeMul: 1.0,
+  meleeSpeedMul: 1.56,      // Weighty, deliberate swings
+  meleeBoostCost: 20,
+  meleeCancelAt: 0.87,
+  execDur: 1.55,            // Total 3-hit Phantom Cross Execution duration (s)
+  execSlowMo: 0.46,         // Crisp bullet-time speed scale during Execution
+  execHitstop: 0.19,        // Heavy final cleave freeze-frame impact (s)
+  shakeMul: 0.7,
 
   // 3. 10-Ton Mecha Mobility Physics
-  moveAccel: 42,
-  glideDrag: 2.15,
-  brakeDrag: 4.15,
-  dashSpeed: 28.5,
+  moveAccel: 37,
+  glideDrag: 2.75,
+  brakeDrag: 4.4,
+  dashSpeed: 30,
   dashDur: 0.36,
   hoverDrain: 12,
   boostRegen: 34,
@@ -36,7 +36,7 @@ export const DEFAULT_TUNING = {
   driftBank: 0.54,          // Max lateral bank tilt during strafing
   staggerDrop: 0.18,        // Vertical kneel drop when Staggered (zero ground clipping!)
   staggerPitch: 0.28,       // Forward torso slump angle when Staggered
-  staggerHeadPitch: 0.36,   // Head bowed-down angle when Staggered
+  staggerHeadPitch: 0.35,   // Head bowed-down angle when Staggered
   staggerKnee: 0.78,        // Knee bend angle when Staggered
   staggerArmDroop: 0.36,    // Limp weapon arm droop when Staggered
 
