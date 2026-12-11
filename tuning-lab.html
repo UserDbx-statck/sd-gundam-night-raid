@@ -156,11 +156,11 @@
     <div class="kit-bar">
       <div class="bar-group">
         <span class="lab-badge" style="color:#68ffea;">机体与新增组件预览</span>
-        <button class="s-btn red on" data-kit="phoenix">🔥 星焰凤凰</button>
+        <button class="s-btn red" data-kit="phoenix">🔥 星焰凤凰</button>
         <button class="s-btn gold" data-kit="blackgold">🖤 黑金悬臂翼</button>
         <button class="s-btn titan" data-kit="titan">🛡 重装堡垒</button>
         <button class="s-btn winged" data-kit="winged">🪽 光翼强袭</button>
-        <button class="s-btn shadow" data-kit="shadow">🎯 暗影狙击</button>
+        <button class="s-btn shadow on" data-kit="shadow">🎯 暗影狙击</button>
         <button class="s-btn" data-kit="crimson">赤曜</button>
       </div>
       <div class="bar-group">
@@ -173,7 +173,7 @@
         <button class="s-btn shadow" id="act-shadow-demo">👻 隐身+狙击</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=perf1"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=shd_tex1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -260,7 +260,7 @@
       }
     }
 
-    let activeKit = 'phoenix';
+    let activeKit = 'shadow';
     let activeRarity = '';
     let viewMode = 'combat'; // 'combat' | 'pose360'
     const btnViewToggle = document.getElementById('act-view-toggle');
@@ -273,11 +273,11 @@
       if (mode === 'pose360') {
         btnViewToggle.textContent = '⚔ 返回实战演武场';
         btnViewToggle.classList.add('on');
-        iframe.src = `./customizer.html?lab=1&v=perf1&kit=${activeKit}&pose=${activeKit === 'shadow' ? 'sniper' : pose}&rarity=${activeRarity}`;
+        iframe.src = `./customizer.html?lab=1&v=shd_tex1&kit=${activeKit}&pose=${pose}&rarity=${activeRarity}`;
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=perf1';
+        iframe.src = './combat-demo.html?lab=1&v=shd_tex1';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');

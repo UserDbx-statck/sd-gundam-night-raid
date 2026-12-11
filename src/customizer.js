@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=perf1';
+} from './custom-loadout.js?v=shd_tex1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -906,7 +906,7 @@ if (_labParams.get('lab') === '1') {
   const presetMap = { shadow: 'full_shadow', winged: 'full_winged', titan: 'full_titan', phoenix: 'full_phoenix', blackgold: 'full_blackgold', white_sd: 'white_base', crimson: 'full_crimson' };
   if (kitParam && presetMap[kitParam]) applyPreset(presetMap[kitParam]);
   // Keep 360° silhouette clean without bulky back holstered weapons clipping the wings/fortress pods!
-  if (kitParam === 'winged' || kitParam === 'titan' || kitParam === 'phoenix' || kitParam === 'blackgold') state.showHolsters = false;
+  if (['winged', 'titan', 'phoenix', 'blackgold', 'shadow'].includes(kitParam)) state.showHolsters = false;
   const poseParam = _labParams.get('pose');
   if (poseParam) {
     state.pose = poseParam;
@@ -936,7 +936,7 @@ if (_labParams.get('lab') === '1') {
       applyRarity(curLabRarity);
     } else if (msg.type === 'set_kit' && presetMap[msg.kit]) {
       applyPreset(presetMap[msg.kit]);
-      state.showHolsters = !['winged', 'titan', 'phoenix', 'blackgold'].includes(msg.kit);
+      state.showHolsters = !['winged', 'titan', 'phoenix', 'blackgold', 'shadow'].includes(msg.kit);
       applyRarity(curLabRarity);
     } else if (msg.type === 'set_rarity' && msg.rarity) {
       applyRarity(msg.rarity);

@@ -393,7 +393,7 @@ export function createHQMechaRenderer(gl) {
   }
 
   const KIT_LAZY_SPECS = {
-    shadow:    { url: './assets/models/shadow-sniper.glb?v=skirt2', emBoost: 1.35 },
+    shadow:    { url: './assets/models/shadow-sniper.glb?v=shd_tex1', emBoost: 1.35 },
     winged:    { url: './assets/models/winged-assault.glb?v=skirt2', emBoost: 1.45, secBase: [0.06, 0.22, 0.72] },
     titan:     { url: './assets/models/titan-fortress.glb?v=titan1', emBoost: 1.55 },
     phoenix:   { url: './assets/models/star-phoenix.glb?v=tex1', emBoost: 1.45 },
