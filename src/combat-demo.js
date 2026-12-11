@@ -3055,15 +3055,15 @@ function triggerBossSkill(m, target, mv) {
     addPopup(m.x, m.y + 3.4, m.z, m.isPlayer ? '☀ 滞空日冕核爆蓄力!' : '🎯 滞空蓄力! 按[2]重炮/狙击打断坠机!', '#ffe658', true);
   } else if (mv === 'phoenix_dive') {
     m.bossAct = 'phoenix_dive';
-    m.bossActDur = 1.35; m.bossActT = 1.35;
+    m.bossActDur = 1.25; m.bossActT = 1.25;
     m.bossActYaw = aim;
     m.bossActTy = target ? (target.y + 0.6) : (m.y + 0.6);
-    m.diveLeft = 0; m.sweepHitCd = 0; m.wingTrailL = []; m.wingTrailR = [];
-    addPopup(m.x, m.y + 3.4, m.z, '🔥 3D烈焰俯冲 + 5.5m螺旋火柱!', '#ff7842', true);
+    m.diveLeft = 1; m.diveChase = false; m.sweepHitCd = 0; m.wingTrailL = []; m.wingTrailR = [];
+    addPopup(m.x, m.y + 3.4, m.z, '🔥 3D双连俯冲追击 + 螺旋火柱!', '#ff7842', true);
   } else if (mv === 'phoenix_rain') {
     m.bossAct = 'phoenix_rain';
-    m.bossActDur = 1.45; m.bossActT = 1.45; m.sweepHitCd = 0.05;
-    addPopup(m.x, m.y + 3.4, m.z, '☄ 涅槃追踪火雨!', '#ff6b42', true);
+    m.bossActDur = 1.85; m.bossActT = 1.85; m.sweepHitCd = 0.04;
+    addPopup(m.x, m.y + 3.4, m.z, '☄ 漫天追踪涅槃火雨!', '#ff6b42', true);
   } else if (mv === 'bg_blink_iaido' || mv === 'bg_double_iaido' || mv === 'bg_triple_iaido') {
     m.bossPhase = Math.max(2, m.bossPhase || 2);
     m.parryChain = 0;
@@ -3234,13 +3234,13 @@ function stepBossAct(m, dt, target, foes) {
     if (target) m.aimYaw = Math.atan2(target.x - m.x, target.z - m.z);
     if (m.bossActT <= 0) {
       m.bossAct = null; m.labForceAct = false;
-      const cnt = m.bossPhase >= 2 ? 7 : 5;
-      const spread = m.bossPhase >= 2 ? 1.05 : 0.82;
+      const cnt = m.bossPhase >= 2 ? 13 : 9;
+      const spread = m.bossPhase >= 2 ? 1.62 : 1.35;
       const baseYaw = m.aimYaw;
       for (let i = 0; i < cnt; i++) {
         const frac = cnt > 1 ? (i / (cnt - 1) - 0.5) : 0;
         const ang = baseYaw + frac * spread;
-        const spd = 54;
+        const spd = 56;
         const tx = target ? target.x : (m.x + Math.sin(ang) * 28);
         const tz = target ? target.z : (m.z + Math.cos(ang) * 28);
         const ty = target ? (target.y + 1.1) : 1.2;
@@ -3248,20 +3248,54 @@ function stepBossAct(m, dt, target, foes) {
         const vy = clamp(((ty - (m.y + 1.4)) / dist) * spd, -28, 24);
         projectiles.push({
           kind: 'phoenix_feather', team: m.team, owner: m,
-          x: m.x + Math.sin(ang) * 2.0, y: m.y + 1.4, z: m.z + Math.cos(ang) * 2.0,
+          x: m.x + Math.sin(ang) * 2.2, y: m.y + 1.4 + Math.abs(frac) * 1.4, z: m.z + Math.cos(ang) * 2.2,
           vx: Math.sin(ang) * spd, vy, vz: Math.cos(ang) * spd,
-          dmg: 44, stagger: 28, radius: 0.95, splashR: 2.4, element: 'fire',
-          homingTarget: target, homingT: 0.95, homingRate: 3.4, spin: Math.random() * 6.28,
-          col: [3.4, 1.15, 0.22], life: 2.4, trail: [],
+          dmg: 42, stagger: 26, radius: 1.0, splashR: 2.6, element: 'fire',
+          homingTarget: target, homingT: 1.55, homingRate: 5.2, spin: Math.random() * 6.28,
+          col: [3.4, 1.15, 0.22], life: 2.8, trail: [],
         });
       }
       audio.heavyCannon();
-      spawnShockwave(m.x, m.y + 1.2, m.z, 9.5, 0.018, [3.2, 1.1, 0.25], 0.28, false);
+      spawnShockwave(m.x, m.y + 1.2, m.z, 11.5, 0.020, [3.2, 1.1, 0.25], 0.30, false);
     }
     return true;
   } else if (m.bossAct === 'phoenix_dive') {
     m.wingOpen = 1.0;
-    if (u < 0.34) {
+    const isChase = !!m.diveChase;
+    if (isChase && u < 0.26) {
+      // Stage 1 of Chase Dive: High-speed lateral whip-snap with glowing fiery 3D afterimages!
+      const sideAng = m.bossActYaw + (m.chaseSide || 1) * 1.45;
+      m.vx = Math.sin(sideAng) * 34; m.vz = Math.cos(sideAng) * 34;
+      m.x = clamp(m.x + m.vx * dt, -ARENA_W * 0.44, ARENA_W * 0.44);
+      m.z = clamp(m.z + m.vz * dt, -ARENA_H * 0.44, ARENA_H * 0.44);
+      const gY = sampleGroundHeight(m.x, m.z, 12);
+      const soarY = Math.max(gY + 9.0, (target ? target.y + 4.8 : gY + 9.0));
+      m.y += (soarY - m.y) * Math.min(1, dt * 9.5);
+      m.bank = (m.chaseSide || 1) * 0.65;
+      if (target) { m.aimYaw = Math.atan2(target.x - m.x, target.z - m.z); m.moveYaw = m.aimYaw; }
+      const seg = Math.floor((u / 0.26) * 4);
+      if (seg > (m.chaseGhostIdx || 0)) {
+        m.chaseGhostIdx = seg;
+        spawnAfterimage(m, [3.1, 1.15, 0.22], 0.44);
+        spawnSparks(m.x, m.y + 1.2, m.z, 6, [3.5, 1.55, 0.28], 14, true);
+      }
+    } else if (isChase && u < 0.42) {
+      // Stage 2 of Chase Dive: Mid-air crisp halt & direction lock-on confirmation before plunging!
+      m.vx *= Math.exp(-12 * dt); m.vz *= Math.exp(-12 * dt);
+      m.bank *= Math.exp(-10 * dt);
+      m.pitch = -0.22;
+      if (target) {
+        m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+        m.bossActTy = target.y + 0.6;
+        m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw;
+      }
+      if (!m.chaseLocked) {
+        m.chaseLocked = true;
+        spawnShockwave(m.x, m.y + 1.4, m.z, 7.2, 0.020, [3.6, 1.85, 0.35], 0.24, false);
+        spawnSparks(m.x, m.y + 1.4, m.z, 12, [3.6, 2.2, 0.48], 18, true);
+        audio.lockBeep();
+      }
+    } else if (!isChase && u < 0.34) {
       const gY = sampleGroundHeight(m.x, m.z, 14);
       const soarY = Math.max(gY + 10.5, (target ? target.y + 6.0 : gY + 10.5));
       m.y += (soarY - m.y) * Math.min(1, dt * 8.5);
@@ -3274,13 +3308,15 @@ function stepBossAct(m, dt, target, foes) {
       m.pitch = -0.25;
     } else {
       const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
-      m.vx = fx * 56; m.vz = fz * 56;
+      const diveSpd = isChase ? 62 : 56;
+      m.vx = fx * diveSpd; m.vz = fz * diveSpd;
       m.x = clamp(m.x + m.vx * dt, -ARENA_W * 0.44, ARENA_W * 0.44);
       m.z = clamp(m.z + m.vz * dt, -ARENA_H * 0.44, ARENA_H * 0.44);
       const gY = sampleGroundHeight(m.x, m.z, m.y + 4);
       const diveTargetY = Math.max(gY + 1.8, m.bossActTy || (gY + 1.8));
       m.y += (diveTargetY - m.y) * Math.min(1, dt * 11);
       m.pitch = 0.62;
+      if (isChase && Math.random() < dt * 24) spawnAfterimage(m, [3.0, 1.1, 0.22], 0.30);
       // Record twin wingtip plasma fire ribbons during blazing Phoenix dive!
       if (!m.wingTrailL) m.wingTrailL = [];
       if (!m.wingTrailR) m.wingTrailR = [];
@@ -3305,12 +3341,20 @@ function stepBossAct(m, dt, target, foes) {
     if (m.bossActT <= 0) {
       if (m.diveLeft > 0 && target) {
         m.diveLeft--;
-        m.bossActDur = 1.15; m.bossActT = 1.15;
+        m.diveChase = true;
+        m.chaseSide = Math.random() < 0.5 ? 1 : -1;
+        m.chaseGhostIdx = 0;
+        m.chaseLocked = false;
+        m.bossActDur = 1.28; m.bossActT = 1.28;
         m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
         m.bossActTy = target.y + 0.6;
-        audio.warnBeep();
+        m.wingTrailL = []; m.wingTrailR = [];
+        spawnAfterimage(m, [3.1, 1.2, 0.24], 0.48);
+        spawnShockwave(m.x, m.y + 1.2, m.z, 8.5, 0.022, [3.4, 1.35, 0.24], 0.28, false);
+        addPopup(m.x, m.y + 3.0, m.z, '🔥 残影急转·锁向追击!', '#ffe45e', true);
+        audio.boostDash();
       } else {
-        m.bossAct = null; m.labForceAct = false; m.pitch = 0;
+        m.bossAct = null; m.diveChase = false; m.labForceAct = false; m.pitch = 0; m.bank = 0;
       }
     }
     return true;
@@ -3327,22 +3371,29 @@ function stepBossAct(m, dt, target, foes) {
     }
     if (m.bossActT <= 0) {
       m.bossAct = null; m.weakpointOpen = false; m.labForceAct = false;
-      spawnHardcoreExplosion(m.x, gY + 1.0, m.z, true);
+      spawnHardcoreExplosion(m.x, gY + 1.2, m.z, true);
       spawnHardcoreExplosion(m.x, m.y, m.z, true);
-      spawnShockwave(m.x, gY + 0.6, m.z, 23.0, 0.038, [3.4, 0.95, 0.20], 0.55, true);
+      pushFireball(m.x, gY + 2.2, m.z, 0, 3.8, 0, 7.5, 8.5, 1.0, 0.62, 0.22, 0.92);
+      spawnShockwave(m.x, gY + 0.6, m.z, 36.0, 0.044, [3.5, 1.05, 0.22], 0.68, true);
       audio.spaBurst();
-      addShake(1.45);
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        const fxP = m.x + Math.cos(a) * 9.5, fzP = m.z + Math.sin(a) * 9.5;
-        spawnFireZone(fxP, fzP, 5.2, 5.5, m, 5.8);
-        pushFireball(fxP, gY + 1.4, fzP, Math.cos(a) * 4, 4.2, Math.sin(a) * 4, 3.6, 4.5, 1.0, 0.58, 0.22, 0.68);
+      addShake(1.65);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const fxP = m.x + Math.cos(a) * 14.5, fzP = m.z + Math.sin(a) * 14.5;
+        spawnFireZone(fxP, fzP, 5.8, 5.8, m, 6.5);
+        pushFireball(fxP, gY + 1.6, fzP, Math.cos(a) * 5, 4.8, Math.sin(a) * 5, 4.2, 5.2, 1.0, 0.58, 0.22, 0.74);
       }
+      // Massive 34m Solar Corona Nova: 360 dmg at center (<= 10m), smooth radial falloff down to 25% at 34m edge!
       for (const f of foes) {
         const d = Math.hypot(f.x - m.x, f.z - m.z);
-        if (d < 22.5) {
+        if (d < 34.0) {
+          const falloff = clamp(1 - (Math.max(0, d - 10.0) / 24.0) * 0.75, 0.25, 1.0);
           const dx = (f.x - m.x) / (d || 1), dz = (f.z - m.z) / (d || 1);
-          damageMech(f, 230, m, { kx: dx * 36, kz: dz * 36, staggerDmg: 95, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
+          damageMech(f, Math.round(360 * falloff), m, {
+            kx: dx * (42 * falloff), kz: dz * (42 * falloff),
+            staggerDmg: Math.round(130 * falloff), isHeavy: true, weaponKind: 'cannon', element: 'fire',
+            hitX: f.x, hitY: f.y + 1.1, hitZ: f.z,
+          });
         }
       }
     }
@@ -3354,22 +3405,25 @@ function stepBossAct(m, dt, target, foes) {
     m.wingOpen = 1.0;
     m.sweepHitCd = (m.sweepHitCd || 0) - dt;
     if (m.sweepHitCd <= 0 && target) {
-      m.sweepHitCd = 0.18;
-      const ox = (Math.random() - 0.5) * 11, oz = (Math.random() - 0.5) * 11;
-      const tx = clamp(target.x + target.vx * 0.42 + ox, -ARENA_W * 0.42, ARENA_W * 0.42);
-      const tz = clamp(target.z + target.vz * 0.42 + oz, -ARENA_H * 0.42, ARENA_H * 0.42);
-      const ty = Math.max(sampleGroundHeight(tx, tz, 6) + 0.5, target.y + 0.5);
-      const dx = tx - m.x, dy = ty - (m.y + 2.0), dz = tz - m.z;
-      const d = Math.hypot(dx, dy, dz) || 1;
-      projectiles.push({
-        kind: 'phoenix_feather', team: m.team, owner: m,
-        x: m.x, y: m.y + 2.0, z: m.z,
-        vx: (dx / d) * 52, vy: (dy / d) * 52, vz: (dz / d) * 52,
-        dmg: 52, stagger: 36, radius: 1.05, splashR: 2.8, element: 'fire',
-        homingTarget: target, homingT: 0.45, homingRate: 2.2, spin: Math.random() * 6.28,
-        col: [3.4, 0.95, 0.20], life: 1.8, trail: [],
-      });
-      spawnFireZone(tx, tz, 4.0, 4.5, m, 5.2);
+      m.sweepHitCd = 0.11;
+      for (let b = 0; b < 2; b++) {
+        const ox = (Math.random() - 0.5) * 28, oz = (Math.random() - 0.5) * 28;
+        const tx = clamp(target.x + target.vx * 0.40 + ox, -ARENA_W * 0.42, ARENA_W * 0.42);
+        const tz = clamp(target.z + target.vz * 0.40 + oz, -ARENA_H * 0.42, ARENA_H * 0.42);
+        const ty = Math.max(sampleGroundHeight(tx, tz, 6) + 0.5, target.y + 0.5);
+        const sxP = m.x + (Math.random() - 0.5) * 4.5, szP = m.z + (Math.random() - 0.5) * 4.5;
+        const dx = tx - sxP, dy = ty - (m.y + 2.4), dz = tz - szP;
+        const d = Math.hypot(dx, dy, dz) || 1;
+        projectiles.push({
+          kind: 'phoenix_feather', team: m.team, owner: m,
+          x: sxP, y: m.y + 2.4, z: szP,
+          vx: (dx / d) * 54, vy: (dy / d) * 54, vz: (dz / d) * 54,
+          dmg: 48, stagger: 32, radius: 1.05, splashR: 3.2, element: 'fire',
+          homingTarget: target, homingT: 1.25, homingRate: 4.0, spin: Math.random() * 6.28,
+          col: [3.4, 0.95, 0.20], life: 2.2, trail: [],
+        });
+        if (b === 0) spawnFireZone(tx, tz, 4.4, 4.8, m, 5.5);
+      }
       audio.heavyCannon();
     }
     if (m.bossActT <= 0) { m.bossAct = null; m.labForceAct = false; }
@@ -3536,7 +3590,9 @@ function stepAIMech(m, dt) {
             m.bossActDur = 1.20; m.bossActT = 1.20;
             m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
             m.bossActTy = target.y + 0.6;
-            m.diveLeft = m.bossPhase >= 3 ? 1 : 0;
+            m.diveLeft = 1;
+            m.diveChase = false;
+            m.wingTrailL = []; m.wingTrailR = [];
             m.sweepHitCd = 0;
           } else {
             m.bossAct = 'phoenix_fan';
@@ -5526,7 +5582,8 @@ function render() {
     } else if (m.bossAct === 'phoenix_dive') {
       // STAR PHOENIX BLAZING DIVE SHOCK-CONE + TWIN WINGTIP PLASMA FIRE RIBBONS!
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
-      if (u >= 0.34) {
+      const diveStart = m.diveChase ? 0.42 : 0.34;
+      if (u >= diveStart) {
         const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
         const rx = Math.cos(m.bossActYaw), rz = -Math.sin(m.bossActYaw);
         const tipX = m.x + fx * 3.4, tipY = m.y + 1.35, tipZ = m.z + fz * 3.4;
@@ -5790,8 +5847,10 @@ function render() {
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
       const gY = sampleGroundHeight(m.x, m.z, 12) + 0.16;
       const pulse = 0.70 + 0.30 * Math.sin(time * 32);
-      pushGroundQuad(m.x, gY, m.z, 20.5, 3.2, 0.55, 0.14, 0.68 * pulse);
-      pushGroundQuad(m.x, gY + 0.04, m.z, 2.5 + u * 18.0, 3.4, 1.45, 0.25, 0.72);
+      // Outer 34m falloff blast zone + Inner 10m lethal full-damage core ring!
+      pushGroundQuad(m.x, gY, m.z, 34.0, 3.2, 0.48, 0.12, 0.64 * pulse);
+      pushGroundQuad(m.x, gY + 0.03, m.z, 10.5, 3.5, 1.35, 0.22, 0.84 * pulse);
+      pushGroundQuad(m.x, gY + 0.06, m.z, 3.0 + u * 31.0, 3.4, 1.55, 0.28, 0.68);
     } else if ((m.bossAct === 'bg_blink_iaido' || m.bossAct === 'bg_double_iaido') && !m.blinkDone && m.blinkTo) {
       const [tx, ty, tz] = m.blinkTo;
       const pulse = 0.72 + 0.28 * Math.sin(time * 42);
