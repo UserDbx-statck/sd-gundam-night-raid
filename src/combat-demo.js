@@ -26,7 +26,7 @@ import {
   ENEMY_CRIMSON_BOSS_LOADOUT, ENEMY_PHOENIX_BOSS_LOADOUT, ENEMY_BLACKGOLD_BOSS_LOADOUT,
 } from './custom-loadout.js?v=shd_axis1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
-import { loadTuning } from './game-config.js?v=leg1';
+import { loadTuning } from './game-config.js?v=boss2';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -1160,21 +1160,9 @@ function tryTriggerJustParry() {
           });
           return true;
         } else if (m.iaidoLeft > 0) {
-          // Parry 1/2! BlackGold instantly blinks to opposite flank for Follow-up Slash #2!
+          // Parry 1/2! BlackGold performs animated 3D flank blink for Follow-up Slash #2!
           m.iaidoLeft--;
-          const side = (m.parryChain % 2 === 1 ? 1 : -1) * 1.15;
-          const bAng = yaw + Math.PI + side;
-          const bx = clamp(player.x + Math.sin(bAng) * 8.5, -ARENA_W * 0.42, ARENA_W * 0.42);
-          const bz = clamp(player.z + Math.cos(bAng) * 8.5, -ARENA_H * 0.42, ARENA_H * 0.42);
-          spawnAfterimage(m, [1.6, 1.25, 0.35], 0.45);
-          m.x = bx; m.z = bz;
-          m.y = sampleGroundHeight(bx, bz, m.y + 3) + 0.9;
-          m.bossActYaw = Math.atan2(player.x - m.x, player.z - m.z);
-          m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw;
-          m.bossActDur = Math.max(0.54, (tuning.parryWindow ?? 0.56) + 0.08);
-          m.bossActT = m.bossActDur;
-          m.parryWinT = Math.max(0.48, tuning.parryWindow ?? 0.56);
-          spawnSparks(m.x, m.y + 2.4, m.z, 14, [3.4, 2.6, 0.65], 18, true);
+          startBlackGoldBlink(m, player, true, m.iaidoLeft);
           addPopup(midX, midY + 1.8, midZ, '⚡ 弹反 1/2! 准备二段震刀!', '#ffe45e', true);
           damageMech(m, 95 * (player.stats?.meleeDmgMul || 1.0), player, {
             kx: 0, kz: 0, staggerDmg: 60, isMelee: true, isHeavy: true,
@@ -2918,17 +2906,44 @@ function stepPlayer(dt) {
     if (player.empCd <= 0) triggerEmpShockwave(player);
   }
 
-  // Weighty Tactical Movement driven live by tuning!
-  const hovering = input.hover && player.boost > 2;
+  // Weighty Tactical Movement + Aerial Boost Overheat Penalty (kills infinite hover cheese!)
+  const pGroundY = sampleGroundHeight(player.x, player.z, player.y);
+  const pAirborne = player.y > pGroundY + 1.25;
+  if ((player.boostOverheatT || 0) > 0) player.boostOverheatT = Math.max(0, player.boostOverheatT - dt);
+  if ((player.overheatStunT || 0) > 0) player.overheatStunT = Math.max(0, player.overheatStunT - dt);
+
+  const hovering = input.hover && player.boost > 2 && (player.boostOverheatT || 0) <= 0 && (player.overheatStunT || 0) <= 0;
   const regenMul = player.stats?.boostRegenMul || 1.0;
   const spdMul = player.stats?.speedMul || 1.0;
   const hasWingedHover = player.loadout?.build?.wings === 'winged' || player.loadout?.build?.backpack === 'winged';
-  if (hovering) player.boost = Math.max(0, player.boost - (tuning.hoverDrain ?? 12) * (hasWingedHover ? 0.60 : 1.0) * dt);
-  else if (player.dashT <= 0) player.boost = Math.min(player.maxBoost, player.boost + (tuning.boostRegen ?? 34) * regenMul * dt);
+  if (hovering) {
+    player.boost = Math.max(0, player.boost - (tuning.hoverDrain ?? 22) * (hasWingedHover ? 0.72 : 1.0) * dt);
+    if (player.boost <= 0.1 && pAirborne) {
+      player.boostOverheatT = 1.45;
+      player.overheatPendingLand = true;
+      player.vy = Math.min(player.vy, -9.5);
+      spawnSparks(player.x, player.y + 0.6, player.z, 10, [3.0, 0.75, 0.22], 14, true);
+      pushSmoke(player.x, player.y + 0.5, player.z, 0, 1.5, 0, 1.6, 1.8, 0.55, 0.50, 0.48, 0.52, 0.8);
+      addPopup(player.x, player.y + 2.8, player.z, '⚠ 推进器过热坠落! OVERHEAT!', '#ff6848', true);
+      audio.warnBeep();
+    }
+  } else if (player.dashT <= 0 && !pAirborne && (player.boostOverheatT || 0) <= 0) {
+    // Boost regenerates ONLY when grounded on terrain or a Mesa (prevents air-tap infinite hovering!)
+    player.boost = Math.min(player.maxBoost, player.boost + (tuning.boostRegen ?? 34) * regenMul * dt);
+  }
+  if (player.overheatPendingLand && !pAirborne) {
+    player.overheatPendingLand = false;
+    player.overheatStunT = 0.45;
+    player.landSquash = 1.0;
+    player.vx *= 0.22; player.vz *= 0.22;
+    spawnArmorDebris(player.x, pGroundY + 0.2, player.z, 6, [0.22, 0.24, 0.28], 0, 0, 10);
+    addShake(0.45);
+  }
 
   // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics!
   const baseAcc = tuning.moveAccel ?? 42;
-  const accel = (player.dashT > 0 ? baseAcc * 0.68 : player.iaidoCharging ? baseAcc * 0.48 : baseAcc) * spdMul;
+  const stunSlow = (player.overheatStunT || 0) > 0 ? 0.25 : 1.0;
+  const accel = (player.dashT > 0 ? baseAcc * 0.68 : player.iaidoCharging ? baseAcc * 0.48 : baseAcc) * spdMul * stunSlow;
   const drag = player.dashT > 0 ? (tuning.glideDrag ?? 2.15) * 0.72 : (player.isBraking ? (tuning.brakeDrag ?? 4.15) : player.iaidoCharging ? 4.8 : (tuning.glideDrag ?? 2.15));
   if (player.meleeT <= 0) { player.vx += ix * accel * dt; player.vz += iz * accel * dt; }
   const damp = Math.exp(-drag * dt);
@@ -2938,24 +2953,72 @@ function stepPlayer(dt) {
   audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
 }
 
-function castBossCoverRay(sx, sy, sz, fx, fz, maxLen = 68) {
+function castBossCoverRay3D(sx, sy, sz, dx, dy, dz, maxLen = 72) {
   let hitLen = maxLen;
   let blocked = false;
-  const steps = Math.max(24, Math.ceil(maxLen / 0.85));
+  const steps = Math.max(28, Math.ceil(maxLen / 0.85));
   for (let s = 2; s <= steps; s++) {
     const d = (s / steps) * maxLen;
-    const rx = sx + fx * d, rz = sz + fz * d;
-    if (projectileHitsTerrain(rx, sy, rz).hit) {
+    const rx = sx + dx * d, ry = sy + dy * d, rz = sz + dz * d;
+    if (projectileHitsTerrain(rx, ry, rz).hit) {
       hitLen = d; blocked = true; break;
     }
   }
-  return { len: hitLen, blocked, ex: sx + fx * hitLen, ey: sy, ez: sz + fz * hitLen };
+  return { len: hitLen, blocked, ex: sx + dx * hitLen, ey: sy + dy * hitLen, ez: sz + dz * hitLen };
 }
 
-function spawnFireZone(x, z, r = 4.6, dur = 5.5, owner = null) {
+function spawnFireZone(x, z, r = 4.6, dur = 5.5, owner = null, pillarH = 5.5) {
   const gy = sampleGroundHeight(x, z, 6);
-  fireZones.push({ x, y: gy, z, r, life: dur, maxLife: dur, tickT: 0.15, fxT: 0, owner });
+  fireZones.push({ x, y: gy, z, r, pillarH, life: dur, maxLife: dur, tickT: 0.12, fxT: 0, owner });
   if (gy < 0.5) engine.stampScorchBlast(x, z, r * 0.72, 0.75);
+}
+
+const BG_BLINK_STYLES = ['dash_trail', 'warp_rift', 'zigzag_step'];
+function startBlackGoldBlink(m, target, isDouble, iaidoLeft) {
+  const aim = Math.atan2(target.x - m.x, target.z - m.z);
+  const side = ((m.parryChain || 0) % 2 === 1 ? 1 : (Math.random() < 0.5 ? 1 : -1)) * 1.15;
+  const bAng = aim + Math.PI + side;
+  const bx = clamp(target.x + Math.sin(bAng) * 8.2, -ARENA_W * 0.42, ARENA_W * 0.42);
+  const bz = clamp(target.z + Math.cos(bAng) * 8.2, -ARENA_H * 0.42, ARENA_H * 0.42);
+  // 3D Aerial Tracking: if player is hovering or on a Mesa, blink directly to their altitude!
+  const gY = sampleGroundHeight(bx, bz, target.y + 3);
+  const by = Math.max(gY + 0.9, target.y);
+
+  const style = BG_BLINK_STYLES[Math.floor(Math.random() * BG_BLINK_STYLES.length)];
+  const blinkDur = style === 'zigzag_step' ? 0.28 : 0.22;
+  const slashWindup = Math.max(0.50, (tuning.parryWindow ?? 0.56) + 0.06);
+
+  m.bossAct = isDouble ? 'bg_double_iaido' : 'bg_blink_iaido';
+  m.iaidoLeft = iaidoLeft;
+  m.blinkStyle = style;
+  m.blinkDur = blinkDur;
+  m.blinkElapsed = 0;
+  m.blinkDone = false;
+  m.blinkStepIdx = 0;
+  m.blinkFrom = [m.x, m.y, m.z];
+  m.blinkTo = [bx, by, bz];
+  // Compute 2 intermediate Z-vertices for 'zigzag_step'
+  const mx = (m.x + bx) * 0.5, my = (m.y + by) * 0.5, mz = (m.z + bz) * 0.5;
+  const px = -(bz - m.z), pz = (bx - m.x);
+  const pLen = Math.hypot(px, pz) || 1;
+  const perpX = (px / pLen) * 5.2, perpZ = (pz / pLen) * 5.2;
+  m.blinkZig1 = [m.x + (bx - m.x) * 0.34 + perpX, m.y + (by - m.y) * 0.34 + 1.0, m.z + (bz - m.z) * 0.34 + perpZ];
+  m.blinkZig2 = [mx + (bx - mx) * 0.36 - perpX, my + (by - my) * 0.36 + 0.6, mz + (bz - mz) * 0.36 - perpZ];
+
+  m.bossActDur = blinkDur + slashWindup;
+  m.bossActT = m.bossActDur;
+  m.bossActYaw = Math.atan2(target.x - bx, target.z - bz);
+  m.parryWinT = 0; // Opens right as blink completes so player sees arrival + golden glint!
+
+  spawnAfterimage(m, [1.85, 1.40, 0.35], 0.45);
+  if (style === 'warp_rift') {
+    m.stealthT = blinkDur;
+    spawnShockwave(m.x, m.y + 1.2, m.z, 6.5, 0.018, [2.8, 2.0, 0.38], 0.24, false);
+    spawnSparks(m.x, m.y + 1.4, m.z, 10, [3.2, 2.4, 0.55], 16, true);
+  } else if (style === 'dash_trail') {
+    spawnLightningArc(m.x, m.y + 1.4, m.z, bx, by + 1.4, bz, 8, 0.75, 0.28);
+  }
+  audio.boostDash();
 }
 
 function stepAIMech(m, dt) {
@@ -3104,18 +3167,19 @@ function stepAIMech(m, dt) {
           for (let i = 0; i < cnt; i++) {
             const frac = cnt > 1 ? (i / (cnt - 1) - 0.5) : 0;
             const ang = baseYaw + frac * spread;
-            const spd = 48;
+            const spd = 54;
             const tx = target ? target.x : (m.x + Math.sin(ang) * 28);
             const tz = target ? target.z : (m.z + Math.cos(ang) * 28);
             const ty = target ? (target.y + 1.1) : 1.2;
-            const dist = Math.max(8, Math.hypot(tx - m.x, tz - m.z));
-            const vy = clamp(((ty - (m.y + 1.4)) / dist) * spd, -22, 12);
+            const dist = Math.max(6, Math.hypot(tx - m.x, tz - m.z));
+            const vy = clamp(((ty - (m.y + 1.4)) / dist) * spd, -28, 24);
             projectiles.push({
               kind: 'he', team: m.team, owner: m,
               x: m.x + Math.sin(ang) * 2.0, y: m.y + 1.4, z: m.z + Math.cos(ang) * 2.0,
               vx: Math.sin(ang) * spd, vy, vz: Math.cos(ang) * spd,
-              dmg: 42, stagger: 26, radius: 0.75, element: 'fire',
-              col: [3.2, 1.05, 0.22], life: 2.2, trail: [],
+              dmg: 44, stagger: 28, radius: 0.85, element: 'fire',
+              homingTarget: target, homingT: 0.95, homingRate: 3.4,
+              col: [3.2, 1.05, 0.22], life: 2.4, trail: [],
             });
           }
           audio.heavyCannon();
@@ -3123,33 +3187,36 @@ function stepAIMech(m, dt) {
         }
         return;
       } else if (m.bossAct === 'phoenix_dive') {
-        // STAR PHOENIX: Soar high (0..0.38) -> blazing supersonic strafing dive leaving 5.5s burning ground fireZones!
+        // STAR PHOENIX: 3D Anti-Air Soar (0..0.34) -> Supersonic 3D Dive locking player's exact altitude + 5.5m Flame Pillars!
         m.wingOpen = 1.0;
-        if (u < 0.38) {
-          const gY = sampleGroundHeight(m.x, m.z, 10);
-          m.y += (gY + 10.5 - m.y) * Math.min(1, dt * 7.5);
+        if (u < 0.34) {
+          const gY = sampleGroundHeight(m.x, m.z, 14);
+          const soarY = Math.max(gY + 10.5, (target ? target.y + 6.0 : gY + 10.5));
+          m.y += (soarY - m.y) * Math.min(1, dt * 8.5);
           m.vx *= Math.exp(-6 * dt); m.vz *= Math.exp(-6 * dt);
           if (target) {
             m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+            m.bossActTy = target.y + 0.6;
             m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw;
           }
           m.pitch = -0.25;
         } else {
           const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
-          m.vx = fx * 46; m.vz = fz * 46;
+          m.vx = fx * 56; m.vz = fz * 56;
           m.x = clamp(m.x + m.vx * dt, -ARENA_W * 0.44, ARENA_W * 0.44);
           m.z = clamp(m.z + m.vz * dt, -ARENA_H * 0.44, ARENA_H * 0.44);
           const gY = sampleGroundHeight(m.x, m.z, m.y + 4);
-          m.y += (gY + 2.0 - m.y) * Math.min(1, dt * 11);
-          m.pitch = 0.58;
+          const diveTargetY = Math.max(gY + 1.8, m.bossActTy || (gY + 1.8));
+          m.y += (diveTargetY - m.y) * Math.min(1, dt * 11);
+          m.pitch = 0.62;
           m.sweepHitCd = (m.sweepHitCd || 0) - dt;
           if (m.sweepHitCd <= 0) {
-            m.sweepHitCd = 0.14;
-            spawnFireZone(m.x, m.z, 4.6, 5.5, m);
-            spawnSparks(m.x, m.y, m.z, 6, [3.2, 1.15, 0.22], 14, true);
+            m.sweepHitCd = 0.12;
+            spawnFireZone(m.x, m.z, 4.8, 5.5, m, 5.5);
+            spawnSparks(m.x, m.y, m.z, 7, [3.2, 1.15, 0.22], 16, true);
             for (const f of foes) {
-              if (Math.hypot(f.x - m.x, f.z - m.z) < 4.5 + f.radius && Math.abs(f.y - m.y) < 3.6) {
-                damageMech(f, 95, m, { kx: fx * 26, kz: fz * 26, staggerDmg: 55, isHeavy: true, weaponKind: 'melee', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
+              if (Math.hypot(f.x - m.x, f.z - m.z) < 4.8 + f.radius && Math.abs(f.y - m.y) < 4.2) {
+                damageMech(f, 110, m, { kx: fx * 30, kz: fz * 30, staggerDmg: 65, isHeavy: true, weaponKind: 'melee', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
               }
             }
           }
@@ -3157,8 +3224,9 @@ function stepAIMech(m, dt) {
         if (m.bossActT <= 0) {
           if (m.diveLeft > 0 && target) {
             m.diveLeft--;
-            m.bossActDur = 1.35; m.bossActT = 1.35;
+            m.bossActDur = 1.15; m.bossActT = 1.15;
             m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+            m.bossActTy = target.y + 0.6;
             audio.warnBeep();
           } else {
             m.bossAct = null; m.labForceAct = false; m.pitch = 0;
@@ -3180,63 +3248,120 @@ function stepAIMech(m, dt) {
           spawnSparks(m.x + Math.cos(ang) * 2.2, m.y + 1.4, m.z + Math.sin(ang) * 2.2, 2, [3.4, 1.4, 0.25], 10, true);
         }
         if (m.bossActT <= 0) {
-          // Uninterrupted! Unleash Solar Corona Fire-Ring Nova!
+          // Uninterrupted! Unleash Full-Altitude 3D Solar Corona Nova (cannot dodge by simply hovering!)
           m.bossAct = null; m.weakpointOpen = false; m.labForceAct = false;
           spawnHardcoreExplosion(m.x, gY + 1.0, m.z, true);
-          spawnShockwave(m.x, gY + 0.6, m.z, 21.0, 0.036, [3.4, 0.95, 0.20], 0.55, true);
+          spawnHardcoreExplosion(m.x, m.y, m.z, true);
+          spawnShockwave(m.x, gY + 0.6, m.z, 23.0, 0.038, [3.4, 0.95, 0.20], 0.55, true);
           audio.spaBurst();
-          addShake(1.4);
-          for (let k = 0; k < 5; k++) {
-            const a = (k / 5) * Math.PI * 2;
-            spawnFireZone(m.x + Math.cos(a) * 9.5, m.z + Math.sin(a) * 9.5, 5.0, 5.5, m);
+          addShake(1.45);
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            spawnFireZone(m.x + Math.cos(a) * 9.5, m.z + Math.sin(a) * 9.5, 5.2, 5.5, m, 5.8);
           }
           for (const f of foes) {
             const d = Math.hypot(f.x - m.x, f.z - m.z);
-            if (d < 20.5 && (f.y - gY) < 4.5) {
+            if (d < 22.5) {
               const dx = (f.x - m.x) / (d || 1), dz = (f.z - m.z) / (d || 1);
-              damageMech(f, 220, m, { kx: dx * 34, kz: dz * 34, staggerDmg: 95, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
+              damageMech(f, 230, m, { kx: dx * 36, kz: dz * 36, staggerDmg: 95, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
             }
           }
         }
         return;
       } else if (m.bossAct === 'phoenix_rain') {
-        // STAR PHOENIX P3: Soar & rain 6 fiery meteors around target leaving fire zones!
+        // STAR PHOENIX P3: Predictive 3D Meteor Fire Rain tracking player velocity + 5.5m flame pillars!
         const gY = sampleGroundHeight(m.x, m.z, 12);
         m.y += (gY + 9.5 - m.y) * Math.min(1, dt * 6.5);
         m.vx *= Math.exp(-6 * dt); m.vz *= Math.exp(-6 * dt);
         m.wingOpen = 1.0;
         m.sweepHitCd = (m.sweepHitCd || 0) - dt;
         if (m.sweepHitCd <= 0 && target) {
-          m.sweepHitCd = 0.22;
-          const ox = (Math.random() - 0.5) * 16, oz = (Math.random() - 0.5) * 16;
-          const tx = clamp(target.x + ox, -ARENA_W * 0.42, ARENA_W * 0.42);
-          const tz = clamp(target.z + oz, -ARENA_H * 0.42, ARENA_H * 0.42);
-          const dx = tx - m.x, dy = (sampleGroundHeight(tx, tz, 6) + 0.5) - (m.y + 2.0), dz = tz - m.z;
+          m.sweepHitCd = 0.18;
+          const ox = (Math.random() - 0.5) * 11, oz = (Math.random() - 0.5) * 11;
+          const tx = clamp(target.x + target.vx * 0.42 + ox, -ARENA_W * 0.42, ARENA_W * 0.42);
+          const tz = clamp(target.z + target.vz * 0.42 + oz, -ARENA_H * 0.42, ARENA_H * 0.42);
+          const ty = Math.max(sampleGroundHeight(tx, tz, 6) + 0.5, target.y + 0.5);
+          const dx = tx - m.x, dy = ty - (m.y + 2.0), dz = tz - m.z;
           const d = Math.hypot(dx, dy, dz) || 1;
           projectiles.push({
             kind: 'he', team: m.team, owner: m,
             x: m.x, y: m.y + 2.0, z: m.z,
-            vx: (dx / d) * 44, vy: (dy / d) * 44, vz: (dz / d) * 44,
-            dmg: 48, stagger: 32, radius: 1.0, element: 'fire',
+            vx: (dx / d) * 52, vy: (dy / d) * 52, vz: (dz / d) * 52,
+            dmg: 52, stagger: 36, radius: 1.05, element: 'fire',
+            homingTarget: target, homingT: 0.45, homingRate: 2.2,
             col: [3.4, 0.95, 0.20], life: 1.8, trail: [],
           });
-          spawnFireZone(tx, tz, 3.8, 4.2, m);
+          spawnFireZone(tx, tz, 4.0, 4.5, m, 5.2);
           audio.heavyCannon();
         }
         if (m.bossActT <= 0) { m.bossAct = null; m.labForceAct = false; }
         return;
       } else if (m.bossAct === 'bg_blink_iaido' || m.bossAct === 'bg_double_iaido') {
-        // BLACKGOLD CANTILEVER WING: High-speed blink-step + Golden-Glint Parryable Iaido Slash!
-        // In bg_double_iaido (P2: 2x, P3: 3x), parrying 2 consecutive slashes triggers GUARD SHATTER!
-        if (target && u < 0.52) {
+        // BLACKGOLD CANTILEVER WING: 3 Random Animated Blink VFX Styles -> 3D Aerial/Ground Golden-Glint Parryable Iaido!
+        if (!m.blinkDone) {
+          m.blinkElapsed = (m.blinkElapsed || 0) + dt;
+          const bu = clamp(m.blinkElapsed / Math.max(0.05, m.blinkDur || 0.22), 0, 1);
+          const [fx0, fy0, fz0] = m.blinkFrom || [m.x, m.y, m.z];
+          const [tx0, ty0, tz0] = m.blinkTo || [m.x, m.y, m.z];
+          if (m.blinkStyle === 'dash_trail') {
+            const ease = 1 - (1 - bu) * (1 - bu);
+            m.x = fx0 + (tx0 - fx0) * ease;
+            m.y = fy0 + (ty0 - fy0) * ease;
+            m.z = fz0 + (tz0 - fz0) * ease;
+            const seg = Math.floor(bu * 4);
+            if (seg > (m.blinkStepIdx || 0)) {
+              m.blinkStepIdx = seg;
+              spawnAfterimage(m, [1.85, 1.40, 0.35], 0.36);
+            }
+          } else if (m.blinkStyle === 'zigzag_step') {
+            const z1 = m.blinkZig1 || [tx0, ty0, tz0];
+            const z2 = m.blinkZig2 || [tx0, ty0, tz0];
+            if (bu < 0.33) {
+              const t = bu / 0.33;
+              m.x = fx0 + (z1[0] - fx0) * t; m.y = fy0 + (z1[1] - fy0) * t; m.z = fz0 + (z1[2] - fz0) * t;
+            } else if (bu < 0.66) {
+              if (m.blinkStepIdx < 1) { m.blinkStepIdx = 1; spawnAfterimage(m, [1.9, 1.45, 0.35], 0.40); spawnLightningArc(fx0, fy0 + 1.3, fz0, z1[0], z1[1] + 1.3, z1[2], 5, 0.4, 0.20); }
+              const t = (bu - 0.33) / 0.33;
+              m.x = z1[0] + (z2[0] - z1[0]) * t; m.y = z1[1] + (z2[1] - z1[1]) * t; m.z = z1[2] + (z2[2] - z1[2]) * t;
+            } else {
+              if (m.blinkStepIdx < 2) { m.blinkStepIdx = 2; spawnAfterimage(m, [1.9, 1.45, 0.35], 0.40); spawnLightningArc(z1[0], z1[1] + 1.3, z1[2], z2[0], z2[1] + 1.3, z2[2], 5, 0.4, 0.20); }
+              const t = (bu - 0.66) / 0.34;
+              m.x = z2[0] + (tx0 - z2[0]) * t; m.y = z2[1] + (ty0 - z2[1]) * t; m.z = z2[2] + (tz0 - z2[2]) * t;
+            }
+          } else {
+            // 'warp_rift': stays phased out until arrival, then snaps in with rift burst!
+            if (bu >= 0.85) { m.x = tx0; m.y = ty0; m.z = tz0; }
+          }
+          m.vx = 0; m.vy = 0; m.vz = 0;
+          if (target) { m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z); m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw; }
+          if (bu >= 1) {
+            m.blinkDone = true;
+            m.x = tx0; m.y = ty0; m.z = tz0;
+            m.stealthT = 0;
+            if (target) m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+            m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw;
+            m.parryWinT = Math.max(0.48, tuning.parryWindow ?? 0.56);
+            spawnShockwave(m.x, m.y + 1.2, m.z, 7.5, 0.020, [3.2, 2.4, 0.52], 0.26, false);
+            spawnSparks(m.x, m.y + 2.2, m.z, 16, [3.4, 2.6, 0.65], 20, true);
+            audio.warnBeep();
+          }
+          return;
+        }
+
+        // Post-blink slash windup & supersonic cleave!
+        const slashU = clamp(1 - m.bossActT / Math.max(0.05, m.bossActDur - (m.blinkDur || 0.22)), 0, 1);
+        if (target && slashU < 0.50) {
           m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
         }
         m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw;
-        if (u < 0.72) {
+        if (slashU < 0.72) {
           m.vx *= Math.exp(-9 * dt); m.vz *= Math.exp(-9 * dt);
+          m.vy = 0; // Hold exact 3D aerial altitude while drawing blade!
         } else {
           const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
-          m.vx = fx * 38; m.vz = fz * 38;
+          m.vx = fx * 42; m.vz = fz * 42; m.vy = 0;
+          m.x = clamp(m.x + m.vx * dt, -ARENA_W * 0.44, ARENA_W * 0.44);
+          m.z = clamp(m.z + m.vz * dt, -ARENA_H * 0.44, ARENA_H * 0.44);
           if (Math.random() < dt * 28) spawnAfterimage(m, [1.8, 1.35, 0.32], 0.32);
         }
         if (m.bossActT <= 0) {
@@ -3245,62 +3370,58 @@ function stepAIMech(m, dt) {
           slashes.push({
             shape: 'arc', x: m.x + fx * 2.2, y: m.y + 1.65, z: m.z + fz * 2.2,
             yaw: m.bossActYaw, sweepDir: (m.iaidoLeft % 2 === 0 ? 1 : -1), tilt: 0.12,
-            radius: 9.2, span: 3.5, col: [2.85, 2.05, 0.42], width: 1.75, coreW: 0.55, life: 0.34, maxLife: 0.34,
+            radius: 9.6, span: 3.6, col: [2.85, 2.05, 0.42], width: 1.85, coreW: 0.58, life: 0.34, maxLife: 0.34,
           });
           audio.saberSlash(2);
           for (const f of foes) {
-            if (Math.hypot(f.x - (m.x + fx * 3.0), f.z - (m.z + fz * 3.0)) < 8.8 + f.radius && Math.abs(f.y - m.y) < 3.5) {
-              damageMech(f, 155, m, { kx: fx * 28, kz: fz * 28, staggerDmg: 70, isHeavy: true, weaponKind: 'melee', element: 'lightning', hitX: f.x, hitY: f.y + 1.2, hitZ: f.z });
+            if (Math.hypot(f.x - (m.x + fx * 3.0), f.z - (m.z + fz * 3.0)) < 9.2 + f.radius && Math.abs(f.y - m.y) < 4.5) {
+              damageMech(f, 165, m, { kx: fx * 30, kz: fz * 30, staggerDmg: 75, isHeavy: true, weaponKind: 'melee', element: 'lightning', hitX: f.x, hitY: f.y + 1.2, hitZ: f.z });
             }
           }
           if (m.bossAct === 'bg_double_iaido' && m.iaidoLeft > 0 && target) {
-            // Blink to opposite flank for next chain slash!
             m.iaidoLeft--;
-            const side = (m.iaidoLeft % 2 === 0 ? 1 : -1) * 1.2;
-            const bAng = Math.atan2(m.x - target.x, m.z - target.z) + side;
-            spawnAfterimage(m, [1.8, 1.35, 0.32], 0.45);
-            m.x = clamp(target.x + Math.sin(bAng) * 8.5, -ARENA_W * 0.42, ARENA_W * 0.42);
-            m.z = clamp(target.z + Math.cos(bAng) * 8.5, -ARENA_H * 0.42, ARENA_H * 0.42);
-            m.y = sampleGroundHeight(m.x, m.z, m.y + 3) + 0.9;
-            m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
-            m.bossActDur = Math.max(0.54, (tuning.parryWindow ?? 0.56) + 0.08);
-            m.bossActT = m.bossActDur;
-            m.parryWinT = Math.max(0.48, tuning.parryWindow ?? 0.56);
-            spawnSparks(m.x, m.y + 2.4, m.z, 12, [3.4, 2.55, 0.62], 18, true);
-            audio.warnBeep();
+            startBlackGoldBlink(m, target, true, m.iaidoLeft);
           } else {
             m.bossAct = null; m.parryChain = 0; m.labForceAct = false;
           }
         }
-        stepMechPhysicsAndTracks(m, dt, false, 0, 0);
         return;
       } else if (m.bossAct === 'bg_sweep_beam') {
-        // BLACKGOLD CANTILEVER WING: Windup Telegraph (0..0.38) -> 1.15s Cover-Blockable Sweeping Cantilever Beam (0.38..1.0)!
+        // BLACKGOLD CANTILEVER WING: 3D Pitch-Tracking Cover-Blockable Sweeping Laser (tracks hovering players in 3D!)
         m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
         m.wingOpen = 1.0;
-        if (u < 0.38) {
+        const sx0 = m.x, sy = m.y + 1.55, sz0 = m.z;
+        if (target) {
+          const hDist = Math.max(4, Math.hypot(target.x - sx0, target.z - sz0));
+          const targetPitch = clamp(Math.atan2((target.y + 1.0) - sy, hDist), -0.65, 0.72);
+          m.sweepPitch = (m.sweepPitch ?? targetPitch) + (targetPitch - (m.sweepPitch ?? targetPitch)) * Math.min(1, dt * 8.5);
+        }
+        const pitch = m.sweepPitch || 0;
+        if (u < 0.32) {
           m.aimYaw = m.sweepYaw0; m.moveYaw = m.sweepYaw0;
         } else {
-          const su = clamp((u - 0.38) / 0.62, 0, 1);
+          const su = clamp((u - 0.32) / 0.68, 0, 1);
           const curYaw = m.sweepYaw0 + (m.sweepYaw1 - m.sweepYaw0) * su;
           m.bossActYaw = curYaw;
           m.aimYaw = curYaw; m.moveYaw = curYaw;
-          const fx = Math.sin(curYaw), fz = Math.cos(curYaw);
-          const sx = m.x + fx * 1.4, sy = m.y + 1.55, sz = m.z + fz * 1.4;
-          const ray = castBossCoverRay(sx, sy, sz, fx, fz, 68);
+          const cp = Math.cos(pitch), sp = Math.sin(pitch);
+          const dx = Math.sin(curYaw) * cp, dy = sp, dz = Math.cos(curYaw) * cp;
+          const sx = sx0 + dx * 1.4, sz = sz0 + dz * 1.4;
+          const ray = castBossCoverRay3D(sx, sy, sz, dx, dy, dz, 72);
           if (ray.blocked && Math.random() < dt * 28) {
             spawnSparks(ray.ex, ray.ey, ray.ez, 3, [3.2, 2.2, 0.55], 16, true);
           }
           m.sweepHitCd = (m.sweepHitCd || 0) - dt;
           if (m.sweepHitCd <= 0) {
             for (const f of foes) {
-              const rx = f.x - sx, rz = f.z - sz;
-              const proj = rx * fx + rz * fz;
-              if (proj > 0 && proj < ray.len && Math.abs(f.y + 1.0 - sy) < 3.8) {
-                const perp = Math.abs(rx * fz - rz * fx);
-                if (perp < f.radius + 1.35) {
-                  m.sweepHitCd = 0.28;
-                  damageMech(f, 88, m, { kx: fx * 22, kz: fz * 22, staggerDmg: 42, isHeavy: true, weaponKind: 'cannon', element: 'lightning', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
+              const rx = f.x - sx, ry = (f.y + 1.1) - sy, rz = f.z - sz;
+              const proj = rx * dx + ry * dy + rz * dz;
+              if (proj > 0 && proj < ray.len) {
+                const cx = rx - dx * proj, cy = ry - dy * proj, cz = rz - dz * proj;
+                const distToBeam = Math.hypot(cx, cy, cz);
+                if (distToBeam < f.radius + 1.55) {
+                  m.sweepHitCd = 0.24;
+                  damageMech(f, 95, m, { kx: dx * 24, kz: dz * 24, staggerDmg: 48, isHeavy: true, weaponKind: 'cannon', element: 'lightning', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
                 }
               }
             }
@@ -3314,60 +3435,50 @@ function stepAIMech(m, dt) {
       m.bossSpecCd -= dt;
       if (m.bossSpecCd <= 0) {
         const distToP = Math.hypot(target.x - m.x, target.z - m.z);
-        const fastMul = m.bossPhase >= 3 ? 0.64 : m.bossPhase >= 2 ? 0.78 : 1.0;
-        m.bossSpecCd = ((tuning.bossSpecCd ?? 2.6) + Math.random() * 0.9) * fastMul;
+        const targetAirborne = target.y > sampleGroundHeight(target.x, target.z, target.y) + 3.2;
+        // SUFFOCATING PACE: P1 ~1.35s / P2 ~0.92s / P3 ~0.65s!
+        const fastMul = m.bossPhase >= 3 ? 0.48 : m.bossPhase >= 2 ? 0.68 : 1.0;
+        m.bossSpecCd = ((tuning.bossSpecCd ?? 1.35) + Math.random() * 0.25) * fastMul;
         audio.warnBeep();
         const diffCfg = DIFFICULTY_PRESETS[lab.difficulty] || DIFFICULTY_PRESETS.N1;
 
         if (m.bossType === 'phoenix') {
-          // 🔥 STAR PHOENIX 3-PHASE AERIAL FIRE-SEA AI
+          // 🔥 STAR PHOENIX 3-PHASE SUFFOCATING 3D ANTI-AIR AI
           const r = Math.random();
-          if (m.bossPhase >= 2 && r < 0.34) {
+          if (m.bossPhase >= 2 && r < 0.28) {
             m.bossAct = 'phoenix_corona_charge';
-            m.bossActDur = 2.6; m.bossActT = 2.6;
+            m.bossActDur = 2.25; m.bossActT = 2.25;
             m.weakpointOpen = true;
             addPopup(m.x, m.y + 3.2, m.z, '🎯 滞空蓄力! 用[2]重炮/狙击打断坠机!', '#ffe658', true);
-          } else if (m.bossPhase >= 3 && r < 0.56) {
+          } else if (m.bossPhase >= 3 && r < 0.50) {
             m.bossAct = 'phoenix_rain';
-            m.bossActDur = 1.65; m.bossActT = 1.65; m.sweepHitCd = 0.1;
-          } else if (r < 0.72) {
+            m.bossActDur = 1.35; m.bossActT = 1.35; m.sweepHitCd = 0.08;
+          } else if (targetAirborne || r < 0.72) {
             m.bossAct = 'phoenix_dive';
-            m.bossActDur = 1.45; m.bossActT = 1.45;
+            m.bossActDur = 1.20; m.bossActT = 1.20;
             m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
+            m.bossActTy = target.y + 0.6;
             m.diveLeft = m.bossPhase >= 3 ? 1 : 0;
             m.sweepHitCd = 0;
           } else {
             m.bossAct = 'phoenix_fan';
-            m.bossActDur = 0.85; m.bossActT = 0.85;
+            m.bossActDur = 0.58; m.bossActT = 0.58;
           }
         } else if (m.bossType === 'blackgold') {
-          // 🖤 BLACKGOLD CANTILEVER WING 3-PHASE BLINK IAIDO & SWEEP BEAM AI
+          // 🖤 BLACKGOLD CANTILEVER WING 3-PHASE 3D AERIAL BLINK IAIDO & PITCH-TRACKING SWEEP AI
           const r = Math.random();
           const aim = Math.atan2(target.x - m.x, target.z - m.z);
-          if (r < (m.bossPhase >= 2 ? 0.56 : 0.48)) {
-            // Teleport to flank + Golden-Glint Parryable Iaido!
-            const side = (Math.random() < 0.5 ? 1 : -1) * 1.1;
-            const bAng = aim + Math.PI + side;
-            spawnAfterimage(m, [1.8, 1.35, 0.32], 0.45);
-            m.x = clamp(target.x + Math.sin(bAng) * 8.8, -ARENA_W * 0.42, ARENA_W * 0.42);
-            m.z = clamp(target.z + Math.cos(bAng) * 8.8, -ARENA_H * 0.42, ARENA_H * 0.42);
-            m.y = sampleGroundHeight(m.x, m.z, m.y + 3) + 0.9;
-            m.bossAct = m.bossPhase >= 2 ? 'bg_double_iaido' : 'bg_blink_iaido';
-            m.iaidoLeft = m.bossPhase >= 3 ? 2 : (m.bossPhase >= 2 ? 1 : 0);
+          if (r < (targetAirborne ? 0.62 : m.bossPhase >= 2 ? 0.58 : 0.52)) {
             m.parryChain = 0;
-            m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
-            m.bossActDur = Math.max(0.56, (tuning.parryWindow ?? 0.56) + 0.08);
-            m.bossActT = m.bossActDur;
-            m.parryWinT = Math.max(0.50, tuning.parryWindow ?? 0.56);
-            spawnSparks(m.x, m.y + 2.4, m.z, 14, [3.4, 2.6, 0.62], 18, true);
+            startBlackGoldBlink(m, target, m.bossPhase >= 2, m.bossPhase >= 3 ? 2 : (m.bossPhase >= 2 ? 1 : 0));
           } else {
-            // Cover-Blockable Cantilever Sweeping Laser!
             m.bossAct = 'bg_sweep_beam';
-            m.bossActDur = 1.95; m.bossActT = 1.95;
+            m.bossActDur = 1.55; m.bossActT = 1.55;
             const dir = Math.random() < 0.5 ? 1 : -1;
-            m.sweepYaw0 = aim - dir * 0.58;
-            m.sweepYaw1 = aim + dir * 0.58;
+            m.sweepYaw0 = aim - dir * 0.64;
+            m.sweepYaw1 = aim + dir * 0.64;
             m.bossActYaw = m.sweepYaw0;
+            m.sweepPitch = clamp(Math.atan2((target.y + 1.0) - (m.y + 1.55), Math.max(4, distToP)), -0.65, 0.72);
             m.sweepHitCd = 0;
             audio.megaBeam();
           }
@@ -3738,9 +3849,21 @@ function stepSimulation(dt) {
     }
   }
 
-  // Step Projectiles (3D Ballistic Bullets & Heavy Cannon Shells with Smooth Continuous Trails!)
+  // Step Projectiles (3D Ballistic Bullets, Heavy Cannon Shells & Homing Star-Feather Fireballs!)
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
+    if (p.homingTarget && p.homingTarget.alive && (p.homingT || 0) > 0) {
+      p.homingT -= dt;
+      const spd = Math.hypot(p.vx, p.vy, p.vz) || 1;
+      const tx = p.homingTarget.x - p.x, ty = (p.homingTarget.y + 1.1) - p.y, tz = p.homingTarget.z - p.z;
+      const td = Math.hypot(tx, ty, tz) || 1;
+      const turn = Math.min(1, (p.homingRate || 3.0) * dt);
+      const nx = (p.vx / spd) * (1 - turn) + (tx / td) * turn;
+      const ny = (p.vy / spd) * (1 - turn) + (ty / td) * turn;
+      const nz = (p.vz / spd) * (1 - turn) + (tz / td) * turn;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      p.vx = (nx / nl) * spd; p.vy = (ny / nl) * spd; p.vz = (nz / nl) * spd;
+    }
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life -= dt;
     if (!p.trail) p.trail = [];
     p.trail.push({ x: p.x, y: p.y, z: p.z, w: p.kind === 'he' ? 0.23 : 0.085 });
@@ -4017,11 +4140,12 @@ function stepSimulation(dt) {
     }
     fz.tickT -= dt;
     if (fz.tickT <= 0) {
-      fz.tickT = 0.45;
+      fz.tickT = 0.40;
+      const pH = fz.pillarH || 5.5;
       for (const f of mechs) {
         if (!f.alive || f.team !== 'player') continue;
-        if (Math.hypot(f.x - fz.x, f.z - fz.z) < fz.r + f.radius * 0.6 && (f.y - fz.y) < 2.0) {
-          damageMech(f, 24, fz.owner, { staggerDmg: 8, weaponKind: 'rifle', element: 'fire', isBurnDot: true, hitX: f.x, hitY: f.y + 0.8, hitZ: f.z });
+        if (Math.hypot(f.x - fz.x, f.z - fz.z) < fz.r + f.radius * 0.6 && (f.y - fz.y) < pH) {
+          damageMech(f, 28, fz.owner, { staggerDmg: 10, weaponKind: 'rifle', element: 'fire', isBurnDot: true, hitX: f.x, hitY: f.y + 0.8, hitZ: f.z });
         }
       }
     }
@@ -5260,21 +5384,55 @@ function render() {
       if (lockedOn) pushBeamQuad(sx, sy + 0.02, sz, sx + fx * 72, sy + 0.02, sz + fz * 72, 0.08, 3.2, 2.2, 1.8, blink);
     } else if (m.bossAct === 'bg_sweep_beam') {
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
-      const curYaw = u < 0.38 ? m.sweepYaw0 : m.bossActYaw;
-      const fx = Math.sin(curYaw), fz = Math.cos(curYaw);
-      const sx = m.x + fx * 1.4, sy = m.y + 1.55, sz = m.z + fz * 1.4;
-      const ray = castBossCoverRay(sx, sy, sz, fx, fz, 68);
-      if (u < 0.38) {
+      const curYaw = u < 0.32 ? m.sweepYaw0 : m.bossActYaw;
+      const pitch = m.sweepPitch || 0;
+      const cp = Math.cos(pitch), sp = Math.sin(pitch);
+      const dx = Math.sin(curYaw) * cp, dy = sp, dz = Math.cos(curYaw) * cp;
+      const sx = m.x + dx * 1.4, sy = m.y + 1.55, sz = m.z + dz * 1.4;
+      const ray = castBossCoverRay3D(sx, sy, sz, dx, dy, dz, 72);
+      if (u < 0.32) {
         const blink = Math.sin(time * 45) > 0 ? 0.95 : 0.45;
-        pushBeamQuad(sx, sy, sz, ray.ex, ray.ey, ray.ez, 0.18, 3.2, 2.25, 0.35, blink);
+        pushBeamQuad(sx, sy, sz, ray.ex, ray.ey, ray.ez, 0.20, 3.2, 2.25, 0.35, blink);
       } else {
-        pushBeamQuad(sx, sy, sz, ray.ex, ray.ey, ray.ez, 1.25, 2.85, 1.85, 0.28, 0.88);
-        pushBeamQuad(sx, sy + 0.03, sz, ray.ex, ray.ey + 0.03, ray.ez, 0.42, 3.4, 3.1, 2.1, 0.98);
+        pushBeamQuad(sx, sy, sz, ray.ex, ray.ey, ray.ez, 1.35, 2.85, 1.85, 0.28, 0.90);
+        pushBeamQuad(sx, sy + 0.03, sz, ray.ex, ray.ey + 0.03, ray.ez, 0.45, 3.4, 3.1, 2.1, 0.98);
         if (ray.blocked) {
-          pushBeamQuad(ray.ex - 0.8, ray.ey, ray.ez, ray.ex + 0.8, ray.ey, ray.ez, 0.85, 3.4, 2.4, 0.65, 0.95);
+          pushBeamQuad(ray.ex - 0.85, ray.ey, ray.ez, ray.ex + 0.85, ray.ey, ray.ez, 0.90, 3.4, 2.4, 0.65, 0.95);
         }
       }
+    } else if ((m.bossAct === 'bg_blink_iaido' || m.bossAct === 'bg_double_iaido') && !m.blinkDone && m.blinkTo) {
+      // Destination Golden Slash Warning Line (so player reads the incoming blink path & slash vector!)
+      const [tx, ty, tz] = m.blinkTo;
+      const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
+      const blink = Math.sin(time * 52) > 0 ? 0.92 : 0.48;
+      pushBeamQuad(tx, ty + 1.4, tz, tx + fx * 9.0, ty + 1.4, tz + fz * 9.0, 0.22, 3.4, 2.45, 0.48, blink);
+      if (m.blinkStyle === 'warp_rift') {
+        const rx = cam.right[0] * 1.15, rz = cam.right[2] * 1.15;
+        engine.fxQuad(
+          [tx - rx, ty, tz - rz], [tx + rx, ty, tz + rz],
+          [tx + rx, ty + 4.2, tz + rz], [tx - rx, ty + 4.2, tz - rz],
+          3.2, 2.25, 0.42, 0.65 * blink
+        );
+      }
     }
+  }
+  // STAR PHOENIX 5.5m TALL VERTICAL FLAME PILLARS rising out of burning fireZones (visual anti-air wall!)
+  for (const fz of fireZones) {
+    const fade = clamp(fz.life / Math.min(1.0, fz.maxLife), 0, 1);
+    const pH = (fz.pillarH || 5.5) * (0.85 + 0.15 * Math.sin(time * 16 + fz.x));
+    const wCol = fz.r * 0.46;
+    const rx = cam.right[0] * wCol, rz = cam.right[2] * wCol;
+    engine.fxQuad(
+      [fz.x - rx, fz.y + 0.1, fz.z - rz], [fz.x + rx, fz.y + 0.1, fz.z + rz],
+      [fz.x + rx * 0.55, fz.y + pH, fz.z + rz * 0.55], [fz.x - rx * 0.55, fz.y + pH, fz.z - rz * 0.55],
+      3.1, 0.72, 0.14, 0.36 * fade
+    );
+    const rxC = cam.right[0] * (wCol * 0.42), rzC = cam.right[2] * (wCol * 0.42);
+    engine.fxQuad(
+      [fz.x - rxC, fz.y + 0.1, fz.z - rzC], [fz.x + rxC, fz.y + 0.1, fz.z + rzC],
+      [fz.x + rxC * 0.4, fz.y + pH * 0.82, fz.z + rzC * 0.4], [fz.x - rxC * 0.4, fz.y + pH * 0.82, fz.z - rzC * 0.4],
+      3.4, 2.1, 0.52, 0.44 * fade
+    );
   }
   for (const bm of bossBeams) {
     const k = bm.life / bm.maxLife;
@@ -5465,6 +5623,11 @@ function render() {
       const pulse = 0.70 + 0.30 * Math.sin(time * 32);
       pushGroundQuad(m.x, gY, m.z, 20.5, 3.2, 0.55, 0.14, 0.68 * pulse);
       pushGroundQuad(m.x, gY + 0.04, m.z, 2.5 + u * 18.0, 3.4, 1.45, 0.25, 0.72);
+    } else if ((m.bossAct === 'bg_blink_iaido' || m.bossAct === 'bg_double_iaido') && !m.blinkDone && m.blinkTo) {
+      const [tx, ty, tz] = m.blinkTo;
+      const pulse = 0.72 + 0.28 * Math.sin(time * 42);
+      pushGroundQuad(tx, ty + 0.12, tz, 3.6, 3.4, 2.45, 0.42, 0.88 * pulse);
+      pushGroundQuad(tx, ty + 0.16, tz, 1.8, 3.6, 3.2, 1.6, 0.92 * pulse);
     }
   }
   for (const fz of fireZones) {
@@ -5992,7 +6155,14 @@ if (btnTestStagger) {
   };
 }
 const btnRetry = document.getElementById('mm-retry');
-if (btnRetry) btnRetry.onclick = () => { audio.unlock(); initBattle(true, 'room1_outpost'); };
+if (btnRetry) btnRetry.onclick = () => {
+  audio.unlock();
+  if (isLabEmbed) {
+    initBattle(false, 3);
+  } else {
+    initBattle(true, 'room1_outpost');
+  }
+};
 document.getElementById('btn-reset-arena').onclick = () => {
   audio.unlock();
   initBattle(true, 'room1_outpost');
@@ -6160,26 +6330,19 @@ window.addEventListener('message', (ev) => {
         addPopup(boss.x, boss.y + 3.4, boss.z, '🔥 凤凰俯冲火带!', '#ff7842', true);
       } else if (mv === 'bg_double_iaido') {
         boss.bossPhase = Math.max(2, boss.bossPhase);
-        const side = 1.1;
-        const bAng = aim + Math.PI + side;
-        boss.x = clamp(player.x + Math.sin(bAng) * 8.5, -ARENA_W * 0.42, ARENA_W * 0.42);
-        boss.z = clamp(player.z + Math.cos(bAng) * 8.5, -ARENA_H * 0.42, ARENA_H * 0.42);
-        boss.y = sampleGroundHeight(boss.x, boss.z, boss.y + 3) + 0.9;
-        boss.bossAct = 'bg_double_iaido';
-        boss.iaidoLeft = 1; boss.parryChain = 0;
-        boss.bossActYaw = Math.atan2(player.x - boss.x, player.z - boss.z);
-        boss.bossActDur = Math.max(0.72, (tuning.parryWindow ?? 0.56) + 0.16);
-        boss.bossActT = boss.bossActDur;
-        boss.parryWinT = boss.bossActDur;
-        spawnSparks(boss.x, boss.y + 2.4, boss.z, 14, [3.4, 2.6, 0.62], 18, true);
-        addPopup(boss.x, boss.y + 3.2, boss.z, '⚡ 双连金光居合! 连按[J]弹反!', '#fde047', true);
+        boss.parryChain = 0;
+        startBlackGoldBlink(boss, player, true, 1);
+        const stLabel = boss.blinkStyle === 'warp_rift' ? '空间折跃' : boss.blinkStyle === 'zigzag_step' ? 'Z字三段闪' : '高速雷电疾驰';
+        addPopup(boss.x, boss.y + 3.2, boss.z, `⚡ ${stLabel}·双连居合! 连按[J]弹反!`, '#fde047', true);
       } else if (mv === 'bg_sweep_beam') {
         boss.bossAct = 'bg_sweep_beam';
-        boss.bossActDur = 2.3; boss.bossActT = 2.3;
-        boss.sweepYaw0 = aim - 0.58; boss.sweepYaw1 = aim + 0.58;
+        boss.bossActDur = 1.9; boss.bossActT = 1.9;
+        boss.sweepYaw0 = aim - 0.62; boss.sweepYaw1 = aim + 0.62;
         boss.bossActYaw = boss.sweepYaw0; boss.sweepHitCd = 0;
+        const hDist = Math.max(4, Math.hypot(player.x - boss.x, player.z - boss.z));
+        boss.sweepPitch = clamp(Math.atan2((player.y + 1.0) - (boss.y + 1.55), hDist), -0.65, 0.72);
         audio.megaBeam();
-        addPopup(boss.x, boss.y + 3.2, boss.z, '🔦 悬臂横扫光束! (掩体可挡)', '#fde047', true);
+        addPopup(boss.x, boss.y + 3.2, boss.z, '🔦 3D追踪横扫光束! (掩体可挡)', '#fde047', true);
       }
       audio.warnBeep();
     }

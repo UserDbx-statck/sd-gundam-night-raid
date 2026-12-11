@@ -36,7 +36,7 @@ export const DEFAULT_TUNING = {
   brakeDrag: 4.4,
   dashSpeed: 30,
   dashDur: 0.36,
-  hoverDrain: 12,
+  hoverDrain: 22,
   boostRegen: 34,
 
   // 4. Mecha Articulation & Stagger Kneel Pose Studio
@@ -60,7 +60,7 @@ export const DEFAULT_TUNING = {
   // 6. Enemy & Boss Combat Rhythm
   bossHp: 3800,
   bossShield: 1100,
-  bossSpecCd: 2.6,
+  bossSpecCd: 1.35,
   antiStunlockHits: 3,
   parryWindow: 0.56,
 };
@@ -106,7 +106,7 @@ export const TUNING_GROUPS = [
       { key: 'brakeDrag',  label: '反向急刹阻尼',          min: 1.8, max: 8.0, step: 0.1 },
       { key: 'dashSpeed',  label: '[Space] 冲刺初速 (m/s)', min: 18, max: 46,  step: 0.5 },
       { key: 'dashDur',    label: '[Space] 冲刺滑行时长 (s)', min: 0.18, max: 0.65, step: 0.02 },
-      { key: 'hoverDrain', label: '[Shift] 升空每秒耗能',  min: 4,   max: 28,  step: 1 },
+      { key: 'hoverDrain', label: '[Shift] 升空每秒耗能',  min: 6,   max: 45,  step: 1 },
       { key: 'boostRegen', label: '落地每秒回能速率',       min: 12,  max: 65,  step: 1 },
     ],
   },
@@ -139,7 +139,7 @@ export const TUNING_GROUPS = [
     items: [
       { key: 'bossHp',           label: 'Boss 最大血量 (N1)',     min: 1200, max: 8000, step: 100 },
       { key: 'bossShield',       label: 'Boss 最大护盾 (N1)',     min: 300,  max: 2500, step: 50 },
-      { key: 'bossSpecCd',       label: 'Boss 大招冷却间隔 (s)',  min: 1.2,  max: 7.0,  step: 0.2 },
+      { key: 'bossSpecCd',       label: 'Boss 大招冷却间隔 (s)',  min: 0.50, max: 5.0,  step: 0.05 },
       { key: 'antiStunlockHits', label: '防连砍霸体反击刀数',      min: 2,    max: 8,    step: 1 },
       { key: 'parryWindow',      label: '金光弹刀判定窗口 (s)',   min: 0.25, max: 0.95, step: 0.02 },
     ],
