@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 游戏系统与数据总览 (Game Codex)</title>
+  <style>
+    :root {
+      --bg: #050912;
+      --panel: #0b1322;
+      --panel-2: #101b2f;
+      --border: rgba(110, 210, 255, 0.22);
+      --cyan: #68f0ff;
+      --gold: #ffe066;
+      --orange: #ff8c42;
+      --red: #ff564e;
+      --green: #58ffa8;
+      --purple: #c88cff;
+      --text: #e4f2ff;
+      --muted: #8fb0ca;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 18% 0%, #101d35 0%, var(--bg) 52%);
+      color: var(--text);
+      font-family: "SF Mono", "PingFang SC", "Microsoft YaHei", monospace;
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    header {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(6, 11, 20, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand h1 { font-size: 17px; letter-spacing: 1.4px; color: var(--cyan); font-weight: 900; }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .nav-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .nav-btn {
+      padding: 6px 12px; font-size: 11.5px; font-weight: 800; border: 1px solid rgba(110, 210, 255, 0.35);
+      background: rgba(16, 29, 48, 0.9); color: #dcf2ff; cursor: pointer;
+    }
+    .nav-btn:hover { border-color: var(--cyan); background: rgba(26, 52, 82, 0.95); }
+    .nav-btn.primary { background: linear-gradient(90deg, #c92a42, #e87a1e); border-color: #ffd88a; color: #fff; }
+    .nav-btn.lab { background: linear-gradient(90deg, #0d6a78, #1a9b88); border-color: #6effd0; color: #fff; }
+
+    .wrap { max-width: 1380px; margin: 0 auto; padding: 20px 24px 60px; }
+
+    /* Summary KPI Row */
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--panel); border: 1px solid var(--border); padding: 14px 16px;
+      position: relative; overflow: hidden;
+    }
+    .kpi::before {
+      content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--cyan);
+    }
+    .kpi.gold::before { background: var(--gold); }
+    .kpi.red::before { background: var(--red); }
+    .kpi.green::before { background: var(--green); }
+    .kpi.purple::before { background: var(--purple); }
+    .kpi-num { font-size: 22px; font-weight: 900; color: #fff; }
+    .kpi-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* Tabs */
+    .tabs {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;
+      border-bottom: 1px solid var(--border); padding-bottom: 12px;
+    }
+    .tab {
+      padding: 8px 16px; font-size: 12.5px; font-weight: 900; cursor: pointer;
+      background: rgba(12, 22, 38, 0.9); border: 1px solid rgba(110, 180, 220, 0.25); color: #9fc2d8;
+      font-family: inherit;
+    }
+    .tab:hover { border-color: var(--cyan); color: #fff; }
+    .tab.active {
+      background: rgba(22, 64, 92, 0.96); border-color: var(--cyan); color: #fff;
+      box-shadow: 0 0 14px rgba(104, 240, 255, 0.22);
+    }
+
+    .section { display: none; }
+    .section.active { display: block; }
+
+    h2 {
+      font-size: 15px; color: var(--cyan); letter-spacing: 0.8px;
+      margin: 22px 0 12px; padding-left: 10px; border-left: 3px solid var(--cyan);
+    }
+    h2:first-child { margin-top: 4px; }
+    .sub-note { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+
+    /* Cards Grid */
+    .card-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); padding: 15px 16px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .card.fire { border-color: rgba(255, 118, 66, 0.45); }
+    .card.gold { border-color: rgba(255, 224, 102, 0.45); }
+    .card.cyan { border-color: rgba(104, 240, 255, 0.45); }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .card-title { font-size: 14px; font-weight: 900; color: #fff; }
+    .badge {
+      font-size: 10.5px; font-weight: 900; padding: 2px 7px; border-radius: 2px;
+      border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.06); color: #d8eeff;
+      white-space: nowrap;
+    }
+    .badge.leg { border-color: #ffd86b; color: #ffe48a; background: rgba(120, 82, 12, 0.45); }
+    .badge.epic { border-color: #c88cff; color: #e2c2ff; background: rgba(82, 34, 124, 0.45); }
+    .badge.rare { border-color: #68c8ff; color: #a8e2ff; background: rgba(18, 66, 110, 0.45); }
+    .badge.fire { border-color: #ff7842; color: #ffb38a; background: rgba(120, 34, 16, 0.48); }
+    .badge.green { border-color: #58ffa8; color: #a8ffd2; background: rgba(12, 74, 48, 0.48); }
+
+    .meta-row { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); }
+    .meta-pill { background: rgba(255,255,255,0.05); padding: 2px 7px; border: 1px solid rgba(255,255,255,0.09); }
+    .card-desc { font-size: 12px; color: #c7dfef; }
+
+    /* Tables */
+    .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+    .f-chip {
+      padding: 5px 11px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); font-family: inherit;
+    }
+    .f-chip.active { background: rgba(26, 76, 108, 0.9); border-color: var(--cyan); color: #fff; }
+    .search-inp {
+      margin-left: auto; padding: 6px 11px; font-size: 12px; font-family: inherit;
+      background: #070d18; border: 1px solid var(--border); color: #fff; min-width: 220px;
+    }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); background: var(--panel); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid rgba(110, 190, 240, 0.12); }
+    th { background: rgba(14, 28, 48, 0.95); color: var(--cyan); font-weight: 900; font-size: 11.5px; white-space: nowrap; }
+    tr:hover td { background: rgba(30, 62, 96, 0.25); }
+    .num { font-weight: 800; color: var(--gold); white-space: nowrap; }
+    .kbd {
+      display: inline-block; padding: 1px 6px; font-size: 11px; font-weight: 900;
+      background: #172740; border: 1px solid #4c7ba3; color: #fff; border-radius: 3px;
+    }
+
+    /* Two-column Boss comparison */
+    .boss-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+    .move-item {
+      background: rgba(7, 13, 24, 0.78); border: 1px solid rgba(255,255,255,0.09);
+      padding: 10px 12px; margin-top: 8px;
+    }
+    .move-item .m-head { display: flex; justify-content: space-between; font-weight: 900; font-size: 12.5px; color: #fff; margin-bottom: 4px; }
+    .move-item .m-body { font-size: 11.8px; color: #bfd6e8; }
+    .breaker-box {
+      margin-top: 10px; padding: 10px 12px;
+      background: rgba(96, 62, 10, 0.32); border: 1px solid rgba(255, 224, 102, 0.55);
+      font-size: 12px; color: #fff1b8;
+    }
+
+    /* Node Tree */
+    .node-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .node-box {
+      background: var(--panel-2); border: 1px solid var(--border); padding: 8px 10px; font-size: 11.5px;
+    }
+    .node-box b { color: var(--cyan); display: block; }
+    .node-box span { color: var(--muted); font-size: 10.5px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>SD GUNDAM NIGHT RAID // 游戏系统与数据总览 (CODEX)</h1>
+      <p>实时同步自项目源码（weapon-pack.js · melee-poses.js · labyrinth-data.js · game-config.js · combat-demo.js）</p>
+    </div>
+    <div class="nav-actions">
+      <a class="nav-btn lab" href="./tuning-lab.html">🎛 打开参数演武场 (Tuning Lab)</a>
+      <a class="nav-btn primary" href="./combat-demo.html">⚔ 进入正式夜战战场</a>
+      <a class="nav-btn" href="./customizer.html">🤖 360° 机库换装台</a>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="kpi-grid" id="kpi-grid"></div>
+
+    <div class="tabs" id="main-tabs">
+      <button class="tab active" data-tab="mecha">🤖 机甲系统 (6大机体 + 16节点)</button>
+      <button class="tab" data-tab="weapons">🔫 武器系统 (17把武装 + 品质/元素)</button>
+      <button class="tab" data-tab="skills">⚔ 近战与技能系统 (9式剑舞 + 机动反制)</button>
+      <button class="tab" data-tab="bosses">👑 双王牌 Boss 系统 (3阶段 + 破防机制)</button>
+      <button class="tab" data-tab="labyrinth">🌌 奇境肉鸽系统 (难度 + 整备 + 芯片)</button>
+      <button class="tab" data-tab="tuning">🎛 实时调校参数总表</button>
+    </div>
+
+    <!-- TAB 1: MECHA SYSTEM -->
+    <section class="section active" id="tab-mecha">
+      <h2>一、实装英雄机体库（共 7 套可自由混搭）</h2>
+      <p class="sub-note">引擎采用零依赖 WebGL 2 HDR + 4-Pass Bloom + 按需懒加载（Lazy GLB），同时支持「精绘原稿 UV 烤漆贴图」与「4 通道自由涂装（primary/secondary/frame/glow）」。</p>
+      <div class="card-grid" id="mecha-grid"></div>
+
+      <h2>二、标准 16 节点骨骼装配规范（全机体通用热插拔）</h2>
+      <p class="sub-note">所有新模型只要遵循这套 16 节点命名，即可无缝接入跑步、滑行漂移、狙击架枪 Aim-IK、9 式近战剑舞、破防跪地与 4 品质武器挂点。</p>
+      <div class="node-grid" id="node-grid"></div>
+    </section>
+
+    <!-- TAB 2: WEAPON SYSTEM -->
+    <section class="section" id="tab-weapons">
+      <h2>一、三槽武器克制三角 &amp; 4 品质同模可视化缩放</h2>
+      <div class="card-grid">
+        <div class="card cyan">
+          <div class="card-head"><span class="card-title">⚔ 武器克制三角（护盾 vs 血量）</span><span class="badge">核心战术循环</span></div>
+          <div class="card-desc">
+            • <span class="kbd">1</span> <b>步枪 / 六管加特林</b>：对血量 <b class="num">×1.38</b>（高效收割），对蓝盾 <b class="num">×0.45</b><br/>
+            • <span class="kbd">2</span> <b>重炮 / 暗影长狙</b>：对蓝盾 <b class="num">×2.35</b>（专职碎盾 &amp; 击落滞空凤凰），对血量 <b class="num">×0.85</b><br/>
+            • <span class="kbd">3</span> <b>太刀 / 光翼大剑</b>：对蓝盾 <b class="num">×1.65</b> &amp; 对血量 <b class="num">×1.45</b>（双高爆发 + 补弹）<br/>
+            • <b>高地压制加成</b>：在高台/空中俯射（高出 &gt;2m）破盾伤害 <b class="num">+25%</b>（带芯片 +55%），高台受击减伤 <b class="num">35%</b>
+          </div>
+        </div>
+        <div class="card gold">
+          <div class="card-head"><span class="card-title">🟡 同模型 4 品质长度 &amp; 光效分级</span><span class="badge leg">无需多套模型</span></div>
+          <div class="card-desc">
+            • <b>⚪ 普通（Common）</b>：长度 <b class="num">0.69×</b> · 哑光军工质感，无光效<br/>
+            • <b>🔵 精良（Rare）</b>：长度 <b class="num">0.92×</b> · 洁净金属高光 + 淡蓝能量纹<br/>
+            • <b>🟣 史诗（Epic）</b>：长度 <b class="num">1.06×</b> · 强化自发光核心 + 刃口流光<br/>
+            • <b>🟡 传说（Legendary）</b>：长度 <b class="num">1.80×</b> · 叠加 <b>1.5× 超大虚影光刃</b>（透明能量鞘）+ 战斗光晕
+          </div>
+        </div>
+        <div class="card fire">
+          <div class="card-head"><span class="card-title">🔥 三大元素附魔系统（全武器通用）</span><span class="badge fire">真实 3D 特效 + 异常状态</span></div>
+          <div class="card-desc">
+            • <b>🔥 烈焰（Fire）</b>：附加 2.2–3.2s 真实燃烧 DOT，火浪/火星四溅<br/>
+            • <b>❄ 寒冰（Ice）</b>：附加 2.2–3.0s 霜冻减速效果，冰晶雾气扩散<br/>
+            • <b>⚡ 雷电（Lightning）</b>：削韧 <b class="num">×1.35</b>，重击/近战触发 <b>9.5m 3D 连锁电弧</b>跳击附近敌机
+          </div>
+        </div>
+      </div>
+
+      <h2>二、全实装武器数值总表（实时读取自 weapon-pack.js）</h2>
+      <div class="filter-bar">
+        <button class="f-chip active" data-wcat="all">全部武器</button>
+        <button class="f-chip" data-wcat="rifle">1号槽 · 步枪/加特林</button>
+        <button class="f-chip" data-wcat="cannon">2号槽 · 重炮/狙击</button>
+        <button class="f-chip" data-wcat="saber">3号槽 · 太刀/大剑</button>
+        <input class="search-inp" id="weapon-search" placeholder="搜索武器名 / ID..." />
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>武器名称</th>
+              <th>槽位 / 类型</th>
+              <th>等阶</th>
+              <th>刃/枪管长 (tipZ)</th>
+              <th>伤害倍率</th>
+              <th>特性与专属表现</th>
+            </tr>
+          </thead>
+          <tbody id="weapon-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: SKILLS & MELEE -->
+    <section class="section" id="tab-skills">
+      <h2>一、近战双流派重量分化 &amp; 实时 3D 刀光系统</h2>
+      <div class="card-grid">
+        <div class="card cyan">
+          <div class="card-head"><span class="card-title">⚡ 轻剑 / 太刀流（极速凌厉·居合残影）</span><span class="badge rare">light</span></div>
+          <div class="card-desc">
+            适用：<b>超长太刀（long_saber）、军刀 I–IV</b><br/>
+            • 攻速倍率 <b class="num">1.16× – 1.22×</b>，超短起手 → 2 帧抽帧挥斩 → 手腕抖锋残心<br/>
+            • 三/四/五连段 &amp; 一闪自带 <b>3D 全息残影</b><br/>
+            • 实时贴剑刃 3D 双层光带（`0.15–0.17s` 锐利尾迹）+ 剑尖飞溅微火星
+          </div>
+        </div>
+        <div class="card gold">
+          <div class="card-head"><span class="card-title">⚔ 光翼大剑 / 重戟流（大开大合·重斩顿挫）</span><span class="badge leg">heavy</span></div>
+          <div class="card-desc">
+            适用：<b>光翼圣光大剑（winged_greatsword）、赤曜重戟</b><br/>
+            • 攻速倍率 <b class="num">0.84×</b>，深蓄力拉满 + 躯干扭转 <b class="num">+18%</b>，顿帧 <b class="num">×1.48</b>、削韧 <b class="num">×1.28</b><br/>
+            • 实时贴剑刃厚重宽光带（`0.25s` 拖尾）<br/>
+            • 五式纵劈 &amp; 空中下劈砸出 <b>地面焦痕裂纹 + 玄武岩碎石飞溅 + 震地冲击波</b>
+          </div>
+        </div>
+        <div class="card fire">
+          <div class="card-head"><span class="card-title">🎯 狙击 / 机动 / 弹反 / 过热惩戒</span><span class="badge green">核心硬核机制</span></div>
+          <div class="card-desc">
+            • <b><span class="kbd">Shift</span> 滞空 &amp; 过热惩戒</b>：每秒耗能 <b class="num">22</b>，仅落地/踩高台回能；空中耗尽触发 <b>1.45s 过热禁飞 + 0.45s 坠地硬直</b>（防挂天逃课）<br/>
+            • <b><span class="kbd">Space</span> 完美闪避（Just-Evade）</b>：擦弹触发子弹时间 + 免费冲刺<br/>
+            • <b><span class="kbd">J</span> 精准弹反（Just-Parry）</b>：抓敌人金光挥刀瞬间按 J，触发火花顿帧 + 大幅削韧 + 回 45 推进<br/>
+            • <b>暗影狙击屏息瞄准</b>：长按 <span class="kbd">J</span> 实时 3D Aim-IK 举枪 + 障碍物遮挡激光线
+          </div>
+        </div>
+      </div>
+
+      <h2>二、9 式近战剑舞招式表（实时读取自 melee-poses.js）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>招式 ID</th>
+              <th>招式名称</th>
+              <th>触发方式</th>
+              <th>基础时长</th>
+              <th>取消帧门槛</th>
+              <th>特效与战术作用</th>
+            </tr>
+          </thead>
+          <tbody id="melee-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: DUAL BOSS SYSTEM -->
+    <section class="section" id="tab-bosses">
+      <h2>双王牌等身 Boss 设计（1.12× 王牌比例 · 满配传说 1.8× 神装 · 3 阶段压迫）</h2>
+      <p class="sub-note">阶段转换节点：<b>70% HP → P2</b>、<b>35% HP → P3</b>（护盾满额再生 + 冲击波推开 + 解锁高阶技能）；攻速节奏：P1 ~1.35s / P2 ~0.92s / P3 ~0.65s；支持在 Tuning Lab 开启「👑 操控 Boss 试玩」用 [1][2][3][4] 亲自释放全套大招打不死木桩。</p>
+
+      <div class="boss-grid">
+        <!-- Star Phoenix -->
+        <div class="card fire">
+          <div class="card-head">
+            <span class="card-title">🔥 STAR PHOENIX // 星焰凤凰</span>
+            <span class="badge fire">空战火海支配者 · 1.12×</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-pill">模型：star-phoenix.glb (51k 顶点 · 原稿烤漆)</span>
+            <span class="meta-pill">主武：传说 1.8× 炽焰光翼大剑</span>
+            <span class="meta-pill">N1 血/盾：3800 / 1100</span>
+          </div>
+
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">1</span> 星焰追踪羽扇 (phoenix_fan)</span><span class="num">9发(P1) / 13发(P2+)</span></div>
+            <div class="m-body">扇面展开近 93° 齐射 3D 发光星焰羽刃，带 <b>1.55s 强 3D 追踪</b>与双层炽金赤红丝带，落地炸黑体火球。</div>
+          </div>
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">2</span> 3D 双连残影俯冲火柱 (phoenix_dive)</span><span class="num">2段追击 + 5.5m火柱</span></div>
+            <div class="m-body">第一段 3D 锁高度直扑并留下一排 <b>5.5m 高 3D 螺旋火焰柱</b>；抵达后侧向拉 <b>4 段炽焰残影急转 → 空中定格锁向确认 → 62 m/s 二段折返扑杀</b>，形成交叉火墙。</div>
+          </div>
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">3</span> 滞空日冕核爆 (phoenix_corona_charge · P2+)</span><span class="num">34m 全高空 · 中心360伤</span></div>
+            <div class="m-body">升空 9.2m 展开双层 3D 旋转日冕环与 8 道吸能光流，地面显示 <b>10.5m 核心区 + 34m 外圈</b>。未打断则全高空引爆：中心 ≤10m 满额 <b>360</b> 伤，向边缘 34m 平滑衰减至 25%，四周炸出 8 座 6.5m 火柱。</div>
+          </div>
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">4</span> 涅槃追踪火雨 (phoenix_rain · P3)</span><span class="num">~32发 · ±14m 覆盖</span></div>
+            <div class="m-body">1.85s 内高速双发倾泻 3D 追踪星焰陨石，预判玩家移速并持续铺设 5.5m 螺旋火柱。</div>
+          </div>
+          <div class="breaker-box">
+            <b>💥 专属技巧破防【坠机破防! AIR CRASH!】</b>：凤凰发动「滞空日冕蓄力」暴露核心期间，用 <b><span class="kbd">2</span> 重炮/狙击</b> 或 <b>空中近战</b> 命中，直接清零护盾、凌空击坠并开启 <b>5.5s 处决窗口</b>！
+          </div>
+        </div>
+
+        <!-- BlackGold Wing -->
+        <div class="card gold">
+          <div class="card-head">
+            <span class="card-title">🖤 BLACKGOLD BLADE // 黑金悬臂翼</span>
+            <span class="badge leg">高速瞬步剑圣 · 1.12×</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-pill">模型：blackgold-wing.glb (42k 顶点 · 原稿烤漆)</span>
+            <span class="meta-pill">主武：传说 1.8× 雷电超长太刀</span>
+            <span class="meta-pill">N1 血/盾：3800 / 1100</span>
+          </div>
+
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">1</span> 瞬步金光居合 (bg_blink_iaido)</span><span class="num">远距 ≥18m 触发 · 3D贴脸</span></div>
+            <div class="m-body">支持直接闪现至玩家所在 <b>高空/高台同一高度</b> 侧翼，抵达瞬间亮起金光弹反星芒并挥出 9.6m 雷电弧光斩。近距（&lt;18m）则改用直接金光重斩或后撤拉距。</div>
+          </div>
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">2</span>/<span class="kbd">4</span> 双连·三连瞬步居合 (bg_double_iaido · P2/P3)</span><span class="num">P2二连 / P3三连</span></div>
+            <div class="m-body">每次瞬步随机演出三套动效之一：<b>① 高速残影疾驰+金雷折线 ② 空间折跃裂隙+落点光柱 ③ Z字三段闪步</b>，无缝连续绕侧劈斩。</div>
+          </div>
+          <div class="move-item">
+            <div class="m-head"><span><span class="kbd">3</span> 悬臂 3D 追踪横扫光束 (bg_sweep_beam)</span><span class="num">72m 射程 · 3D俯仰追踪</span></div>
+            <div class="m-body">蓄力预警后发射 72° 水平横扫激光，<b>垂直俯仰角实时追踪玩家浮空高度</b>（飞天会被凌空切断），但对巨岩高台与掩体石块做真实 3D 射线检测——<b>躲在掩体后可物理截断光束！</b></div>
+          </div>
+          <div class="breaker-box">
+            <b>⚡ 专属技巧破防【震刀碎盾! GUARD SHATTER!】</b>：在黑金「双连/三连瞬步居合」期间，抓金光 <b>连续精准弹反 <span class="kbd">J</span> 2 次</b>，直接震碎护盾并开启 <b>5.5s 处决窗口</b>！
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: LABYRINTH ROGUELIKE -->
+    <section class="section" id="tab-labyrinth">
+      <h2>一、难度阶梯（N1 – N3）</h2>
+      <div class="card-grid" id="diff-grid"></div>
+
+      <h2>二、战地整备台 4 大可升级模组（消耗 SP 实时换装 3D 部件）</h2>
+      <div class="card-grid" id="module-grid"></div>
+
+      <h2>三、纯技巧触发战术芯片库（奖励精准操作，无数值灌水）</h2>
+      <div class="card-grid" id="chip-grid"></div>
+    </section>
+
+    <!-- TAB 6: LIVE TUNING -->
+    <section class="section" id="tab-tuning">
+      <h2>全游戏实时调校参数总表（实时读取自 game-config.js 与当前 localStorage）</h2>
+      <p class="sub-note">下列所有参数均可在 <a href="./tuning-lab.html">Tuning Lab</a> 中拖动滑块毫秒级生效并永久同步至正式战场。</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>分类</th>
+              <th>参数 Key</th>
+              <th>中文说明</th>
+              <th>当前生效值</th>
+              <th>出厂默认值</th>
+              <th>可调范围</th>
+            </tr>
+          </thead>
+          <tbody id="tuning-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { SD_WEAPON_CATALOG } from './src/weapon-pack.js?v=clean1';
+    import { MELEE_MOVE_META } from './src/melee-poses.js?v=sword1';
+    import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS } from './src/labyrinth-data.js';
+    import { DEFAULT_TUNING, TUNING_GROUPS, loadTuning } from './src/game-config.js?v=boss2';
+
+    // Tab switching
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.tab;
+        document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.section').forEach((s) => s.classList.toggle('active', s.id === `tab-${id}`));
+      };
+    });
+
+    // 1. KPI Summary
+    const wList = Object.values(SD_WEAPON_CATALOG);
+    const totalTuningParams = TUNING_GROUPS.reduce((a, g) => a + g.items.length, 0);
+    const kpis = [
+      { num: '7 套', lbl: '英雄机甲套件（16 节点全可动）', cls: '' },
+      { num: `${wList.length} 把`, lbl: '3D 实装武器（4品质 × 3元素）', cls: 'gold' },
+      { num: `${Object.keys(MELEE_MOVE_META).length} 式`, lbl: '近战剑舞动作（轻/重双流派）', cls: 'purple' },
+      { num: '2 + 1', lbl: '王牌 3 阶段 Boss（星焰凤凰 / 黑金 / 赤曜）', cls: 'red' },
+      { num: `${TACTICAL_CHIPS.length} 枚`, lbl: '纯技巧触发战术芯片 + 4 整备模组', cls: 'green' },
+      { num: `${totalTuningParams} 项`, lbl: 'Tuning Lab 实时热调校参数', cls: '' },
+    ];
+    document.getElementById('kpi-grid').innerHTML = kpis.map((k) => `
+      <div class="kpi ${k.cls}"><div class="kpi-num">${k.num}</div><div class="kpi-lbl">${k.lbl}</div></div>
+    `).join('');
+
+    // 2. Mecha Roster
+    const MECHA_ROSTER = [
+      {
+        name: '🔥 星焰凤凰 (Star Phoenix)', badge: '王牌 Boss / 玩家可用', bCls: 'fire', cCls: 'fire',
+        file: 'star-phoenix.glb', verts: '51,400', mat: '原稿烤漆 UV 贴图',
+        role: '空战火海支配者 · 标志武装：炽焰传说光翼大剑',
+        desc: '白金赤红展翼涂装，支持滞空日冕核爆、双连残影俯冲与 5.5m 3D 螺旋火焰柱。',
+      },
+      {
+        name: '🖤 黑金悬臂翼 (BlackGold Wing)', badge: '王牌 Boss / 玩家可用', bCls: 'leg', cCls: 'gold',
+        file: 'blackgold-wing.glb', verts: '42,200', mat: '原稿烤漆 UV 贴图',
+        role: '高速瞬步剑圣 · 标志武装：雷电传说 6.4m 超长太刀',
+        desc: '哑光黑金悬臂重翼，具备三套随机瞬步居合动效与 3D 俯仰追踪掩体阻挡光束。',
+      },
+      {
+        name: '🎯 暗影狙击特装机 (Shadow Sniper)', badge: '中轴校正精修版', bCls: 'green', cCls: 'cyan',
+        file: 'shadow-sniper.glb', verts: '31,124', mat: '4通道自由涂装 (Cel-Ink)',
+        role: '远程破甲刺客 · 标志武装：消音磁轨长狙 (3.16m)',
+        desc: '单眼瞄具 + 左耳天线 + 光学迷彩切位隐身；长按 [J] 单膝架枪 Aim-IK + 掩体遮挡激光线。',
+      },
+      {
+        name: '🪽 光翼强袭型 (Winged Assault)', badge: '高腰长裙宽翼版', bCls: 'rare', cCls: 'cyan',
+        file: 'winged-assault.glb', verts: '48,000', mat: '强袭自由白蓝金 4通道',
+        role: '高空重剑强袭 · 标志武装：圣光斩舰大剑 (3.40m)',
+        desc: '宽幅上扬光翼，滞空耗能减免 28%；重剑五式纵劈与下劈自带震地焦痕与碎石飞溅。',
+      },
+      {
+        name: '🛡 重装堡垒 (Titan Fortress)', badge: '轨道要塞型', bCls: 'epic', cCls: '',
+        file: 'titan-fortress.glb', verts: '63,000', mat: '4通道自由涂装',
+        role: '火力压制重坦 · 标志武装：六管旋转加特林 (2.90m)',
+        desc: '厚重肩炮与堡垒裙甲，六管加特林具备 1.85× 超高射速与密集抛壳火舌。',
+      },
+      {
+        name: '👹 赤曜机神 / 领主 (Crimson Sovereign)', badge: '经典国风战神', bCls: 'fire', cCls: 'fire',
+        file: 'crimson-sovereign.glb', verts: '36,000', mat: '4通道自由涂装',
+        role: '全能重戟战神 · 标志武装：赤曜战戟 + 翎羽飘带',
+        desc: '经典红黑晶翼 + 动态物理飘动双翎，战地整备台 Lv.2 推进/防御模块的核心进阶外观。',
+      },
+      {
+        name: '🤖 白甲素体 (White Prototype)', badge: 'Lv.0 基础素体', bCls: '', cCls: '',
+        file: 'white-sd-mecha.glb', verts: '18,500', mat: '4通道素组白模',
+        role: '奇境 Room 1 初始出击机体',
+        desc: '经典洁净 SD 高达白模比例，随奇境关卡消耗 SP 实时进化挂载武器、光翼与臂盾。',
+      },
+    ];
+    document.getElementById('mecha-grid').innerHTML = MECHA_ROSTER.map((m) => `
+      <div class="card ${m.cCls}">
+        <div class="card-head">
+          <span class="card-title">${m.name}</span>
+          <span class="badge ${m.bCls}">${m.badge}</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-pill">文件：${m.file}</span>
+          <span class="meta-pill">顶点：${m.verts}</span>
+          <span class="meta-pill">${m.mat}</span>
+        </div>
+        <div class="card-desc"><b>定位：</b>${m.role}<br/>${m.desc}</div>
+      </div>
+    `).join('');
+
+    const NODES = [
+      ['head', '头部（独立朝向/瞄准抬头）'], ['plumes', '头饰/天线/翎羽（硬质刚性固定）'],
+      ['torso', '上身躯干（独立扭腰跟踪目标）'], ['pelvis', '腰胯与前后裙甲'],
+      ['pauldron_l', '左肩重甲'], ['pauldron_r', '右肩重甲'],
+      ['arm_l', '左臂（副手/护盾/架枪托握）'], ['arm_r', '右武器臂（Aim-IK + 剑舞骨骼）'],
+      ['shield', '左臂挂载护盾'], ['backpack', '背部推进背包（双喷口火焰）'],
+      ['wing_l', '左翼（高速展开/滑行收拢）'], ['wing_r', '右翼（高速展开/滑行收拢）'],
+      ['leg_l', '左大腿（外八站姿/破防跪地）'], ['leg_r', '右大腿（外八站姿/破防跪地）'],
+      ['boot_l', '左小腿与脚掌'], ['boot_r', '右小腿与脚掌'],
+    ];
+    document.getElementById('node-grid').innerHTML = NODES.map(([id, desc]) => `
+      <div class="node-box"><b>${id}</b><span>${desc}</span></div>
+    `).join('');
+
+    // 3. Weapon Table
+    let curWCat = 'all';
+    let curWSearch = '';
+    function renderWeapons() {
+      const rows = wList.filter((w) => {
+        if (curWCat === 'rifle' && w.family !== 'rifle') return false;
+        if (curWCat === 'cannon' && w.family !== 'cannon' && w.family !== 'sniper') return false;
+        if (curWCat === 'saber' && w.family !== 'saber' && w.family !== 'halberd') return false;
+        if (curWSearch && !(w.name.toLowerCase().includes(curWSearch) || w.id.toLowerCase().includes(curWSearch))) return false;
+        return true;
+      });
+      document.getElementById('weapon-tbody').innerHTML = rows.map((w) => {
+        const slot = w.family === 'rifle' ? '[1] 主步枪' : (w.family === 'cannon' || w.family === 'sniper') ? '[2] 破甲重武' : '[3] 近战冷兵';
+        const rCls = w.rarity === 'legendary' ? 'leg' : w.rarity === 'rare' ? 'rare' : '';
+        const traits = [];
+        if (w.gatlingVfx) traits.push('六管高频连射 ×1.85');
+        if (w.sniperVfx) traits.push('屏息激光 + 盾伤 ×2.2');
+        if (w.wingedVfx) traits.push('重剑顿挫流 + 震地碎石');
+        if (w.id === 'long_saber') traits.push('极速太刀流 + 残影 + 1.72× 范围');
+        if (w.rateMul && !w.gatlingVfx) traits.push(`射速 ×${w.rateMul}`);
+        if (w.splashMul) traits.push(`爆炸溅射 ×${w.splashMul}`);
+        if (w.reachMul && w.id !== 'long_saber') traits.push(`挥砍范围 ×${w.reachMul}`);
+        return `
+          <tr>
+            <td><code>${w.id}</code></td>
+            <td><b>${w.name}</b></td>
+            <td>${slot} (${w.family})</td>
+            <td><span class="badge ${rCls}">T${w.tier} · ${w.tierLabel}</span></td>
+            <td class="num">${(w.tipZ || 0).toFixed(2)} m</td>
+            <td class="num">×${(w.dmgMul || 1).toFixed(2)}</td>
+            <td>${traits.join(' · ') || '标准平衡配置'}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+    document.querySelectorAll('[data-wcat]').forEach((b) => {
+      b.onclick = () => {
+        curWCat = b.dataset.wcat;
+        document.querySelectorAll('[data-wcat]').forEach((x) => x.classList.toggle('active', x === b));
+        renderWeapons();
+      };
+    });
+    document.getElementById('weapon-search').addEventListener('input', (e) => {
+      curWSearch = e.target.value.trim().toLowerCase();
+      renderWeapons();
+    });
+    renderWeapons();
+
+    // 4. Melee Moves Table
+    const MELEE_EXTRA = {
+      combo_1:       ['地面连按 [J] 第 1 段', '高速直线突刺拉近身位 + 实时剑刃拖尾'],
+      combo_2:       ['地面连按 [J] 第 2 段', '大幅逆向挑斩，对轻敌带小幅挑空'],
+      combo_3:       ['地面连按 [J] 第 3 段', '腾空交叉十字双斩（轻剑附带 3D 残影）'],
+      combo_4:       ['地面连按 [J] 第 4 段', '360° 旋风横扫清场 + 广域剑气'],
+      combo_5:       ['地面连按 [J] 终结段', '开山纵劈 + 地裂剑气波（重剑砸出地面焦痕与玄武岩碎石）'],
+      dash_flash:    ['[Space] 冲刺瞬间按 [J]', '高速穿身突刺一闪 + 3D 残影'],
+      air_plunge:    ['滞空高度 >2.25m 按 [J]', '高速俯冲坠星下劈，可空中打断星焰凤凰日冕蓄力'],
+      iaido_release: ['长按 [J] 居合蓄满松手', '飞出宽幅高速月牙剑气波，可斩碎敌方导弹与浮游炮'],
+      execution:     ['敌机/Boss 破防跪地按 [J]', '无敌子弹时间瞬闪三连十字斩，清屏聚焦演出 + 巨额终结伤'],
+    };
+    document.getElementById('melee-tbody').innerHTML = Object.entries(MELEE_MOVE_META).map(([id, m]) => {
+      const [trig, fx] = MELEE_EXTRA[id] || ['[J]', '-'];
+      return `
+        <tr>
+          <td><code>${id}</code></td>
+          <td><b>${m.label}</b></td>
+          <td>${trig}</td>
+          <td class="num">${m.dur.toFixed(2)} s</td>
+          <td class="num">${Math.round(m.cancelAt * 100)}%</td>
+          <td>${fx}</td>
+        </tr>
+      `;
+    }).join('');
+
+    // 5. Labyrinth Data
+    document.getElementById('diff-grid').innerHTML = Object.values(DIFFICULTY_PRESETS).map((d) => `
+      <div class="card ${d.id === 'N3' ? 'fire' : d.id === 'N2' ? 'gold' : 'cyan'}">
+        <div class="card-head"><span class="card-title">${d.label}</span><span class="badge">${d.badge}</span></div>
+        <div class="meta-row">
+          <span class="meta-pill">Boss HP：${d.bossHp}</span>
+          <span class="meta-pill">Boss 护盾：${d.bossShield}</span>
+          <span class="meta-pill">敌机血/伤：×${d.enemyHpMul} / ×${d.enemyDmgMul}</span>
+          <span class="meta-pill">安全时限：${d.safeTimeSec}s</span>
+        </div>
+        <div class="card-desc">${d.desc}</div>
+      </div>
+    `).join('');
+
+    document.getElementById('module-grid').innerHTML = MECHA_MODULES.map((mod) => `
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">${mod.icon} ${mod.name}</span>
+          <span class="badge">最高 Lv.${mod.maxLv} · SP: ${mod.costs.join('/')}</span>
+        </div>
+        <div class="card-desc">
+          ${mod.tiers.map((t, i) => `• <b>Lv.${i} ${t.label}</b>：${t.desc}`).join('<br/>')}
+        </div>
+      </div>
+    `).join('');
+
+    document.getElementById('chip-grid').innerHTML = TACTICAL_CHIPS.map((c) => `
+      <div class="card">
+        <div class="card-head">
+          <span class="card-title">${c.icon} ${c.name}</span>
+          <span class="badge">${c.family}</span>
+        </div>
+        <div class="card-desc">${c.desc}</div>
+      </div>
+    `).join('');
+
+    // 6. Live Tuning Table
+    const liveTuning = loadTuning();
+    const tRows = [];
+    for (const g of TUNING_GROUPS) {
+      for (const it of g.items) {
+        const dec = it.step < 0.1 ? 2 : it.step < 1 ? 1 : 0;
+        const curV = Number(liveTuning[it.key] ?? DEFAULT_TUNING[it.key]);
+        const defV = Number(DEFAULT_TUNING[it.key]);
+        const changed = Math.abs(curV - defV) > 1e-4;
+        tRows.push(`
+          <tr>
+            <td>${g.icon} ${g.label}</td>
+            <td><code>${it.key}</code></td>
+            <td>${it.label}</td>
+            <td class="num" style="${changed ? 'color:#58ffa8;' : ''}">${curV.toFixed(dec)}${changed ? ' (已调)' : ''}</td>
+            <td>${defV.toFixed(dec)}</td>
+            <td>${it.min} ~ ${it.max} (步进 ${it.step})</td>
+          </tr>
+        `);
+      }
+    }
+    document.getElementById('tuning-tbody').innerHTML = tRows.join('');
+  </script>
+</body>
+</html>
