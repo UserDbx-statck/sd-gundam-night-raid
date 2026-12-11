@@ -18,7 +18,7 @@ import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js?v=boss1';
-import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
+import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose, getMeleeWeightClass } from './melee-poses.js?v=sword1';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
@@ -209,6 +209,7 @@ let projectiles = [];
 let missiles = [];
 let drones = [];
 let slashes = [];
+let hitCrosses = [];   // Razor-sharp anime X-cross slash flashes at exact melee blade impact points!
 let swordWaves = [];   // Flying 3D elemental sword-qi crescent waves & ground-splitting fissures!
 let arcBolts = [];     // Crisp 3D jagged lightning arcs leaping along lightning slashes, waves & impacts!
 let afterimages = [];  // Translucent 3D holographic mecha afterimages (Flash-Step & Execution!)
@@ -638,7 +639,7 @@ function loadLabyrinthRoom(roomId) {
 
   // Keep player & allies, clear previous room enemies
   mechs = mechs.filter((m) => m.team === 'player');
-  fireZones = [];
+  fireZones = []; hitCrosses = [];
   if (player) {
     player.alive = true;
     player.x = -16; player.z = 26; player.y = 0.9;
@@ -696,7 +697,7 @@ function initBattle(clearField = true, startPhase = 1) {
   lab.modules = { weapon: 0, propulsion: 0, defense: 0, firecontrol: 0 };
   lab.chips = new Set();
 
-  mechs = []; fireZones = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
+  mechs = []; fireZones = []; hitCrosses = []; waveRespawnT = 0; hitstop = 0; hitstopJitter = 0; slowMo = 0; cam.zoomPunch = 0;
   mission.elapsed = 0;
   mission.kills = 0;
   mission.executions = 0;
@@ -1294,7 +1295,18 @@ function damageMech(target, dmg, attacker, opts = {}) {
     }
   }
 
-  // Directional Velocity-Stretched Ricochet Sparks + 3D Tumbling Armor Plate Shards (clean & crisp!)
+  // Directional Velocity-Stretched Ricochet Sparks + Razor-Sharp Anime Hit-Cross Flash on Melee Blade Contact!
+  if (isMelee && !opts.isBurnDot) {
+    const cYaw = attacker ? attacker.aimYaw : Math.random() * 6.28;
+    hitCrosses.push({
+      x: hitX, y: hitY, z: hitZ,
+      yaw: cYaw,
+      size: isExecution ? 3.8 : isHeavy ? 2.85 : 2.1,
+      col: sparkCol,
+      life: isExecution ? 0.24 : 0.16,
+      maxLife: isExecution ? 0.24 : 0.16,
+    });
+  }
   const sparkCount = isExecution ? 20 : shieldBroken ? 16 : isMelee ? 10 : isHeavy ? 9 : 4;
   spawnSparks(hitX, hitY, hitZ, sparkCount, sparkCol, isExecution ? 30 : isMelee ? 24 : 18, true, dirX, dirZ);
 
@@ -1821,22 +1833,25 @@ function findStaggerExecutionTarget(shooter, locked) {
 }
 
 function getMeleeWeaponProfile(wpnId) {
-  if (wpnId === 'long_saber') {
-    return { spdMul: 0.88, hitstopMul: 1.32, waveSpeedMul: 1.15, waveWidthMul: 1.38, waveRangeMul: 1.32 };
+  if (wpnId === 'winged_greatsword' || wpnId === 'crimson') {
+    // Heavy Greatsword / Halberd: weighty deliberate cleave, huge stagger & sweeping blade trail!
+    return { weightClass: 'heavy', spdMul: 0.84, hitstopMul: 1.48, staggerMul: 1.28, waveSpeedMul: 1.05, waveWidthMul: 1.48, waveRangeMul: 1.26, trailLife: 0.25, afterimage: false };
   }
-  if (wpnId === 'crimson') {
-    return { spdMul: 0.90, hitstopMul: 1.25, waveSpeedMul: 1.10, waveWidthMul: 1.26, waveRangeMul: 1.22 };
+  if (wpnId === 'long_saber') {
+    // Rapid Anime Odachi / Iaido Blade: blazing fast whip-cuts, sleek afterimages & long energy wave!
+    return { weightClass: 'light', spdMul: 1.16, hitstopMul: 1.05, staggerMul: 1.02, waveSpeedMul: 1.20, waveWidthMul: 1.24, waveRangeMul: 1.32, trailLife: 0.17, afterimage: true };
   }
   if (wpnId === 'saber_04' || wpnId === 'saber_03') {
-    return { spdMul: 0.97, hitstopMul: 1.10, waveSpeedMul: 1.04, waveWidthMul: 1.14, waveRangeMul: 1.10 };
+    return { weightClass: 'light', spdMul: 1.18, hitstopMul: 1.00, staggerMul: 1.00, waveSpeedMul: 1.08, waveWidthMul: 1.12, waveRangeMul: 1.10, trailLife: 0.16, afterimage: true };
   }
-  return { spdMul: 1.08, hitstopMul: 0.92, waveSpeedMul: 1.0, waveWidthMul: 0.96, waveRangeMul: 1.0 };
+  return { weightClass: 'light', spdMul: 1.22, hitstopMul: 0.92, staggerMul: 0.96, waveSpeedMul: 1.0, waveWidthMul: 0.98, waveRangeMul: 1.0, trailLife: 0.15, afterimage: true };
 }
 
 function spawnAfterimage(m, tint = null, life = 0.28) {
   if (!m || !modularReady) return;
+  const wClass = getMeleeWeightClass(m.activeWpnId, SD_WEAPON_CATALOG[m.activeWpnId]?.family);
   const pose = m.meleeT > 0
-    ? evalMeleePose(m.meleeMove, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
+    ? evalMeleePose(m.meleeMove, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1), wClass)
     : null;
   const elId = m.loadout?.build?.element || 'none';
   const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
@@ -2138,6 +2153,22 @@ function triggerMelee(shooter, target, forcedMove = null) {
   shooter.meleeDur = (meta.dur * (tuning.meleeSpeedMul ?? 1.32)) / (moveId === 'execution' ? 1 : wProf.spdMul);
   shooter.meleeT = shooter.meleeDur;
   shooter.meleeCancelAt = Math.max(tuning.meleeCancelAt ?? 0.78, meta.cancelAt);
+  // Light Saber / Odachi rapid sword-dance leaves a crisp 3D afterimage on combo 3/4/5 & dash_flash!
+  if (wProf.afterimage && (moveId === 'combo_3' || moveId === 'combo_4' || moveId === 'combo_5' || moveId === 'dash_flash')) {
+    spawnAfterimage(shooter, elCfg.slashCol || [0.45, 1.95, 2.85], 0.28);
+  }
+  // Heavy Greatsword overhead slam (combo_5 / air_plunge) shatters the basalt ground with scorch crack & debris!
+  if (wProf.weightClass === 'heavy' && (moveId === 'combo_5' || moveId === 'air_plunge')) {
+    const gx = shooter.x + fx * 3.4, gz = shooter.z + fz * 3.4;
+    const gy = sampleGroundHeight(gx, gz, shooter.y);
+    setTimeout(() => {
+      if (!shooter || !shooter.alive) return;
+      if (gy < 0.5) engine.stampScorchBlast(gx, gz, 3.2, 0.82);
+      spawnArmorDebris(gx, gy + 0.35, gz, 10, [0.18, 0.20, 0.24], fx * 8, fz * 8, 18);
+      spawnShockwave(gx, gy + 0.25, gz, 8.5, 0.022, elCfg.slashCol || [2.8, 1.55, 0.42], 0.28, false);
+      addShake(0.65);
+    }, Math.round(shooter.meleeDur * 440));
+  }
   shooter.meleeWindowT = 1.05;
   if (moveId === 'combo_5') shooter.meleeRecoverCd = 0.46;
   else if (moveId === 'dash_flash') shooter.meleeRecoverCd = 0.24;
@@ -4351,6 +4382,14 @@ function stepSimulation(dt) {
     }
   }
   for (let i = slashes.length - 1; i >= 0; i--) { slashes[i].life -= dt; if (slashes[i].life <= 0) slashes.splice(i, 1); }
+  for (let i = hitCrosses.length - 1; i >= 0; i--) { hitCrosses[i].life -= dt; if (hitCrosses[i].life <= 0) hitCrosses.splice(i, 1); }
+  for (const m of mechs) {
+    if (!m.bladeTrail || !m.bladeTrail.length) continue;
+    for (let i = m.bladeTrail.length - 1; i >= 0; i--) {
+      m.bladeTrail[i].life -= dt;
+      if (m.bladeTrail[i].life <= 0) m.bladeTrail.splice(i, 1);
+    }
+  }
   for (let i = arcBolts.length - 1; i >= 0; i--) { arcBolts[i].life -= dt; if (arcBolts[i].life <= 0) arcBolts.splice(i, 1); }
   for (let i = afterimages.length - 1; i >= 0; i--) { afterimages[i].life -= dt; if (afterimages[i].life <= 0) afterimages.splice(i, 1); }
   // Step Flying 3D Elemental Sword-Qi Waves (5th-hit Ground Fissure Wave & Iaido Flying Crescent Wave!)
@@ -4743,8 +4782,10 @@ function drawMechGLB(m) {
     ? (0.14 * clamp(spd / 12, 0, 1) + Math.sin(time * 3.4 + (m.id || 0)) * 0.038)
     : 0;
 
+  const mWpnSpec = SD_WEAPON_CATALOG[m.activeWpnId];
+  const meleeWeight = getMeleeWeightClass(m.activeWpnId, mWpnSpec?.family);
   const meleePose = m.meleeT > 0
-    ? evalMeleePose(m.meleeMove, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1))
+    ? evalMeleePose(m.meleeMove, clamp(1 - m.meleeT / Math.max(0.01, m.meleeDur), 0, 1), meleeWeight)
     : m.iaidoCharging
       ? evalIaidoChargePose(m.iaidoCharge, time)
       : null;
@@ -4986,8 +5027,38 @@ function drawMechGLB(m) {
   if (!m.handMat) m.handMat = new Float32Array(16);
   m.handMat.set(_cdHandMat);
 
-  // Record exact 3D world muzzle coordinate from active SD weapon manifest!
+  // REAL-TIME 3D SWORD-BLADE RIBBON SAMPLER (tears glowing energy directly off the moving 3D sword edge!)
   const wSpec = SD_WEAPON_CATALOG[activeWpnId];
+  const isSwordSwinging = (wSpec && (wSpec.family === 'saber' || wSpec.family === 'halberd')) &&
+    (m.meleeT > 0 || m.bossAct === 'bg_blink_iaido' || m.bossAct === 'bg_double_iaido' || m.bossAct === 'parry_cleave');
+  if (isSwordSwinging) {
+    const scZ = m.loadout?.colors?.weapon?.scale ? m.loadout.colors.weapon.scale[2] : 1.0;
+    const tipZ = (wSpec.tipZ || 2.8) * scZ;
+    const bPt = xformLocalPt(_cdHandMat, 0, 0, 0.28 * scZ);
+    const tPt = xformLocalPt(_cdHandMat, 0, 0, tipZ * 1.05);
+    if (!m.bladeTrail) m.bladeTrail = [];
+    const last = m.bladeTrail[m.bladeTrail.length - 1];
+    const moved = !last || Math.hypot(tPt[0] - last.tip[0], tPt[1] - last.tip[1], tPt[2] - last.tip[2]) > 0.16;
+    if (moved) {
+      const elId = b?.element || 'none';
+      const elCfg = WEAPON_ELEMENTS[elId] || WEAPON_ELEMENTS.none;
+      const wProf = getMeleeWeaponProfile(activeWpnId);
+      const col = m.bossType === 'phoenix'
+        ? [3.3, 0.95, 0.20]
+        : m.bossType === 'blackgold'
+          ? [3.1, 2.2, 0.42]
+          : (elCfg.slashCol || [0.35, 2.1, 3.2]);
+      const tLife = wProf.trailLife || 0.18;
+      m.bladeTrail.push({ base: bPt, tip: tPt, life: tLife, maxLife: tLife, col });
+      if (m.bladeTrail.length > 26) m.bladeTrail.shift();
+      // Razor micro-sparks tearing off the fast-moving blade tip!
+      if (last && Math.hypot(tPt[0] - last.tip[0], tPt[1] - last.tip[1], tPt[2] - last.tip[2]) > 0.65 && Math.random() < 0.55) {
+        spawnSparks(tPt[0], tPt[1], tPt[2], 2, col, 12, true);
+      }
+    }
+  }
+
+  // Record exact 3D world muzzle coordinate from active SD weapon manifest!
   if (wSpec && wSpec.muzzleLocal) {
     const ml = wSpec.muzzleLocal;
     m.muzzlePos = xformLocalPt(_cdHandMat, ml[0], ml[1], ml[2]);
@@ -5664,6 +5735,40 @@ function render() {
     const k = bm.life / bm.maxLife;
     pushBeamQuad(bm.x0, bm.y0, bm.z0, bm.x1, bm.y1, bm.z1, bm.width * (0.6 + 0.6 * k), 3.2, 0.32, 0.18, k * 0.95);
     pushBeamQuad(bm.x0, bm.y0 + 0.04, bm.z0, bm.x1, bm.y1 + 0.04, bm.z1, bm.width * 0.38 * k, 3.2, 2.7, 2.1, k);
+  }
+  // REAL-TIME 3D SWORD-BLADE SWEPT RIBBON TRAILS (directly attached to moving sword base->tip!)
+  for (const m of mechs) {
+    if (!m.bladeTrail || m.bladeTrail.length < 2) continue;
+    const pts = m.bladeTrail;
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1], p1 = pts[i];
+      if (Math.hypot(p1.tip[0] - p0.tip[0], p1.tip[1] - p0.tip[1], p1.tip[2] - p0.tip[2]) > 6.5) continue;
+      const k = clamp(p1.life / Math.max(0.01, p1.maxLife), 0, 1);
+      const aOuter = k * k * 0.78;
+      engine.fxQuad(
+        p0.base, p1.base, p1.tip, p0.tip,
+        p1.col[0], p1.col[1], p1.col[2], aOuter
+      );
+      const m0 = [p0.base[0] * 0.28 + p0.tip[0] * 0.72, p0.base[1] * 0.28 + p0.tip[1] * 0.72, p0.base[2] * 0.28 + p0.tip[2] * 0.72];
+      const m1 = [p1.base[0] * 0.28 + p1.tip[0] * 0.72, p1.base[1] * 0.28 + p1.tip[1] * 0.72, p1.base[2] * 0.28 + p1.tip[2] * 0.72];
+      engine.fxQuad(m0, m1, p1.tip, p0.tip, 3.4, 3.2, 3.0, k * 0.92);
+    }
+  }
+  // RAZOR-SHARP ANIME DIRECTIONAL HIT-CROSS FLASHES (× impact glint at exact melee blade contact!)
+  for (const hc of hitCrosses) {
+    const k = clamp(hc.life / Math.max(0.01, hc.maxLife), 0, 1);
+    const ext = hc.size * (0.65 + (1 - k) * 0.75);
+    const w = 0.16 * k;
+    const fx = Math.sin(hc.yaw), fz = Math.cos(hc.yaw);
+    const rx = Math.cos(hc.yaw), rz = -Math.sin(hc.yaw);
+    const ax0 = hc.x - rx * ext * 0.75 - fx * 0.2, ay0 = hc.y + ext * 0.65, az0 = hc.z - rz * ext * 0.75 - fz * 0.2;
+    const ax1 = hc.x + rx * ext * 0.75 + fx * 0.2, ay1 = hc.y - ext * 0.65, az1 = hc.z + rz * ext * 0.75 + fz * 0.2;
+    pushBeamQuad(ax0, ay0, az0, ax1, ay1, az1, w * 2.2, hc.col[0], hc.col[1], hc.col[2], k * 0.85);
+    pushBeamQuad(ax0, ay0, az0, ax1, ay1, az1, w * 0.75, 3.6, 3.5, 3.4, k);
+    const bx0 = hc.x - rx * ext * 0.55, by0 = hc.y - ext * 0.50, bz0 = hc.z - rz * ext * 0.55;
+    const bx1 = hc.x + rx * ext * 0.55, by1 = hc.y + ext * 0.50, bz1 = hc.z + rz * ext * 0.55;
+    pushBeamQuad(bx0, by0, bz0, bx1, by1, bz1, w * 1.6, hc.col[0], hc.col[1], hc.col[2], k * 0.75);
+    pushBeamQuad(bx0, by0, bz0, bx1, by1, bz1, w * 0.55, 3.6, 3.5, 3.4, k * 0.95);
   }
   // 3D Jagged Lightning Arcs leaping along lightning melee slashes, sword-qi waves & chained impacts!
   for (const bt of arcBolts) {

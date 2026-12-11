@@ -58,7 +58,51 @@ export function evalIaidoChargePose(chargeProgress, timeSec = 0) {
   };
 }
 
-export function evalMeleePose(moveId, rawU) {
+export function getMeleeWeightClass(wpnId, family = '') {
+  if (wpnId === 'winged_greatsword' || wpnId === 'crimson' || family === 'halberd') return 'heavy';
+  return 'light';
+}
+
+export function evalMeleePose(moveId, rawU, weightClass = 'light') {
+  const u0 = clamp(rawU, 0, 1);
+  // Explosive Snap-Slash Time Warping:
+  // - 'light' (Odachi / Beam Saber): razor-short anticipation -> 2-frame whip cut -> crisp Zanshin hold!
+  // - 'heavy' (Winged Greatsword / Halberd): weighty pullback hold -> devastating cleave -> deep stance follow-through!
+  let u = u0;
+  if (moveId !== 'execution') {
+    if (weightClass === 'heavy') {
+      if (u0 < 0.30) u = (u0 / 0.30) * 0.22;
+      else if (u0 < 0.54) u = 0.22 + ((u0 - 0.30) / 0.24) * 0.42;
+      else u = 0.64 + ((u0 - 0.54) / 0.46) * 0.36;
+    } else {
+      if (u0 < 0.14) u = (u0 / 0.14) * 0.20;
+      else if (u0 < 0.34) u = 0.20 + ((u0 - 0.14) / 0.20) * 0.46;
+      else u = 0.66 + ((u0 - 0.34) / 0.66) * 0.34;
+    }
+  }
+  const p = evalMeleePoseCore(moveId, u);
+  if (!p) return p;
+  if (weightClass === 'heavy') {
+    // Exaggerated greatsword torque, wider sweeping arc & heavier planted stance!
+    p.torsoYaw = (p.torsoYaw || 0) * 1.18;
+    p.armPitch = (p.armPitch || 0) * 1.15;
+    p.armYaw = (p.armYaw || 0) * 1.14;
+    p.bodyPitch = (p.bodyPitch || 0) * 1.12;
+    p.yOff = (p.yOff || 0) - 0.05;
+    p.kneeAngWpn = (p.kneeAngWpn || 0.3) + 0.09;
+    p.kneeAngShd = (p.kneeAngShd || 0.3) + 0.09;
+    p.legSplay = (p.legSplay || 0.12) + 0.05;
+  } else {
+    // Razor-sharp saber/odachi wrist flick, forward dash lean & flared wings!
+    p.wristYaw = (p.wristYaw || 0) * 1.24;
+    p.wristPitch = (p.wristPitch || 0) * 1.18;
+    p.bodyPitch = (p.bodyPitch || 0) + 0.05;
+    p.wingBoost = (p.wingBoost || 0) + 0.18;
+  }
+  return p;
+}
+
+function evalMeleePoseCore(moveId, rawU) {
   const u = clamp(rawU, 0, 1);
 
   // ── ① 掠影突刺 (Shadow-Skim Piercing Thrust) ──────────────────────────────
