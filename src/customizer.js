@@ -6,7 +6,7 @@ import {
   mat4Create, mat4Identity, mat4Multiply, mat4Perspective, mat4LookAt,
   mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ, clamp,
 } from './math.js';
-import { createGLEngine } from './gl-engine.js';
+import { createGLEngine } from './gl-engine.js?v=tex1';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=clean1';
+} from './custom-loadout.js?v=tex1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -106,6 +106,14 @@ const PRESETS = {
   },
   full_titan: {
     build: { head: 'titan', plumes: 'titan', torso: 'titan', pelvis: 'titan', pauldrons: 'titan', arms: 'titan', legs: 'titan', boots: 'titan', backpack: 'titan', wings: 'titan', shield: 'titan', weapon: 'titan_gatling', rifleId: 'titan_gatling', cannonId: 'cannon_04', meleeId: 'long_saber', element: 'fire' },
+    uniformPaint: null,
+  },
+  full_phoenix: {
+    build: { head: 'phoenix', plumes: 'phoenix', torso: 'phoenix', pelvis: 'phoenix', pauldrons: 'phoenix', arms: 'phoenix', legs: 'phoenix', boots: 'phoenix', backpack: 'phoenix', wings: 'phoenix', shield: 'phoenix', weapon: 'winged_greatsword', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'winged_greatsword', element: 'fire' },
+    uniformPaint: null,
+  },
+  full_blackgold: {
+    build: { head: 'blackgold', plumes: 'blackgold', torso: 'blackgold', pelvis: 'blackgold', pauldrons: 'blackgold', arms: 'blackgold', legs: 'blackgold', boots: 'blackgold', backpack: 'blackgold', wings: 'blackgold', shield: 'blackgold', weapon: 'long_saber', rifleId: 'rifle_04', cannonId: 'shadow_sniper', meleeId: 'long_saber', element: 'none' },
     uniformPaint: null,
   },
 };
@@ -895,10 +903,10 @@ if (_labParams.get('lab') === '1') {
   if (lp) lp.style.display = 'none';
   if (rp) rp.style.display = 'none';
   const kitParam = _labParams.get('kit');
-  const presetMap = { shadow: 'full_shadow', winged: 'full_winged', titan: 'full_titan', white_sd: 'white_base', crimson: 'full_crimson' };
+  const presetMap = { shadow: 'full_shadow', winged: 'full_winged', titan: 'full_titan', phoenix: 'full_phoenix', blackgold: 'full_blackgold', white_sd: 'white_base', crimson: 'full_crimson' };
   if (kitParam && presetMap[kitParam]) applyPreset(presetMap[kitParam]);
   // Keep 360° silhouette clean without bulky back holstered weapons clipping the wings/fortress pods!
-  if (kitParam === 'winged' || kitParam === 'titan') state.showHolsters = false;
+  if (kitParam === 'winged' || kitParam === 'titan' || kitParam === 'phoenix' || kitParam === 'blackgold') state.showHolsters = false;
   const poseParam = _labParams.get('pose');
   if (poseParam) {
     state.pose = poseParam;
@@ -928,7 +936,7 @@ if (_labParams.get('lab') === '1') {
       applyRarity(curLabRarity);
     } else if (msg.type === 'set_kit' && presetMap[msg.kit]) {
       applyPreset(presetMap[msg.kit]);
-      state.showHolsters = (msg.kit !== 'winged' && msg.kit !== 'titan');
+      state.showHolsters = !['winged', 'titan', 'phoenix', 'blackgold'].includes(msg.kit);
       applyRarity(curLabRarity);
     } else if (msg.type === 'set_rarity' && msg.rarity) {
       applyRarity(msg.rarity);

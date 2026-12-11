@@ -101,9 +101,9 @@ function readAccessor(gltf, binBuffer, accIdx) {
   return out;
 }
 
-// Upload interleaved 15-float PBR vertex buffer:
-// loc 0: pos(3), loc 1: norm(3), loc 2: linearAlbedo(3), loc 3: pbrParams(3: metallic, roughness, emissive), loc 4: smoothNorm(3)
-function uploadPBRBucket(gl, floatArr, idxArr) {
+// Upload interleaved 17-float PBR vertex buffer:
+// loc 0: pos(3), loc 1: norm(3), loc 2: linearAlbedo(3), loc 3: pbrParams(3: metallic, roughness, emissive), loc 4: smoothNorm(3), loc 5: uv(2)
+function uploadPBRBucket(gl, floatArr, idxArr, baseTex = null) {
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
   const ebo = gl.createBuffer();
@@ -113,14 +113,15 @@ function uploadPBRBucket(gl, floatArr, idxArr) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxArr, gl.STATIC_DRAW);
 
-  const stride = 15 * 4;
+  const stride = 17 * 4;
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
   gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
   gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, 36);
   gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 48);
+  gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 2, gl.FLOAT, false, stride, 60);
   gl.bindVertexArray(null);
-  return { vao, vbo, ebo, indexCount: idxArr.length, tris: Math.floor(idxArr.length / 3) };
+  return { vao, vbo, ebo, indexCount: idxArr.length, tris: Math.floor(idxArr.length / 3), baseTex };
 }
 
 /**
@@ -147,6 +148,33 @@ export async function loadGLB(gl, url, opts = {}) {
   const binOffset = 20 + jsonLen;
   const binLen = dv.getUint32(binOffset, true);
   const binBuffer = buf.slice(binOffset + 8, binOffset + 8 + binLen);
+
+  // Decode any embedded GLB image textures (e.g. baked concept enamel PNG atlases) into WebGL 2 RGBA8 textures!
+  const glTextures = [];
+  if (gltf.images && gltf.images.length > 0) {
+    for (const img of gltf.images) {
+      let tex = null;
+      if (img.bufferView !== undefined) {
+        try {
+          const bv = gltf.bufferViews[img.bufferView];
+          const bytes = new Uint8Array(binBuffer, bv.byteOffset || 0, bv.byteLength);
+          const blob = new Blob([bytes], { type: img.mimeType || 'image/png' });
+          const bmp = await createImageBitmap(blob);
+          tex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+          bmp.close?.();
+        } catch { tex = null; }
+      }
+      glTextures.push(tex);
+    }
+  }
 
   const classify = opts.classify || (() => 'all');
   const mapMaterial = opts.mapMaterial || null;
@@ -203,10 +231,11 @@ export async function loadGLB(gl, url, opts = {}) {
 
   for (const [key, c] of counts.entries()) {
     const b = getBucket(key);
-    b.vArr = new Float32Array(c.v * 15);
+    b.vArr = new Float32Array(c.v * 17);
     b.iArr = new Uint32Array(c.i);
     b.vPtr = 0;
     b.iPtr = 0;
+    b.baseTex = null;
   }
 
   // Track smooth welded normals per part prefix (e.g. `head`, `torso`, `wpn`) so inverted-hull cartoon ink outlines have ZERO hard-edge cracks!
@@ -224,10 +253,17 @@ export async function loadGLB(gl, url, opts = {}) {
     const prim = t.prim;
     const pos = readAccessor(gltf, binBuffer, prim.attributes.POSITION);
     const norm = prim.attributes.NORMAL !== undefined ? readAccessor(gltf, binBuffer, prim.attributes.NORMAL) : null;
+    const uv = prim.attributes.TEXCOORD_0 !== undefined ? readAccessor(gltf, binBuffer, prim.attributes.TEXCOORD_0) : null;
     const idx = prim.indices !== undefined ? readAccessor(gltf, binBuffer, prim.indices) : null;
 
     const mat = prim.material !== undefined ? gltf.materials[prim.material] : {};
     const pbr = mat.pbrMetallicRoughness || {};
+    if (!b.baseTex && pbr.baseColorTexture !== undefined && gltf.textures) {
+      const tDef = gltf.textures[pbr.baseColorTexture.index];
+      if (tDef && tDef.source !== undefined && glTextures[tDef.source]) {
+        b.baseTex = glTextures[tDef.source];
+      }
+    }
     let col = pbr.baseColorFactor ? [...pbr.baseColorFactor] : [0.7, 0.7, 0.7, 1];
     let met = pbr.metallicFactor !== undefined ? pbr.metallicFactor : 0.5;
     let rough = pbr.roughnessFactor !== undefined ? pbr.roughnessFactor : 0.35;
@@ -249,7 +285,7 @@ export async function loadGLB(gl, url, opts = {}) {
 
     const m = t.worldMat;
     const nm = normalMat3(m);
-    const baseVertex = b.vPtr / 15;
+    const baseVertex = b.vPtr / 17;
     const vCount = pos.length / 3;
     const vArr = b.vArr;
     const accMap = getPartAccum(t.bucketKey);
@@ -288,7 +324,9 @@ export async function loadGLB(gl, url, opts = {}) {
       vArr[o + 6] = col[0]; vArr[o + 7] = col[1]; vArr[o + 8] = col[2];
       vArr[o + 9] = met; vArr[o + 10] = rough; vArr[o + 11] = em;
       vArr[o + 12] = nx; vArr[o + 13] = ny; vArr[o + 14] = nz;
-      b.vPtr += 15;
+      vArr[o + 15] = uv ? uv[i * 2] : 0;
+      vArr[o + 16] = uv ? uv[i * 2 + 1] : 0;
+      b.vPtr += 17;
     }
 
     const iArr = b.iArr;
@@ -309,7 +347,7 @@ export async function loadGLB(gl, url, opts = {}) {
     // Write normalized welded smooth normals into loc 4 (offsets +12..+14) for seamless cartoon outlines
     const accMap = getPartAccum(key);
     const vArr = b.vArr;
-    for (let o = 0; o < vArr.length; o += 15) {
+    for (let o = 0; o < vArr.length; o += 17) {
       const pk = `${Math.round(vArr[o] * 1000)},${Math.round(vArr[o + 1] * 1000)},${Math.round(vArr[o + 2] * 1000)}`;
       const sum = accMap.get(pk);
       if (sum) {
@@ -321,7 +359,7 @@ export async function loadGLB(gl, url, opts = {}) {
         }
       }
     }
-    const gpu = uploadPBRBucket(gl, b.vArr, b.iArr);
+    const gpu = uploadPBRBucket(gl, b.vArr, b.iArr, b.baseTex);
     groups[key] = gpu;
     totalTris += gpu.tris;
   }

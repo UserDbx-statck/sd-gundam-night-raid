@@ -174,6 +174,7 @@ layout(location=1) in vec3 aNorm;
 layout(location=2) in vec3 aCol;
 layout(location=3) in vec3 aPbr; // x=metallic, y=roughness, z=emissive
 layout(location=4) in vec3 aSmoothNorm; // welded smooth normal for watertight 3D cartoon black outlines
+layout(location=5) in vec2 aUV;
 
 uniform mat4 uVP;
 uniform mat4 uModel;
@@ -184,6 +185,7 @@ out vec3 vWorldPos;
 out vec3 vNorm;
 out vec3 vCol;
 out vec3 vPbr;
+out vec2 vUV;
 
 void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
@@ -199,6 +201,7 @@ void main() {
   vNorm = wn;
   vCol = aCol;
   vPbr = aPbr;
+  vUV = aUV;
   gl_Position = uVP * wp;
 }
 `;
@@ -209,8 +212,11 @@ in vec3 vWorldPos;
 in vec3 vNorm;
 in vec3 vCol;
 in vec3 vPbr;
+in vec2 vUV;
 
 uniform vec3 uCamPos;
+uniform sampler2D uBaseTex;
+uniform float uHasBaseTex;
 uniform vec3 uTint;
 uniform vec4 uColorReplace; // rgb = target linear color, a = replace mix (0 = original)
 uniform vec3 uPbrOverride;  // x = metallic (or 1.0 = anime cel in flat mode), y = roughness, z = override mix (>1.5 = flat/anime)
@@ -279,7 +285,8 @@ void main() {
     return;
   }
 
-  vec3 albedo = vCol * uTint; // Linear RGB directly from glTF 2.0
+  vec3 texCol = uHasBaseTex > 0.5 ? pow(texture(uBaseTex, vUV).rgb, vec3(2.2)) : vec3(1.0);
+  vec3 albedo = vCol * texCol * uTint; // Linear RGB directly from glTF 2.0 + embedded enamel texture!
   bool isFlatSolid = uPbrOverride.z > 1.5;
   if (uColorReplace.a > 0.001) {
     if (isFlatSolid) {
@@ -1825,6 +1832,12 @@ export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
     if (pbrProg.u.uEmissiveBoost !== undefined) gl.uniform1f(pbrProg.u.uEmissiveBoost, emissiveBoost);
     gl.uniform1f(pbrProg.u.uFlash, flash);
     gl.uniform1f(pbrProg.u.uAlpha, alpha);
+    if (pbrProg.u.uBaseTex !== undefined) {
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, bucket.baseTex || null);
+      gl.uniform1i(pbrProg.u.uBaseTex, 4);
+      if (pbrProg.u.uHasBaseTex !== undefined) gl.uniform1f(pbrProg.u.uHasBaseTex, bucket.baseTex ? 1.0 : 0.0);
+    }
 
     // GLB materials are double-sided; support translucent dash ghosts seamlessly!
     gl.disable(gl.CULL_FACE);

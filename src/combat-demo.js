@@ -12,7 +12,7 @@ import {
   mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ,
   projectPoint, clamp, wrapAngle,
 } from './math.js';
-import { createGLEngine } from './gl-engine.js';
+import { createGLEngine } from './gl-engine.js?v=tex1';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
@@ -23,7 +23,7 @@ import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLoca
 import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=clean1';
+} from './custom-loadout.js?v=tex1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=leg1';
 
@@ -5664,6 +5664,22 @@ window.addEventListener('message', (ev) => {
         weapon: 'titan_gatling', rifleId: 'titan_gatling', cannonId: 'cannon_04', meleeId: 'long_saber',
         element: 'fire', droneMode: 'missile_pod', finish: 'cel_ink',
       };
+    } else if (k === 'phoenix') {
+      nextBuild = {
+        head: 'phoenix', plumes: 'phoenix', torso: 'phoenix', pelvis: 'phoenix',
+        pauldrons: 'phoenix', arms: 'phoenix', legs: 'phoenix', boots: 'phoenix',
+        backpack: 'phoenix', wings: 'phoenix', shield: 'phoenix',
+        weapon: 'winged_greatsword', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'winged_greatsword',
+        element: 'fire', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
+    } else if (k === 'blackgold') {
+      nextBuild = {
+        head: 'blackgold', plumes: 'blackgold', torso: 'blackgold', pelvis: 'blackgold',
+        pauldrons: 'blackgold', arms: 'blackgold', legs: 'blackgold', boots: 'blackgold',
+        backpack: 'blackgold', wings: 'blackgold', shield: 'blackgold',
+        weapon: 'long_saber', rifleId: 'rifle_04', cannonId: 'shadow_sniper', meleeId: 'long_saber',
+        element: 'none', droneMode: 'missile_pod', finish: 'cel_ink',
+      };
     } else if (k === 'crimson') {
       nextBuild = {
         head: 'crimson', plumes: 'crimson', torso: 'crimson', pelvis: 'crimson',
@@ -5696,8 +5712,8 @@ window.addEventListener('message', (ev) => {
     if (nextBuild.cannonId) hqRenderer.ensureWeaponLoaded(nextBuild.cannonId);
     if (nextBuild.meleeId) hqRenderer.ensureWeaponLoaded(nextBuild.meleeId);
     addPopup(player.x, player.y + 4.0, player.z,
-      k === 'titan' ? '🛡 重装堡垒 · 六管加特林' : k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
-      k === 'titan' ? '#ffbe42' : k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
+      k === 'phoenix' ? '🔥 星焰凤凰·精修概念版' : k === 'blackgold' ? '🖤 黑金悬臂翼·精修概念版' : k === 'titan' ? '🛡 重装堡垒 · 六管加特林' : k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
+      k === 'phoenix' ? '#ff8858' : k === 'blackgold' ? '#fde047' : k === 'titan' ? '#ffbe42' : k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
   } else if (msg.type === 'set_rarity' && msg.rarity && player) {
     applyLabRarityScale(msg.rarity, true);
   } else if (msg.type === 'preview_shadow_demo' && player) {
