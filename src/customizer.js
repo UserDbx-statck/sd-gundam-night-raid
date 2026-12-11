@@ -18,7 +18,7 @@ import {
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=tex1';
+} from './custom-loadout.js?v=perf1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);

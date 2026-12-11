@@ -313,7 +313,8 @@ export async function loadGLB(gl, url, opts = {}) {
         nx /= nl; ny /= nl; nz /= nl;
       }
 
-      const pk = `${Math.round(wx * 1000)},${Math.round(wy * 1000)},${Math.round(wz * 1000)}`;
+      const ix = Math.round(wx * 500), iy = Math.round(wy * 500), iz = Math.round(wz * 500);
+      const pk = ((ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)) | 0;
       let sum = accMap.get(pk);
       if (!sum) { sum = [nx, ny, nz]; accMap.set(pk, sum); }
       else { sum[0] += nx; sum[1] += ny; sum[2] += nz; }
@@ -348,7 +349,8 @@ export async function loadGLB(gl, url, opts = {}) {
     const accMap = getPartAccum(key);
     const vArr = b.vArr;
     for (let o = 0; o < vArr.length; o += 17) {
-      const pk = `${Math.round(vArr[o] * 1000)},${Math.round(vArr[o + 1] * 1000)},${Math.round(vArr[o + 2] * 1000)}`;
+      const ix = Math.round(vArr[o] * 500), iy = Math.round(vArr[o + 1] * 500), iz = Math.round(vArr[o + 2] * 500);
+      const pk = ((ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)) | 0;
       const sum = accMap.get(pk);
       if (sum) {
         const l = Math.hypot(sum[0], sum[1], sum[2]);

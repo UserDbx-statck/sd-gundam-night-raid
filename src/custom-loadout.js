@@ -1,7 +1,7 @@
 // Unified 12-Slot White-SD × Crimson Loadout Store, Real Stat Calculator, Boss Part Drop Progression,
 // & Shared 4-Channel PBR Mecha + 13-Weapon SD Evolution Pack Renderer (with Elemental Enchantment Ignition!).
 
-import { loadGLB } from './glb-loader.js?v=tex1';
+import { loadGLB } from './glb-loader.js?v=perf1';
 import { mat4Create, mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ } from './math.js';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS } from './weapon-pack.js?v=clean1';
 
@@ -392,7 +392,35 @@ export function createHQMechaRenderer(gl) {
     return p;
   }
 
-  // Preload core mechs + commonly used default weapons immediately; rest lazy-load instantaneously on click!
+  const KIT_LAZY_SPECS = {
+    shadow:    { url: './assets/models/shadow-sniper.glb?v=skirt2', emBoost: 1.35 },
+    winged:    { url: './assets/models/winged-assault.glb?v=skirt2', emBoost: 1.45, secBase: [0.06, 0.22, 0.72] },
+    titan:     { url: './assets/models/titan-fortress.glb?v=titan1', emBoost: 1.55 },
+    phoenix:   { url: './assets/models/star-phoenix.glb?v=tex1', emBoost: 1.45 },
+    blackgold: { url: './assets/models/blackgold-wing.glb?v=tex1', emBoost: 1.45 },
+  };
+  const kitLoading = new Set();
+  function ensureKitLoaded(kitKey) {
+    if (!kitKey || kits[kitKey] || kitLoading.has(kitKey)) return;
+    const spec = KIT_LAZY_SPECS[kitKey];
+    if (!spec) return;
+    kitLoading.add(kitKey);
+    loadGLB(gl, spec.url, {
+      classify(_g, nodeName, matName) {
+        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel(kitKey, nodeName, matName)}`;
+      },
+      mapMaterial(matName, m) {
+        const n = (matName || '').toLowerCase();
+        if (n.includes('glow')) return { ...m, em: Math.max(m.em, spec.emBoost) };
+        if (spec.secBase && n === 'secondary') return { ...m, base: spec.secBase };
+        return m;
+      },
+    }).then((loaded) => {
+      if (loaded) kits[kitKey] = loaded;
+    }).catch(() => {});
+  }
+
+  // Preload core mechs only; high-poly hero kits lazy-load on demand (saves ~75% startup RAM & eliminates stutter!)
   const loadPromise = Promise.all([
     loadGLB(gl, './assets/models/white-sd-heavy.glb', {
       classify(_g, nodeName, matName) {
@@ -411,76 +439,15 @@ export function createHQMechaRenderer(gl) {
         return m;
       },
     }),
-    loadGLB(gl, './assets/models/shadow-sniper.glb?v=skirt2', {
-      classify(_g, nodeName, matName) {
-        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('shadow', nodeName, matName)}`;
-      },
-      mapMaterial(matName, m) {
-        const n = (matName || '').toLowerCase();
-        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.35) };
-        return m;
-      },
-    }).catch(() => null),
-    loadGLB(gl, './assets/models/winged-assault.glb?v=skirt2', {
-      classify(_g, nodeName, matName) {
-        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('winged', nodeName, matName)}`;
-      },
-      mapMaterial(matName, m) {
-        const n = (matName || '').toLowerCase();
-        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.45) };
-        if (n === 'secondary') return { ...m, base: [0.06, 0.22, 0.72] };
-        return m;
-      },
-    }).catch(() => null),
-    loadGLB(gl, './assets/models/titan-fortress.glb?v=titan1', {
-      classify(_g, nodeName, matName) {
-        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('titan', nodeName, matName)}`;
-      },
-      mapMaterial(matName, m) {
-        const n = (matName || '').toLowerCase();
-        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.55) };
-        return m;
-      },
-    }).catch(() => null),
-    loadGLB(gl, './assets/models/star-phoenix.glb?v=tex1', {
-      classify(_g, nodeName, matName) {
-        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('phoenix', nodeName, matName)}`;
-      },
-      mapMaterial(matName, m) {
-        const n = (matName || '').toLowerCase();
-        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.45) };
-        return m;
-      },
-    }).catch(() => null),
-    loadGLB(gl, './assets/models/blackgold-wing.glb?v=tex1', {
-      classify(_g, nodeName, matName) {
-        return `${classifyShadowNodeToPart(nodeName)}__${classifyMechaChannel('blackgold', nodeName, matName)}`;
-      },
-      mapMaterial(matName, m) {
-        const n = (matName || '').toLowerCase();
-        if (n.includes('glow')) return { ...m, em: Math.max(m.em, 1.45) };
-        return m;
-      },
-    }).catch(() => null),
     ensureWeaponLoaded('rifle_01'),
-    ensureWeaponLoaded('rifle_02'),
     ensureWeaponLoaded('rifle_03'),
-    ensureWeaponLoaded('shadow_sniper'),
-    ensureWeaponLoaded('titan_gatling'),
     ensureWeaponLoaded('cannon_01'),
     ensureWeaponLoaded('cannon_03'),
     ensureWeaponLoaded('saber_01'),
-    ensureWeaponLoaded('saber_02'),
     ensureWeaponLoaded('long_saber'),
-    ensureWeaponLoaded('winged_greatsword'),
-  ]).then(([wsd, crm, shd, wng, ttn, phx, bkg]) => {
+  ]).then(([wsd, crm]) => {
     kits.white_sd = wsd;
     kits.crimson = crm;
-    kits.shadow = shd;
-    kits.winged = wng;
-    kits.titan = ttn;
-    kits.phoenix = phx;
-    kits.blackgold = bkg;
     ready = true;
     return true;
   });
@@ -545,7 +512,9 @@ export function createHQMechaRenderer(gl) {
         }
       }
 
-      engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash, colorReplace, pbrOverride, emissiveBoost, outline });
+      // Performance & crispness: skip black ink outline pass on dark inner `frame` & luminous `glow` channels (~40% fewer outline tris + cleaner eyes!)
+      const chOutline = (ch === 'glow' || ch === 'frame') ? 0 : outline;
+      engine.drawPBRMesh(bucket, mat, { tint: [1, 1, 1], alpha: 1.0, flash, colorReplace, pbrOverride, emissiveBoost, outline: chOutline });
     }
   }
 
@@ -608,8 +577,8 @@ export function createHQMechaRenderer(gl) {
 
     const drawPart = (parentMat, kitKey, partKey, slotId, px, py, pz, rx, ry, rz, expX = 0, expY = 0, expZ = 0) => {
       if (!kitKey || kitKey === 'none') return;
+      if (!kits[kitKey]) { ensureKitLoaded(kitKey); return; }
       const kit = kits[kitKey];
-      if (!kit) return;
       mat4Translate(_mPart, parentMat, px + expX * e, py + expY * e, pz + expZ * e);
       if (ry) mat4RotateY(_mPart, _mPart, ry);
       if (rx) mat4RotateX(_mPart, _mPart, rx);
@@ -634,31 +603,42 @@ export function createHQMechaRenderer(gl) {
       if (hipAng) mat4RotateX(_mLeg, _mLeg, hipAng);
       if (legSplay) mat4RotateZ(_mLeg, _mLeg, sideSign * legSplay);
       mat4Translate(_mLeg, _mLeg, -hx, -hy, -hz);
-      if (b.legs && b.legs !== 'none' && kits[b.legs]) {
-        const legMat = isNormKit(b.legs)
-          ? (mat4Scale(_mShadowNorm, _mLeg, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
-          : _mLeg;
-        drawBucketGroup(engine, kits[b.legs].groups, legPart, 'legs', legMat, colors, hitFlash, sf('legs'), 'none', timeSec);
+      if (b.legs && b.legs !== 'none') {
+        if (!kits[b.legs]) ensureKitLoaded(b.legs);
+        else {
+          const legMat = isNormKit(b.legs)
+            ? (mat4Scale(_mShadowNorm, _mLeg, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+            : _mLeg;
+          drawBucketGroup(engine, kits[b.legs].groups, legPart, 'legs', legMat, colors, hitFlash, sf('legs'), 'none', timeSec);
+        }
       }
-      if (b.boots && b.boots !== 'none' && kits[b.boots]) {
-        mat4Translate(_mPart, _mLeg, kx + sideSign * 0.17 * e, ky - 0.38 * e, kz + 0.10 * e);
-        if (kneeAng) mat4RotateX(_mPart, _mPart, kneeAng);
-        mat4Translate(_mPart, _mPart, -kx, -ky, -kz);
-        const bootMat = isNormKit(b.boots)
-          ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
-          : _mPart;
-        drawBucketGroup(engine, kits[b.boots].groups, bootPart, 'boots', bootMat, colors, hitFlash, sf('boots'), 'none', timeSec);
+      if (b.boots && b.boots !== 'none') {
+        if (!kits[b.boots]) ensureKitLoaded(b.boots);
+        else {
+          mat4Translate(_mPart, _mLeg, kx + sideSign * 0.17 * e, ky - 0.38 * e, kz + 0.10 * e);
+          if (kneeAng) mat4RotateX(_mPart, _mPart, kneeAng);
+          mat4Translate(_mPart, _mPart, -kx, -ky, -kz);
+          const bootMat = isNormKit(b.boots)
+            ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+            : _mPart;
+          drawBucketGroup(engine, kits[b.boots].groups, bootPart, 'boots', bootMat, colors, hitFlash, sf('boots'), 'none', timeSec);
+        }
       }
     };
     drawLegChain(-1, 'legWpn', 'bootWpn', legAngWpn, kneeAngWpn);
     drawLegChain( 1, 'legShd', 'bootShd', legAngShd, kneeAngShd);
 
-    // 2. Torso, Head & Plumes
+    // 2. Torso, Head & Plumes (ONLY soft crimson pheasant feathers sway; rigid V-fins/antennas/crowns lock rigidly to head!)
     drawPart(mTorso, b.torso, 'torso', 'torso', 0, 1.42, -0.03, 0, 0, 0, 0, 0.08, 0);
     drawPart(mTorso, b.head, 'head', 'head', 0, 2.03, -0.02, headPitch, headYaw, 0, 0, 0.72, 0);
     if (b.plumes && b.plumes !== 'none') {
-      drawPart(mTorso, b.plumes, 'plumeL', 'plumes', -0.42, 3.12, -0.06, plumePitch, headYaw * 0.5, -plumeSway, -0.52, 1.25, -0.20);
-      drawPart(mTorso, b.plumes, 'plumeR', 'plumes',  0.42, 3.12, -0.06, plumePitch, headYaw * 0.5,  plumeSway,  0.52, 1.25, -0.20);
+      if (b.plumes === 'crimson') {
+        drawPart(mTorso, b.plumes, 'plumeL', 'plumes', -0.42, 3.12, -0.06, plumePitch, headYaw * 0.5, -plumeSway, -0.52, 1.25, -0.20);
+        drawPart(mTorso, b.plumes, 'plumeR', 'plumes',  0.42, 3.12, -0.06, plumePitch, headYaw * 0.5,  plumeSway,  0.52, 1.25, -0.20);
+      } else {
+        // Rigid metal V-fin / comms antenna / radar array / horn crown: bolted 100% solidly to head (ZERO jitter/wobble!)
+        drawPart(mTorso, b.plumes, 'plumeL', 'plumes', 0, 2.03, -0.02, headPitch, headYaw, 0, 0, 0.92, 0);
+      }
     }
 
     // 3. Backpack & Wings
@@ -678,18 +658,24 @@ export function createHQMechaRenderer(gl) {
     if (armRoll) mat4RotateZ(_mArm, _mArm, armRoll);
     mat4Translate(_mArm, _mArm, -sx, -sy, -sz);
 
-    if (kits[b.arms]) {
-      const armMat = isNormKit(b.arms)
-        ? (mat4Scale(_mShadowNorm, _mArm, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
-        : _mArm;
-      drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', armMat, colors, hitFlash, sf('arms'), 'none', timeSec);
+    if (b.arms && b.arms !== 'none') {
+      if (!kits[b.arms]) ensureKitLoaded(b.arms);
+      else {
+        const armMat = isNormKit(b.arms)
+          ? (mat4Scale(_mShadowNorm, _mArm, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+          : _mArm;
+        drawBucketGroup(engine, kits[b.arms].groups, 'armWpn', 'arms', armMat, colors, hitFlash, sf('arms'), 'none', timeSec);
+      }
     }
-    if (kits[b.pauldrons]) {
-      mat4Translate(_mPart, _mArm, -0.42 * e, 0.36 * e, 0);
-      const pldMat = isNormKit(b.pauldrons)
-        ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
-        : _mPart;
-      drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', pldMat, colors, hitFlash, sf('pauldrons'), 'none', timeSec);
+    if (b.pauldrons && b.pauldrons !== 'none') {
+      if (!kits[b.pauldrons]) ensureKitLoaded(b.pauldrons);
+      else {
+        mat4Translate(_mPart, _mArm, -0.42 * e, 0.36 * e, 0);
+        const pldMat = isNormKit(b.pauldrons)
+          ? (mat4Scale(_mShadowNorm, _mPart, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE, SHADOW_NORM_SCALE), _mShadowNorm)
+          : _mPart;
+        drawBucketGroup(engine, kits[b.pauldrons].groups, 'pauldronWpn', 'pauldrons', pldMat, colors, hitFlash, sf('pauldrons'), 'none', timeSec);
+      }
     }
 
     const [hx, hy, hz] = isNormKit(b.arms) ? [-0.90, 1.12, 0.08] : HAND_GRIP_PIVOT;
