@@ -58,7 +58,7 @@
 </head>
 <body>
   <div id="stage">
-    <iframe id="game-frame" src="./combat-demo.html?lab=1&trailer=1&v=trailer1"></iframe>
+    <iframe id="game-frame" src="./combat-demo.html?lab=1&trailer=1&v=trailer2"></iframe>
   </div>
 
   <div id="title-overlay">
@@ -226,31 +226,37 @@
 
       rafId = requestAnimationFrame(drawCompositorFrame);
 
-      // ── ACT 1 (03.0s - 10.2s): Shadow Sniper Stealth Dash + Sniper Shot + Rapid Odachi 3-Hit Ribbon Combo ──
+      // ── ACT 1 (03.0s - 10.2s): Shadow Sniper Close-Up 28° Stealth + Sniper -> Low EXVS Odachi 3-Hit Ribbon Combo ──
       at(2800, () => { setOverlay('none'); });
-      at(3100, () => { post({ type: 'preview_shadow_demo' }); });
-      at(6400, () => { post({ type: 'set_camera', mode: 'side38' }); });
+      at(3100, () => {
+        post({ type: 'set_camera', mode: 'close28' });
+        post({ type: 'preview_shadow_demo' });
+      });
+      at(6400, () => { post({ type: 'set_camera', mode: 'exvs' }); });
       at(6700, () => { post({ type: 'trailer_melee_combo' }); });
 
-      // ── ACT 2 (10.2s - 19.2s): Star Phoenix 13-Feather Homing Fan + Double Snap-Turn Dive + 34m Solar Corona ──
+      // ── ACT 2 (10.2s - 19.2s): Star Phoenix Close-Up 28° 13-Feather Fan -> Low EXVS Chase Dive -> Wide 34m Solar Corona ──
       at(10200, () => {
         post({ type: 'set_boss_pilot', enabled: true });
         post({ type: 'set_boss_type', bossType: 'phoenix' });
-        post({ type: 'set_camera', mode: 'side38' });
+        post({ type: 'set_camera', mode: 'close28' });
       });
       at(10700, () => { post({ type: 'trigger_boss_move', move: 'phoenix_fan' }); });
-      at(12400, () => { post({ type: 'trigger_boss_move', move: 'phoenix_dive' }); });
-      at(15800, () => { post({ type: 'trigger_boss_move', move: 'phoenix_corona_charge' }); });
+      at(12300, () => { post({ type: 'set_camera', mode: 'exvs' }); });
+      at(12500, () => { post({ type: 'trigger_boss_move', move: 'phoenix_dive' }); });
+      at(15700, () => { post({ type: 'set_camera', mode: 'side38' }); });
+      at(15900, () => { post({ type: 'trigger_boss_move', move: 'phoenix_corona_charge' }); });
 
-      // ── ACT 3 (19.2s - 27.6s): BlackGold Cantilever Wing Animated Blink Iaido + 3D Cover-Blocked Sweep Beam ──
+      // ── ACT 3 (19.2s - 27.6s): BlackGold Wing Close-Up 28° Animated Blink Iaido -> Low EXVS 3D Sweeping Laser ──
       at(19200, () => {
         post({ type: 'set_boss_type', bossType: 'blackgold' });
-        post({ type: 'set_camera', mode: 'side38' });
+        post({ type: 'set_camera', mode: 'close28' });
       });
       at(19800, () => { post({ type: 'trigger_boss_move', move: 'bg_double_iaido' }); });
+      at(23300, () => { post({ type: 'set_camera', mode: 'exvs' }); });
       at(23600, () => { post({ type: 'trigger_boss_move', move: 'bg_sweep_beam' }); });
 
-      // ── ACT 4 (27.6s - 33.0s): Finale Slow-Motion Triple-Cross Phantom Execution ──
+      // ── ACT 4 (27.6s - 33.0s): Finale Low-Angle 28° Slow-Motion Triple-Cross Phantom Execution ──
       at(27600, () => {
         post({ type: 'set_boss_pilot', enabled: false });
         post({ type: 'set_boss_type', bossType: 'phoenix' });

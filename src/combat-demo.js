@@ -633,7 +633,7 @@ function loadLabyrinthRoom(roomId) {
   arcBolts = []; afterimages = []; bossBeams = []; echoStrikes = [];
   smokes = []; fireballs = []; sparks = []; debris = []; rings = []; shockwaves = []; popups = []; wreckages = [];
 
-  MESAS = room.mesas.map((m) => ({ ...m }));
+  MESAS = isTrailerMode ? [] : room.mesas.map((m) => ({ ...m }));
   barrels = (room.barrels || []).map((b) => ({
     id: nextId++, x: b.x, y: sampleGroundHeight(b.x, b.z, 10), z: b.z, hp: 35, alive: true,
   }));
@@ -3152,11 +3152,12 @@ function applyBossPilotArena(bType) {
   player.boost = 150; player.maxBoost = 150;
   player.heldSlot = 'melee'; player.weaponSlot = 'melee';
   player.activeWpnId = bLoadout.build.weapon || bLoadout.build.meleeId;
-  player.x = -18; player.z = 18; player.y = sampleGroundHeight(-18, 18, 4) + 0.9;
+  const px = isTrailerMode ? -10 : -18, pz = isTrailerMode ? 10 : 18;
+  player.x = px; player.z = pz; player.y = sampleGroundHeight(px, pz, 4) + 0.9;
 
-  // Replace arena enemies with a single Immortal Training Dummy 26m away!
+  // Replace arena enemies with a single Immortal Training Dummy!
   mechs = mechs.filter((m) => m.team === 'player');
-  const dx = 8, dz = -6;
+  const dx = isTrailerMode ? 6 : 8, dz = isTrailerMode ? -4 : -6;
   const dy = sampleGroundHeight(dx, dz, 4) + 0.9;
   const dummy = makeMech({
     team: 'enemy', name: 'IMMORTAL DUMMY // 不死木桩靶机', role: 'grunt',
