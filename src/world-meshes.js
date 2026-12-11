@@ -389,6 +389,26 @@ export function createWorldMeshes(gl) {
     return mb.upload(gl);
   }
 
+  function buildPhoenixFeather() {
+    const mb = new MeshBuilder();
+    const hotCore = [3.6, 2.8, 1.3];
+    const goldMid = [3.4, 1.55, 0.28];
+    const crimEdge = [3.1, 0.42, 0.14];
+    // Central blazing molten-gold feather quill/spear
+    mb.addCylinder(0, 0,  0.55, 0.11, 0.015, 1.45, 6, hotCore, 1.0, 'z');
+    mb.addCylinder(0, 0, -0.55, 0.02, 0.11, 0.95, 6, goldMid, 1.0, 'z');
+    // Swept twin crimson-gold energy feather vanes (angled diamond silhouette!)
+    mb.addBox(-0.22, 0,  0.08, 0.38, 0.04, 1.18, crimEdge, 1.0);
+    mb.addBox( 0.22, 0,  0.08, 0.38, 0.04, 1.18, crimEdge, 1.0);
+    mb.addBox(-0.14, 0,  0.48, 0.24, 0.05, 0.72, goldMid, 1.0);
+    mb.addBox( 0.14, 0,  0.48, 0.24, 0.05, 0.72, goldMid, 1.0);
+    mb.addBox(-0.34, 0, -0.22, 0.24, 0.035, 0.68, crimEdge, 1.0);
+    mb.addBox( 0.34, 0, -0.22, 0.24, 0.035, 0.68, crimEdge, 1.0);
+    // Vertical dorsal crest for 3D silhouette from top-down 44° camera!
+    mb.addBox(0, 0.12, 0.12, 0.05, 0.24, 1.25, goldMid, 1.0);
+    return mb.upload(gl);
+  }
+
   return {
     playerHelipad: buildHelipad(true),
     rivalHelipad: buildHelipad(false),
@@ -425,5 +445,6 @@ export function createWorldMeshes(gl) {
     rifleBullet: buildRifleBullet(),
     cannonShell: buildCannonShell(),
     tacticalMissile: buildTacticalMissile(),
+    phoenixFeather: buildPhoenixFeather(),
   };
 }

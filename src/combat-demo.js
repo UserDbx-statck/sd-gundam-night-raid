@@ -15,7 +15,7 @@ import {
 import { createGLEngine } from './gl-engine.js?v=tex1';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
-import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
+import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js?v=boss1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
@@ -3058,8 +3058,8 @@ function triggerBossSkill(m, target, mv) {
     m.bossActDur = 1.35; m.bossActT = 1.35;
     m.bossActYaw = aim;
     m.bossActTy = target ? (target.y + 0.6) : (m.y + 0.6);
-    m.diveLeft = 0; m.sweepHitCd = 0;
-    addPopup(m.x, m.y + 3.4, m.z, '🔥 3D烈焰俯冲 + 5.5m火柱!', '#ff7842', true);
+    m.diveLeft = 0; m.sweepHitCd = 0; m.wingTrailL = []; m.wingTrailR = [];
+    addPopup(m.x, m.y + 3.4, m.z, '🔥 3D烈焰俯冲 + 5.5m螺旋火柱!', '#ff7842', true);
   } else if (mv === 'phoenix_rain') {
     m.bossAct = 'phoenix_rain';
     m.bossActDur = 1.45; m.bossActT = 1.45; m.sweepHitCd = 0.05;
@@ -3247,12 +3247,12 @@ function stepBossAct(m, dt, target, foes) {
         const dist = Math.max(6, Math.hypot(tx - m.x, tz - m.z));
         const vy = clamp(((ty - (m.y + 1.4)) / dist) * spd, -28, 24);
         projectiles.push({
-          kind: 'he', team: m.team, owner: m,
+          kind: 'phoenix_feather', team: m.team, owner: m,
           x: m.x + Math.sin(ang) * 2.0, y: m.y + 1.4, z: m.z + Math.cos(ang) * 2.0,
           vx: Math.sin(ang) * spd, vy, vz: Math.cos(ang) * spd,
-          dmg: 44, stagger: 28, radius: 0.85, element: 'fire',
-          homingTarget: target, homingT: 0.95, homingRate: 3.4,
-          col: [3.2, 1.05, 0.22], life: 2.4, trail: [],
+          dmg: 44, stagger: 28, radius: 0.95, splashR: 2.4, element: 'fire',
+          homingTarget: target, homingT: 0.95, homingRate: 3.4, spin: Math.random() * 6.28,
+          col: [3.4, 1.15, 0.22], life: 2.4, trail: [],
         });
       }
       audio.heavyCannon();
@@ -3281,11 +3281,20 @@ function stepBossAct(m, dt, target, foes) {
       const diveTargetY = Math.max(gY + 1.8, m.bossActTy || (gY + 1.8));
       m.y += (diveTargetY - m.y) * Math.min(1, dt * 11);
       m.pitch = 0.62;
+      // Record twin wingtip plasma fire ribbons during blazing Phoenix dive!
+      if (!m.wingTrailL) m.wingTrailL = [];
+      if (!m.wingTrailR) m.wingTrailR = [];
+      const rxW = Math.cos(m.bossActYaw), rzW = -Math.sin(m.bossActYaw);
+      m.wingTrailL.push({ x: m.x - rxW * 2.4, y: m.y + 1.5, z: m.z - rzW * 2.4, w: 0.48 });
+      m.wingTrailR.push({ x: m.x + rxW * 2.4, y: m.y + 1.5, z: m.z + rzW * 2.4, w: 0.48 });
+      if (m.wingTrailL.length > 16) m.wingTrailL.shift();
+      if (m.wingTrailR.length > 16) m.wingTrailR.shift();
       m.sweepHitCd = (m.sweepHitCd || 0) - dt;
       if (m.sweepHitCd <= 0) {
         m.sweepHitCd = 0.12;
         spawnFireZone(m.x, m.z, 4.8, 5.5, m, 5.5);
-        spawnSparks(m.x, m.y, m.z, 7, [3.2, 1.15, 0.22], 16, true);
+        pushFireball(m.x, m.y + 0.8, m.z, -fx * 5, 1.8, -fz * 5, 2.2, 2.8, 1.0, 0.55, 0.25, 0.42);
+        spawnSparks(m.x, m.y, m.z, 8, [3.4, 1.35, 0.25], 18, true);
         for (const f of foes) {
           if (Math.hypot(f.x - m.x, f.z - m.z) < 4.8 + f.radius && Math.abs(f.y - m.y) < 4.2) {
             damageMech(f, 110, m, { kx: fx * 30, kz: fz * 30, staggerDmg: 65, isHeavy: true, weaponKind: 'melee', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
@@ -3325,7 +3334,9 @@ function stepBossAct(m, dt, target, foes) {
       addShake(1.45);
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * Math.PI * 2;
-        spawnFireZone(m.x + Math.cos(a) * 9.5, m.z + Math.sin(a) * 9.5, 5.2, 5.5, m, 5.8);
+        const fxP = m.x + Math.cos(a) * 9.5, fzP = m.z + Math.sin(a) * 9.5;
+        spawnFireZone(fxP, fzP, 5.2, 5.5, m, 5.8);
+        pushFireball(fxP, gY + 1.4, fzP, Math.cos(a) * 4, 4.2, Math.sin(a) * 4, 3.6, 4.5, 1.0, 0.58, 0.22, 0.68);
       }
       for (const f of foes) {
         const d = Math.hypot(f.x - m.x, f.z - m.z);
@@ -3351,11 +3362,11 @@ function stepBossAct(m, dt, target, foes) {
       const dx = tx - m.x, dy = ty - (m.y + 2.0), dz = tz - m.z;
       const d = Math.hypot(dx, dy, dz) || 1;
       projectiles.push({
-        kind: 'he', team: m.team, owner: m,
+        kind: 'phoenix_feather', team: m.team, owner: m,
         x: m.x, y: m.y + 2.0, z: m.z,
         vx: (dx / d) * 52, vy: (dy / d) * 52, vz: (dz / d) * 52,
-        dmg: 52, stagger: 36, radius: 1.05, element: 'fire',
-        homingTarget: target, homingT: 0.45, homingRate: 2.2,
+        dmg: 52, stagger: 36, radius: 1.05, splashR: 2.8, element: 'fire',
+        homingTarget: target, homingT: 0.45, homingRate: 2.2, spin: Math.random() * 6.28,
         col: [3.4, 0.95, 0.20], life: 1.8, trail: [],
       });
       spawnFireZone(tx, tz, 4.0, 4.5, m, 5.2);
@@ -3947,10 +3958,12 @@ function stepSimulation(dt) {
     }
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life -= dt;
     if (!p.trail) p.trail = [];
-    p.trail.push({ x: p.x, y: p.y, z: p.z, w: p.kind === 'he' ? 0.23 : 0.085 });
-    const maxPts = p.kind === 'he' ? 24 : 6;
+    p.trail.push({ x: p.x, y: p.y, z: p.z, w: p.kind === 'phoenix_feather' ? 0.34 : p.kind === 'he' ? 0.23 : 0.085 });
+    const maxPts = p.kind === 'phoenix_feather' ? 18 : p.kind === 'he' ? 24 : 6;
     if (p.trail.length > maxPts) p.trail.shift();
-    if (p.kind === 'he') {
+    if (p.kind === 'phoenix_feather') {
+      if (Math.random() < dt * 22) spawnSparks(p.x, p.y, p.z, 1, [3.5, 1.45, 0.28], 7, true);
+    } else if (p.kind === 'he') {
       p.smokeT -= dt;
       if (p.smokeT <= 0) {
         p.smokeT = 0.055; // Subtle trailing wisp behind the smooth continuous ribbon (no dotted balls!)
@@ -3962,12 +3975,16 @@ function stepSimulation(dt) {
     let hit = false;
     const hitT = projectileHitsTerrain(p.x, p.y, p.z);
     if (hitT.hit) {
-      if (p.kind === 'he') {
-        spawnHardcoreExplosion(p.x, hitT.y + 0.3, p.z, false);
-        // Flying dark basalt rock & sand chunks on heavy cannon ground/rock impact!
-        spawnArmorDebris(p.x, hitT.y + 0.4, p.z, 8, [0.16, 0.17, 0.20], -p.vx * 0.05, -p.vz * 0.05, 19);
+      if (p.kind === 'he' || p.kind === 'phoenix_feather') {
+        if (p.kind === 'phoenix_feather') {
+          pushFireball(p.x, hitT.y + 0.5, p.z, 0, 2.2, 0, 2.2, 3.0, 1.0, 0.55, 0.20, 0.42);
+          spawnSparks(p.x, hitT.y + 0.4, p.z, 10, [3.5, 1.35, 0.22], 18, true);
+        } else {
+          spawnHardcoreExplosion(p.x, hitT.y + 0.3, p.z, false);
+          spawnArmorDebris(p.x, hitT.y + 0.4, p.z, 8, [0.16, 0.17, 0.20], -p.vx * 0.05, -p.vz * 0.05, 19);
+        }
         for (const e of getEnemiesOf(p.team)) {
-          if (Math.hypot(e.x - p.x, e.z - p.z) < p.splashR) {
+          if (Math.hypot(e.x - p.x, e.z - p.z) < (p.splashR || 2.5)) {
             damageMech(e, Math.round(p.dmg * 0.7), p.owner, { staggerDmg: 28, element: p.element, hitX: e.x, hitY: e.y + 1.0, hitZ: e.z });
           }
         }
@@ -4214,10 +4231,13 @@ function stepSimulation(dt) {
     if (fz.life <= 0) { fireZones.splice(i, 1); continue; }
     fz.fxT -= dt;
     if (fz.fxT <= 0) {
-      fz.fxT = 0.16;
-      const a = Math.random() * Math.PI * 2, rr = Math.random() * fz.r * 0.75;
-      pushSmoke(fz.x + Math.cos(a) * rr, fz.y + 0.35, fz.z + Math.sin(a) * rr, 0, 2.4, 0, 1.3, 1.5, 0.85, 0.32, 0.12, 0.36, 0.65);
-      spawnSparks(fz.x + Math.cos(a) * rr, fz.y + 0.3, fz.z + Math.sin(a) * rr, 1, [3.2, 1.15, 0.22], 9);
+      fz.fxT = 0.22;
+      const a = time * 4.5 + fz.x + Math.random() * 1.5;
+      const rr = fz.r * (0.18 + Math.random() * 0.42);
+      const px = fz.x + Math.cos(a) * rr, pz = fz.z + Math.sin(a) * rr;
+      // Rising AAA Blackbody Volumetric Fireballs climbing up the 5.5m flame vortex column!
+      pushFireball(px, fz.y + 0.45, pz, -Math.sin(a) * 2.4, 5.2 + Math.random() * 2.6, Math.cos(a) * 2.4, 1.55, 1.4, 1.0, 0.56, 0.22, 0.62);
+      spawnSparks(px, fz.y + 0.6 + Math.random() * 2.4, pz, 2, [3.5, 1.45, 0.25], 12, true);
     }
     fz.tickT -= dt;
     if (fz.tickT <= 0) {
@@ -5175,7 +5195,10 @@ function render() {
     mat4Translate(mPart, mPart, p.x, p.y, p.z);
     mat4RotateY(mPart, mPart, yaw);
     mat4RotateX(mPart, mPart, pitch);
-    if (p.kind === 'he' && worldMeshes.cannonShell) {
+    if (p.kind === 'phoenix_feather' && worldMeshes.phoenixFeather) {
+      mat4RotateZ(mPart, mPart, (p.spin || 0) + time * 7.5);
+      engine.drawMesh(worldMeshes.phoenixFeather, mPart, { outline: 0 });
+    } else if (p.kind === 'he' && worldMeshes.cannonShell) {
       engine.drawMesh(worldMeshes.cannonShell, mPart, { outline: 0.014 });
     } else if (worldMeshes.rifleBullet) {
       engine.drawMesh(worldMeshes.rifleBullet, mPart, { outline: 0 });
@@ -5316,7 +5339,11 @@ function render() {
   engine.fxReset();
   for (const p of projectiles) {
     if (p.kind === 'he') continue; // Heavy Cannon uses solid 3D warhead + continuous white smoke ribbon + warm halo!
-    if (p.trail && p.trail.length >= 2) {
+    if (p.kind === 'phoenix_feather' && p.trail && p.trail.length >= 2) {
+      // Blazing molten-gold -> crimson dual-layer Star-Phoenix feather ribbon wake!
+      pushRibbon(p.trail, 3.2, 0.68, 0.16, 0.86, 0.36);
+      pushRibbon(p.trail, 3.6, 2.45, 0.92, 0.94, 0.12);
+    } else if (p.trail && p.trail.length >= 2) {
       // Tapered razor-thin white-gold speed wake: sharp at bullet tail, fading to hair-thin zero at end!
       pushRibbon(p.trail, p.col[0] * 0.95, p.col[1] * 0.92, p.col[2] * 0.85, 0.78, 0.085);
     } else {
@@ -5496,25 +5523,85 @@ function render() {
           3.2, 2.25, 0.42, 0.65 * blink
         );
       }
+    } else if (m.bossAct === 'phoenix_dive') {
+      // STAR PHOENIX BLAZING DIVE SHOCK-CONE + TWIN WINGTIP PLASMA FIRE RIBBONS!
+      const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+      if (u >= 0.34) {
+        const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
+        const rx = Math.cos(m.bossActYaw), rz = -Math.sin(m.bossActYaw);
+        const tipX = m.x + fx * 3.4, tipY = m.y + 1.35, tipZ = m.z + fz * 3.4;
+        // 6 radial swept fiery shock-cone ribs enveloping Phoenix's supersonic dive!
+        for (let r = 0; r < 6; r++) {
+          const ang = (r / 6) * Math.PI * 2 + time * 14;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          const bx = m.x - fx * 3.2 + rx * ca * 2.5;
+          const by = m.y + 1.35 + sa * 2.1;
+          const bz = m.z - fz * 3.2 + rz * ca * 2.5;
+          pushBeamQuad(tipX, tipY, tipZ, bx, by, bz, 0.34, 3.3, 0.82, 0.16, 0.76);
+          pushBeamQuad(tipX, tipY, tipZ, bx, by, bz, 0.12, 3.6, 2.55, 0.95, 0.88);
+        }
+      }
+      if (m.wingTrailL && m.wingTrailL.length >= 2) {
+        pushRibbon(m.wingTrailL, 3.3, 0.75, 0.16, 0.85, 0.50);
+        pushRibbon(m.wingTrailL, 3.6, 2.4, 0.82, 0.90, 0.18);
+      }
+      if (m.wingTrailR && m.wingTrailR.length >= 2) {
+        pushRibbon(m.wingTrailR, 3.3, 0.75, 0.16, 0.85, 0.50);
+        pushRibbon(m.wingTrailR, 3.6, 2.4, 0.82, 0.90, 0.18);
+      }
+    } else if (m.bossAct === 'phoenix_corona_charge') {
+      // STAR PHOENIX 3D COUNTER-ROTATING SOLAR CORONA RINGS + 8 CONVERGING ENERGY STREAMS!
+      const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+      const cx = m.x, cy = m.y + 1.55, cz = m.z;
+      const rad1 = 4.2 - u * 1.1 + Math.sin(time * 18) * 0.25;
+      const rad2 = 5.4 - u * 1.4 + Math.cos(time * 15) * 0.28;
+      const segs = 24;
+      const ring1 = [], ring2 = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2 + time * 4.2;
+        const a2 = -(i / segs) * Math.PI * 2 - time * 3.1;
+        ring1.push({ x: cx + Math.cos(a) * rad1, y: cy + Math.sin(a) * rad1 * 0.48, z: cz + Math.sin(a) * rad1 * 0.88, w: 0.28 + u * 0.16 });
+        ring2.push({ x: cx + Math.cos(a2) * rad2 * 0.88, y: cy - Math.sin(a2) * rad2 * 0.52, z: cz + Math.sin(a2) * rad2, w: 0.24 + u * 0.14 });
+      }
+      pushRibbon(ring1, 3.5, 1.35, 0.22, 0.88, 0.34, true);
+      pushRibbon(ring1, 3.6, 2.85, 1.35, 0.95, 0.12, true);
+      pushRibbon(ring2, 3.2, 0.55, 0.16, 0.78, 0.28, true);
+      // 8 inward-streaming solar energy rays converging into the exposed weakpoint core!
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + time * 1.6;
+        const elev = ((k % 3) - 1) * 0.45;
+        const phase = (time * 2.8 + k * 0.37) % 1.0;
+        const rFar = 10.5 * (1 - phase * 0.72);
+        const rNear = Math.max(0.6, rFar - 3.6);
+        const x0 = cx + Math.cos(a) * Math.cos(elev) * rFar;
+        const y0 = cy + Math.sin(elev) * rFar;
+        const z0 = cz + Math.sin(a) * Math.cos(elev) * rFar;
+        const x1 = cx + Math.cos(a) * Math.cos(elev) * rNear;
+        const y1 = cy + Math.sin(elev) * rNear;
+        const z1 = cz + Math.sin(a) * Math.cos(elev) * rNear;
+        pushBeamQuad(x0, y0, z0, x1, y1, z1, 0.18, 3.5, 1.65, 0.35, 0.82 * (1 - phase * 0.4));
+      }
     }
   }
-  // STAR PHOENIX 5.5m TALL VERTICAL FLAME PILLARS rising out of burning fireZones (visual anti-air wall!)
+  // STAR PHOENIX 3D HELICAL SWIRLING FLAME VORTEX PILLARS (replaces flat quads with true 360° 3D spiral flame ribbons!)
   for (const fz of fireZones) {
     const fade = clamp(fz.life / Math.min(1.0, fz.maxLife), 0, 1);
-    const pH = (fz.pillarH || 5.5) * (0.85 + 0.15 * Math.sin(time * 16 + fz.x));
-    const wCol = fz.r * 0.46;
-    const rx = cam.right[0] * wCol, rz = cam.right[2] * wCol;
-    engine.fxQuad(
-      [fz.x - rx, fz.y + 0.1, fz.z - rz], [fz.x + rx, fz.y + 0.1, fz.z + rz],
-      [fz.x + rx * 0.55, fz.y + pH, fz.z + rz * 0.55], [fz.x - rx * 0.55, fz.y + pH, fz.z - rz * 0.55],
-      3.1, 0.72, 0.14, 0.36 * fade
-    );
-    const rxC = cam.right[0] * (wCol * 0.42), rzC = cam.right[2] * (wCol * 0.42);
-    engine.fxQuad(
-      [fz.x - rxC, fz.y + 0.1, fz.z - rzC], [fz.x + rxC, fz.y + 0.1, fz.z + rzC],
-      [fz.x + rxC * 0.4, fz.y + pH * 0.82, fz.z + rzC * 0.4], [fz.x - rxC * 0.4, fz.y + pH * 0.82, fz.z - rzC * 0.4],
-      3.4, 2.1, 0.52, 0.44 * fade
-    );
+    const pH = (fz.pillarH || 5.5) * (0.88 + 0.12 * Math.sin(time * 14 + fz.x));
+    const baseR = fz.r * 0.52;
+    const segs = 14;
+    const spiralA = [], spiralB = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const taper = (1 - t * 0.52) * Math.pow(Math.sin(t * Math.PI * 0.92 + 0.08), 0.55);
+      const r = baseR * (1 - t * 0.45);
+      const angA = t * Math.PI * 3.4 - time * 9.5 + fz.x;
+      const angB = angA + Math.PI;
+      const py = fz.y + 0.15 + t * pH;
+      spiralA.push({ x: fz.x + Math.cos(angA) * r, y: py, z: fz.z + Math.sin(angA) * r, w: 0.72 * taper });
+      spiralB.push({ x: fz.x + Math.cos(angB) * r * 0.65, y: py, z: fz.z + Math.sin(angB) * r * 0.65, w: 0.42 * taper });
+    }
+    pushRibbon(spiralA, 3.2, 0.65, 0.14, 0.76 * fade, 0.72, true);
+    pushRibbon(spiralB, 3.6, 2.05, 0.48, 0.84 * fade, 0.42, true);
   }
   for (const bm of bossBeams) {
     const k = bm.life / bm.maxLife;
