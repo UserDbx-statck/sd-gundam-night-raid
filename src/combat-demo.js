@@ -24,7 +24,7 @@ import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B,
   ENEMY_CRIMSON_BOSS_LOADOUT, ENEMY_PHOENIX_BOSS_LOADOUT, ENEMY_BLACKGOLD_BOSS_LOADOUT,
-} from './custom-loadout.js?v=boss1';
+} from './custom-loadout.js?v=shd_axis1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=leg1';
 
