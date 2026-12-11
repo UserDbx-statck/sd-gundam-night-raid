@@ -12,13 +12,13 @@ import { createSDAssets } from './sd-models.js';
 import { evalMeleeComboPose, evalWeaponSwapPose } from './melee-poses.js';
 import {
   SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt,
-} from './weapon-pack.js?v=parts50';
+} from './weapon-pack.js?v=clean1';
 import {
-  MODULAR_SLOTS, MODULAR_PART_STYLES, CHANNEL_KEYS, FINISH_PRESETS, WEAPON_RARITY_PRESETS,
+  MODULAR_SLOTS, CHANNEL_KEYS, FINISH_PRESETS, WEAPON_RARITY_PRESETS,
   makeEmptyColors, makeUniformColors, makeWingedHeroColors,
   loadSavedLoadout, saveLoadout, computeLoadoutStats,
   createHQMechaRenderer,
-} from './custom-loadout.js?v=parts50';
+} from './custom-loadout.js?v=clean1';
 
 const glCanvas = document.getElementById('gl');
 const engine = createGLEngine(glCanvas, 120, 120);
@@ -930,34 +930,6 @@ if (_labParams.get('lab') === '1') {
       applyPreset(presetMap[msg.kit]);
       state.showHolsters = (msg.kit !== 'winged' && msg.kit !== 'titan');
       applyRarity(curLabRarity);
-    } else if (msg.type === 'set_part_theme' && msg.styleId) {
-      const pk = `p_${msg.styleId}`;
-      const st = MODULAR_PART_STYLES.find((x) => x.id === msg.styleId);
-      state.build.head = pk; state.build.plumes = pk;
-      state.build.pauldrons = pk; state.build.backpack = pk;
-      state.build.wings = pk; state.build.shield = pk;
-      if (st?.wpnId) {
-        state.build.weapon = st.wpnId;
-        hqRenderer.ensureWeaponLoaded(st.wpnId);
-      }
-      state.colors = makeEmptyColors();
-      state.showHolsters = false;
-      if (curLabRarity) applyRarity(curLabRarity);
-    } else if (msg.type === 'random_part_mix') {
-      const pick = () => `p_${MODULAR_PART_STYLES[Math.floor(Math.random() * MODULAR_PART_STYLES.length)].id}`;
-      const pickBody = () => ['shadow', 'winged', 'titan'][Math.floor(Math.random() * 3)];
-      const bodyK = pickBody();
-      const headK = pick(), wingK = pick(), pldK = pick(), shdK = pick();
-      const wpnStyle = MODULAR_PART_STYLES[Math.floor(Math.random() * MODULAR_PART_STYLES.length)];
-      state.build = {
-        ...state.build,
-        torso: bodyK, pelvis: bodyK, arms: bodyK, legs: bodyK, boots: bodyK,
-        head: headK, plumes: headK, pauldrons: pldK, backpack: wingK, wings: wingK, shield: shdK,
-        weapon: wpnStyle.wpnId, element: 'none',
-      };
-      hqRenderer.ensureWeaponLoaded(wpnStyle.wpnId);
-      state.colors = makeEmptyColors();
-      state.showHolsters = false;
     } else if (msg.type === 'set_rarity' && msg.rarity) {
       applyRarity(msg.rarity);
     } else if (msg.type === 'preview_sniper_pose') {

@@ -173,26 +173,7 @@
         <button class="s-btn shadow" id="act-shadow-demo">👻 隐身+狙击</button>
       </div>
     </div>
-    <div class="kit-bar" style="border-bottom-color:rgba(255,190,66,0.22);">
-      <div class="bar-group">
-        <span class="lab-badge" style="color:#ffd86b;">🧩 50件单件库 (10风格即插即用)</span>
-        <select id="part-theme-sel" class="s-btn" style="padding:4px 8px;color:#8efcf0;border-color:rgba(56,242,216,0.55);">
-          <option value="">选择10套单件风格(头+肩+翼+盾+武)…</option>
-          <option value="oni_samurai">👹 鬼武修罗 (太刀)</option>
-          <option value="abyss_demon">😈 深渊魔神 (魔镰)</option>
-          <option value="valkyrie_halo">👼 圣殿女武神 (长枪)</option>
-          <option value="cyber_fox">🦊 赛博妖狐 (光刃)</option>
-          <option value="arctic_wolf">🐺 极地苍狼 (链锯剑)</option>
-          <option value="dragon_emperor">🐉 苍龙帝皇 (偃月刀)</option>
-          <option value="desert_nomad">🏜 废土游侠 (反器材狙)</option>
-          <option value="industrial_siege">⚙ 重工攻城 (破城重炮)</option>
-          <option value="stealth_mantis">🦗 暗夜螳螂 (双镰刃)</option>
-          <option value="solar_phoenix">🔥 烈阳凤凰 (太阳巨剑)</option>
-        </select>
-        <button class="s-btn gold" id="act-random-mix">🎲 一键50件随机混搭</button>
-      </div>
-    </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=parts50"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=clean1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -292,11 +273,11 @@
       if (mode === 'pose360') {
         btnViewToggle.textContent = '⚔ 返回实战演武场';
         btnViewToggle.classList.add('on');
-        iframe.src = `./customizer.html?lab=1&v=parts50&kit=${activeKit}&pose=${activeKit === 'shadow' ? 'sniper' : pose}&rarity=${activeRarity}`;
+        iframe.src = `./customizer.html?lab=1&v=clean1&kit=${activeKit}&pose=${activeKit === 'shadow' ? 'sniper' : pose}&rarity=${activeRarity}`;
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=parts50';
+        iframe.src = './combat-demo.html?lab=1&v=clean1';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
@@ -314,16 +295,6 @@
     document.querySelectorAll('[data-rarity]').forEach((btn) => {
       btn.onclick = () => selectRarity(btn.dataset.rarity);
     });
-    const partThemeSel = document.getElementById('part-theme-sel');
-    if (partThemeSel) {
-      partThemeSel.onchange = () => {
-        if (partThemeSel.value) post({ type: 'set_part_theme', styleId: partThemeSel.value });
-      };
-    }
-    const btnRandomMix = document.getElementById('act-random-mix');
-    if (btnRandomMix) {
-      btnRandomMix.onclick = () => post({ type: 'random_part_mix' });
-    }
 
     iframe.addEventListener('load', () => {
       post({ type: 'set_tuning', tuning: cfg });

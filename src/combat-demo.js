@@ -19,11 +19,11 @@ import { createWorldMeshes } from './world-meshes.js?v=ballistic1';
 import { loadGLB } from './glb-loader.js';
 import { drawCombatDemoHud } from './combat-demo-hud.js?v=sniper1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose } from './melee-poses.js';
-import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=parts50';
+import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
-  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS, MODULAR_PART_STYLES,
+  loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B, ENEMY_CRIMSON_BOSS_LOADOUT,
-} from './custom-loadout.js?v=parts50';
+} from './custom-loadout.js?v=clean1';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=leg1';
 
@@ -1577,7 +1577,7 @@ function fireSniper(shooter, target, chargeRatio = 0) {
     x: mx, y: my, z: mz, vx: fx * spd, vy: fy * spd, vz: fz * spd,
     len: isCharged ? 7.4 : 5.6, width: isCharged ? 0.19 : 0.14,
     dmg: sDmg, stagger: (isCharged ? 98 : 68) * (shooter.stats?.staggerMul || 1.0),
-    col: elId !== 'none' ? elCfg.beamCol : (isCharged ? [0.65, 3.1, 2.9] : [0.30, 2.6, 2.5]),
+    col: elId !== 'none' ? (elCfg.projCol || elCfg.heavyCol || [0.35, 2.6, 2.5]) : (isCharged ? [0.65, 3.1, 2.9] : [0.30, 2.6, 2.5]),
     isCharged, pierced: new Set(), life: 2.2, smokeT: 0,
   });
   if (shooter.isPlayer) {
@@ -5698,42 +5698,6 @@ window.addEventListener('message', (ev) => {
     addPopup(player.x, player.y + 4.0, player.z,
       k === 'titan' ? '🛡 重装堡垒 · 六管加特林' : k === 'winged' ? '🪽 光翼强袭·宽翼高模' : k === 'shadow' ? '🎯 暗影狙击·外八高模' : k === 'crimson' ? '🔥 赤曜机神' : k === 'white_sd' ? '🛡 白甲素体' : '⚙ 换装台配置',
       k === 'titan' ? '#ffbe42' : k === 'winged' ? '#7ed8ff' : k === 'shadow' ? '#68ffea' : '#ffe498', true);
-  } else if (msg.type === 'set_part_theme' && msg.styleId && player) {
-    const pk = `p_${msg.styleId}`;
-    const st = MODULAR_PART_STYLES.find((x) => x.id === msg.styleId);
-    const b = { ...(player.loadout?.build || {}), head: pk, plumes: pk, pauldrons: pk, backpack: pk, wings: pk, shield: pk };
-    if (st?.wpnId) {
-      const fam = SD_WEAPON_CATALOG[st.wpnId]?.family;
-      b.weapon = st.wpnId;
-      if (fam === 'sniper' || fam === 'cannon') { b.cannonId = st.wpnId; player.heldSlot = 'cannon'; }
-      else if (fam === 'rifle') { b.rifleId = st.wpnId; player.heldSlot = 'rifle'; }
-      else { b.meleeId = st.wpnId; player.heldSlot = 'melee'; }
-      player.weaponSlot = player.heldSlot;
-      player.activeWpnId = st.wpnId;
-      hqRenderer.ensureWeaponLoaded(st.wpnId);
-    }
-    player.loadout = { build: b, colors: {} };
-    addPopup(player.x, player.y + 4.1, player.z, `🧩 单件套装: ${st?.name || msg.styleId}`, '#7ef4ff', true);
-  } else if (msg.type === 'random_part_mix' && player) {
-    const pick = () => `p_${MODULAR_PART_STYLES[Math.floor(Math.random() * MODULAR_PART_STYLES.length)].id}`;
-    const bodyK = ['shadow', 'winged', 'titan'][Math.floor(Math.random() * 3)];
-    const headK = pick(), wingK = pick(), pldK = pick(), shdK = pick();
-    const wpnStyle = MODULAR_PART_STYLES[Math.floor(Math.random() * MODULAR_PART_STYLES.length)];
-    const fam = SD_WEAPON_CATALOG[wpnStyle.wpnId]?.family;
-    const b = {
-      ...(player.loadout?.build || {}),
-      torso: bodyK, pelvis: bodyK, arms: bodyK, legs: bodyK, boots: bodyK,
-      head: headK, plumes: headK, pauldrons: pldK, backpack: wingK, wings: wingK, shield: shdK,
-      weapon: wpnStyle.wpnId, element: 'none',
-    };
-    if (fam === 'sniper' || fam === 'cannon') { b.cannonId = wpnStyle.wpnId; player.heldSlot = 'cannon'; }
-    else if (fam === 'rifle') { b.rifleId = wpnStyle.wpnId; player.heldSlot = 'rifle'; }
-    else { b.meleeId = wpnStyle.wpnId; player.heldSlot = 'melee'; }
-    player.weaponSlot = player.heldSlot;
-    player.activeWpnId = wpnStyle.wpnId;
-    hqRenderer.ensureWeaponLoaded(wpnStyle.wpnId);
-    player.loadout = { build: b, colors: {} };
-    addPopup(player.x, player.y + 4.1, player.z, `🎲 50件随机混搭完成!`, '#ffd858', true);
   } else if (msg.type === 'set_rarity' && msg.rarity && player) {
     applyLabRarityScale(msg.rarity, true);
   } else if (msg.type === 'preview_shadow_demo' && player) {
