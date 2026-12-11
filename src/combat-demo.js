@@ -12,7 +12,7 @@ import {
   mat4Translate, mat4Scale, mat4RotateX, mat4RotateY, mat4RotateZ,
   projectPoint, clamp, wrapAngle,
 } from './math.js';
-import { createGLEngine } from './gl-engine.js?v=tex1';
+import { createGLEngine } from './gl-engine.js?v=trailer1';
 import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
@@ -30,6 +30,11 @@ import { loadTuning } from './game-config.js?v=boss2';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
+const isTrailerMode = new URLSearchParams(window.location.search).get('trailer') === '1';
+if (isTrailerMode) {
+  const drw = document.getElementById('demo-drawer');
+  if (drw) drw.style.display = 'none';
+}
 let labFreezeDummy = false;
 window.addEventListener('storage', (e) => {
   if (e.key === 'sdg_tuning_v1') tuning = loadTuning();
@@ -6235,6 +6240,10 @@ function renderHud() {
     ? projectPoint(vpMat, lab.exitX, sampleGroundHeight(lab.exitX, lab.exitZ, 4) + 3.2, lab.exitZ, viewW, viewH)
     : null;
 
+  if (isTrailerMode) {
+    hudCtx.clearRect(0, 0, viewW, viewH);
+    return;
+  }
   drawCombatDemoHud(hudCtx, viewW, viewH, {
     locked, boss, enemyMarkers, allyMarkers, enemyDroneMarkers, popups: screenPopups, time,
     visualStyle: settings.visualStyle,
@@ -6688,6 +6697,21 @@ window.addEventListener('message', (ev) => {
         lockedId = boss.id;
         triggerBossSkill(boss, player, mv);
       }
+    }
+  } else if (msg.type === 'trailer_melee_combo' && player) {
+    const tgt = mechs.find((m) => m.alive && m.team === 'enemy');
+    if (tgt) {
+      lockedId = tgt.id;
+      const yaw = Math.atan2(tgt.x - player.x, tgt.z - player.z);
+      player.x = tgt.x - Math.sin(yaw) * 4.5;
+      player.z = tgt.z - Math.cos(yaw) * 4.5;
+      player.y = Math.max(sampleGroundHeight(player.x, player.z, tgt.y) + 0.85, tgt.y);
+      player.aimYaw = yaw; player.moveYaw = yaw;
+      player.heldSlot = 'melee'; player.weaponSlot = 'melee';
+      player.activeWpnId = player.loadout?.build?.meleeId || 'long_saber';
+      triggerMelee(player, tgt, 'combo_1');
+      setTimeout(() => { if (player && player.alive && tgt.alive) triggerMelee(player, tgt, 'combo_3'); }, 460);
+      setTimeout(() => { if (player && player.alive && tgt.alive) triggerMelee(player, tgt, 'combo_5'); }, 980);
     }
   } else if (msg.type === 'preview_room1') {
     initBattle(true, 1);

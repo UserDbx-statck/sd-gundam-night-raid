@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SD GUNDAM NIGHT RAID — 官方纯实机宣传片 (Director Cut)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #03060c; color: #e8f4ff;
+      font-family: "SF Mono", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    #stage {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      background: #03060c;
+    }
+    #game-frame {
+      width: 100%; height: 100%; border: 0; display: block;
+    }
+    #title-overlay {
+      position: fixed; inset: 0; z-index: 20; pointer-events: none;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: #02050b; opacity: 1; transition: opacity 0.55s ease;
+    }
+    #title-overlay.hidden { opacity: 0; }
+    .t-kicker {
+      font-size: 13px; letter-spacing: 6px; color: #68f0ff; font-weight: 800;
+      margin-bottom: 12px; opacity: 0.9;
+    }
+    .t-main {
+      font-size: 52px; font-weight: 900; letter-spacing: 8px; color: #ffffff;
+      text-shadow: 0 0 28px rgba(104, 240, 255, 0.45);
+    }
+    .t-sub {
+      font-size: 16px; letter-spacing: 8px; color: #ffd875; font-weight: 800;
+      margin-top: 14px;
+    }
+    #controls {
+      position: fixed; top: 14px; left: 14px; z-index: 40;
+      display: flex; gap: 8px; align-items: center;
+      background: rgba(6, 12, 22, 0.85); border: 1px solid rgba(104, 240, 255, 0.35);
+      padding: 8px 12px; backdrop-filter: blur(8px);
+      transition: opacity 0.3s ease;
+    }
+    #controls.hide-during-play { opacity: 0; pointer-events: none; }
+    .c-btn {
+      padding: 6px 12px; font-size: 12px; font-weight: 900; font-family: inherit;
+      background: rgba(16, 30, 50, 0.95); border: 1px solid rgba(120, 185, 225, 0.4);
+      color: #dff4ff; cursor: pointer; text-decoration: none;
+    }
+    .c-btn:hover { border-color: #68f0ff; background: rgba(24, 54, 82, 0.98); }
+    .c-btn.rec { background: linear-gradient(90deg, #b81d38, #e66b19); border-color: #ffd88a; color: #fff; }
+    .c-btn.play { background: linear-gradient(90deg, #0d6a78, #1fa882); border-color: #6effd0; color: #fff; }
+    #status { font-size: 11.5px; color: #ffe48a; font-weight: 800; margin-left: 6px; }
+    #comp-canvas { display: none; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <iframe id="game-frame" src="./combat-demo.html?lab=1&trailer=1&v=trailer1"></iframe>
+  </div>
+
+  <div id="title-overlay">
+    <div class="t-kicker" id="t-kicker">PURE REAL-TIME WEBGL 2 GAMEPLAY</div>
+    <div class="t-main" id="t-main">SD GUNDAM NIGHT RAID</div>
+    <div class="t-sub" id="t-sub">夜 袭 奇 境</div>
+  </div>
+
+  <div id="controls">
+    <button class="c-btn play" id="btn-play">▶ 播放 36s 宣传片</button>
+    <button class="c-btn rec" id="btn-rec">🎬 录制并导出 WebM</button>
+    <a class="c-btn" href="./tuning-lab.html">← 返回演武场</a>
+    <span id="status">准备就绪</span>
+  </div>
+
+  <canvas id="comp-canvas" width="1280" height="720"></canvas>
+
+  <script>
+    const iframe = document.getElementById('game-frame');
+    const overlay = document.getElementById('title-overlay');
+    const tKicker = document.getElementById('t-kicker');
+    const tMain = document.getElementById('t-main');
+    const tSub = document.getElementById('t-sub');
+    const controls = document.getElementById('controls');
+    const statusEl = document.getElementById('status');
+    const compCanvas = document.getElementById('comp-canvas');
+    const compCtx = compCanvas.getContext('2d');
+
+    const params = new URLSearchParams(window.location.search);
+    const autoStart = params.get('autostart') === '1';
+    const uploadUrl = params.get('upload') || '';
+
+    let running = false;
+    let timers = [];
+    let recorder = null;
+    let recChunks = [];
+    let rafId = 0;
+    let overlayAlpha = 1.0;
+    let overlayTarget = 1.0;
+    let overlayMode = 'open'; // 'open' | 'none' | 'end'
+    let bgmAudio = null;
+
+    function post(msg) {
+      if (iframe.contentWindow) iframe.contentWindow.postMessage(msg, '*');
+    }
+
+    function setOverlay(mode) {
+      overlayMode = mode;
+      if (mode === 'open') {
+        tKicker.textContent = 'PURE REAL-TIME WEBGL 2 GAMEPLAY';
+        tMain.textContent = 'SD GUNDAM NIGHT RAID';
+        tSub.textContent = '夜 袭 奇 境';
+        overlay.classList.remove('hidden');
+        overlayTarget = 1.0;
+      } else if (mode === 'end') {
+        tKicker.textContent = 'PLAY NOW IN BROWSER';
+        tMain.textContent = 'SD GUNDAM NIGHT RAID';
+        tSub.textContent = '夜 袭 奇 境  //  ZERO-DEPENDENCY 3D';
+        overlay.classList.remove('hidden');
+        overlayTarget = 1.0;
+      } else {
+        overlay.classList.add('hidden');
+        overlayTarget = 0.0;
+      }
+    }
+
+    function drawCompositorFrame() {
+      overlayAlpha += (overlayTarget - overlayAlpha) * 0.14;
+      compCtx.fillStyle = '#02050b';
+      compCtx.fillRect(0, 0, 1280, 720);
+      try {
+        const glCan = iframe.contentDocument && iframe.contentDocument.getElementById('gl');
+        if (glCan && glCan.width > 0 && glCan.height > 0) {
+          compCtx.drawImage(glCan, 0, 0, 1280, 720);
+        }
+      } catch (e) {}
+
+      if (overlayAlpha > 0.01) {
+        compCtx.save();
+        compCtx.globalAlpha = Math.max(0, Math.min(1, overlayAlpha));
+        compCtx.fillStyle = '#02050b';
+        compCtx.fillRect(0, 0, 1280, 720);
+        compCtx.textAlign = 'center';
+        compCtx.textBaseline = 'middle';
+        compCtx.fillStyle = '#68f0ff';
+        compCtx.font = '800 15px "SF Mono", "PingFang SC", sans-serif';
+        compCtx.fillText(tKicker.textContent, 640, 312);
+        compCtx.fillStyle = '#ffffff';
+        compCtx.shadowColor = 'rgba(104, 240, 255, 0.55)';
+        compCtx.shadowBlur = 24;
+        compCtx.font = '900 54px "SF Mono", "PingFang SC", sans-serif';
+        compCtx.fillText(tMain.textContent, 640, 362);
+        compCtx.shadowBlur = 0;
+        compCtx.fillStyle = '#ffd875';
+        compCtx.font = '800 18px "SF Mono", "PingFang SC", sans-serif';
+        compCtx.fillText(tSub.textContent, 640, 414);
+        compCtx.restore();
+      }
+      if (running) rafId = requestAnimationFrame(drawCompositorFrame);
+    }
+
+    function clearTimers() {
+      for (const id of timers) clearTimeout(id);
+      timers = [];
+    }
+
+    function at(ms, fn) {
+      timers.push(setTimeout(fn, ms));
+    }
+
+    function runDirectorCut(doRecord = false) {
+      if (running) return;
+      running = true;
+      clearTimers();
+      controls.classList.add('hide-during-play');
+      setOverlay('open');
+      overlayAlpha = 1.0;
+
+      // Preload scene cleanly behind opening title card
+      post({ type: 'toggle_freeze', freeze: true });
+      post({ type: 'set_boss_pilot', enabled: false });
+      post({ type: 'set_boss_type', bossType: 'phoenix' });
+      post({ type: 'set_kit', kit: 'shadow' });
+      post({ type: 'set_rarity', rarity: 'legendary' });
+      post({ type: 'set_camera', mode: 'close28' });
+
+      if (!doRecord) {
+        try {
+          bgmAudio = new Audio('./assets/audio/bgm_night.mp3');
+          bgmAudio.volume = 0.55;
+          bgmAudio.play().catch(() => {});
+        } catch {}
+      }
+
+      if (doRecord) {
+        recChunks = [];
+        const stream = compCanvas.captureStream(30);
+        const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+          ? 'video/webm;codecs=vp9'
+          : 'video/webm';
+        recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 9000000 });
+        recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+        recorder.onstop = async () => {
+          const blob = new Blob(recChunks, { type: 'video/webm' });
+          window.__TRAILER_DONE__ = { size: blob.size };
+          if (uploadUrl) {
+            try {
+              const resp = await fetch(uploadUrl, { method: 'POST', body: blob });
+              window.__TRAILER_UPLOADED__ = resp.ok;
+            } catch (err) {
+              window.__TRAILER_UPLOADED__ = false;
+            }
+          } else {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'sd-gundam-night-raid-raw.webm';
+            a.click();
+          }
+          statusEl.textContent = `录制完成 (${(blob.size / 1024 / 1024).toFixed(1)} MB)`;
+          controls.classList.remove('hide-during-play');
+        };
+        recorder.start(250);
+      }
+
+      rafId = requestAnimationFrame(drawCompositorFrame);
+
+      // ── ACT 1 (03.0s - 10.2s): Shadow Sniper Stealth Dash + Sniper Shot + Rapid Odachi 3-Hit Ribbon Combo ──
+      at(2800, () => { setOverlay('none'); });
+      at(3100, () => { post({ type: 'preview_shadow_demo' }); });
+      at(6400, () => { post({ type: 'set_camera', mode: 'side38' }); });
+      at(6700, () => { post({ type: 'trailer_melee_combo' }); });
+
+      // ── ACT 2 (10.2s - 19.2s): Star Phoenix 13-Feather Homing Fan + Double Snap-Turn Dive + 34m Solar Corona ──
+      at(10200, () => {
+        post({ type: 'set_boss_pilot', enabled: true });
+        post({ type: 'set_boss_type', bossType: 'phoenix' });
+        post({ type: 'set_camera', mode: 'side38' });
+      });
+      at(10700, () => { post({ type: 'trigger_boss_move', move: 'phoenix_fan' }); });
+      at(12400, () => { post({ type: 'trigger_boss_move', move: 'phoenix_dive' }); });
+      at(15800, () => { post({ type: 'trigger_boss_move', move: 'phoenix_corona_charge' }); });
+
+      // ── ACT 3 (19.2s - 27.6s): BlackGold Cantilever Wing Animated Blink Iaido + 3D Cover-Blocked Sweep Beam ──
+      at(19200, () => {
+        post({ type: 'set_boss_type', bossType: 'blackgold' });
+        post({ type: 'set_camera', mode: 'side38' });
+      });
+      at(19800, () => { post({ type: 'trigger_boss_move', move: 'bg_double_iaido' }); });
+      at(23600, () => { post({ type: 'trigger_boss_move', move: 'bg_sweep_beam' }); });
+
+      // ── ACT 4 (27.6s - 33.0s): Finale Slow-Motion Triple-Cross Phantom Execution ──
+      at(27600, () => {
+        post({ type: 'set_boss_pilot', enabled: false });
+        post({ type: 'set_boss_type', bossType: 'phoenix' });
+        post({ type: 'set_kit', kit: 'shadow' });
+        post({ type: 'set_camera', mode: 'close28' });
+      });
+      at(28300, () => { post({ type: 'preview_exec' }); });
+
+      // ── ENDING TITLE CARD (33.0s - 36.2s) ──
+      at(33000, () => { setOverlay('end'); });
+      at(36200, () => {
+        running = false;
+        cancelAnimationFrame(rafId);
+        if (bgmAudio) { bgmAudio.pause(); bgmAudio = null; }
+        if (recorder && recorder.state !== 'inactive') {
+          recorder.stop();
+        } else {
+          controls.classList.remove('hide-during-play');
+          statusEl.textContent = '演播完毕';
+        }
+      });
+    }
+
+    document.getElementById('btn-play').onclick = () => runDirectorCut(false);
+    document.getElementById('btn-rec').onclick = () => runDirectorCut(true);
+
+    if (autoStart) {
+      iframe.addEventListener('load', () => {
+        setTimeout(() => runDirectorCut(!!uploadUrl || params.get('record') === '1'), 1500);
+      });
+    }
+  </script>
+</body>
+</html>

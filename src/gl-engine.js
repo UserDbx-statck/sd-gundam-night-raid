@@ -1124,7 +1124,8 @@ export class MeshBuilder {
 // ─── ENGINE FACTORY ──────────────────────────────────────────────────────────
 
 export function createGLEngine(canvas, arenaW = 116, arenaH = 84) {
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, stencil: false });
+  const preserveBuf = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('trailer') === '1';
+  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, depth: true, stencil: false, preserveDrawingBuffer: preserveBuf });
   if (!gl) throw new Error('WebGL 2 is required');
 
   const extFloat = gl.getExtension('EXT_color_buffer_float');
