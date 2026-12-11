@@ -175,7 +175,7 @@
     </div>
     <div class="kit-bar" style="background:rgba(18,10,16,0.92);border-bottom-color:rgba(255,110,72,0.30);">
       <div class="bar-group">
-        <span class="lab-badge" style="color:#ff8858;">王牌 Boss</span>
+        <button class="s-btn gold" id="act-boss-pilot">👑 操控 Boss: 关</button>
         <button class="s-btn red on" data-boss="phoenix">🔥 星焰凤凰</button>
         <button class="s-btn gold" data-boss="blackgold">🖤 黑金悬臂翼</button>
         <button class="s-btn" data-boss="crimson">赤曜</button>
@@ -191,7 +191,7 @@
         <button class="s-btn gold" data-boss-move="bg_sweep_beam">🔦 横扫光束</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=boss2"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=boss3"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -295,7 +295,7 @@
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=boss2';
+        iframe.src = './combat-demo.html?lab=1&v=boss3';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
@@ -344,12 +344,35 @@
     document.getElementById('act-boss').onclick = () => {
       post({ type: 'preview_boss' });
     };
+    let bossPilotOn = false;
+    let activeBoss = 'phoenix';
+    const btnBossPilot = document.getElementById('act-boss-pilot');
+    function updateStageHint() {
+      if (!stageHint) return;
+      if (bossPilotOn) {
+        stageHint.innerHTML = activeBoss === 'blackgold'
+          ? '👑 <b>黑金悬臂翼试玩（不死木桩）</b>：<b>WASD</b> 移动 · <b>Space</b> 冲刺 · <b>[1]</b>瞬步一闪 · <b>[2]</b>双连瞬步 · <b>[3]</b>3D横扫光束 · <b>[4]</b>三连绝杀'
+          : '👑 <b>星焰凤凰试玩（不死木桩）</b>：<b>WASD</b> 移动 · <b>Shift</b> 升空 · <b>[1]</b>追踪羽扇 · <b>[2]</b>3D俯冲火柱 · <b>[3]</b>滞空日冕 · <b>[4]</b>涅槃火雨';
+      } else {
+        stageHint.innerHTML = '点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决';
+      }
+    }
+    btnBossPilot.onclick = () => {
+      if (viewMode !== 'combat') setViewMode('combat');
+      bossPilotOn = !bossPilotOn;
+      btnBossPilot.classList.toggle('on', bossPilotOn);
+      btnBossPilot.textContent = bossPilotOn ? '👑 操控 Boss: 开' : '👑 操控 Boss: 关';
+      updateStageHint();
+      post({ type: 'set_boss_pilot', enabled: bossPilotOn });
+    };
     document.querySelectorAll('[data-boss]').forEach((btn) => {
       btn.onclick = () => {
         if (viewMode !== 'combat') setViewMode('combat');
         const bt = btn.dataset.boss;
+        activeBoss = bt;
         document.querySelectorAll('[data-boss]').forEach((b) => b.classList.toggle('on', b.dataset.boss === bt));
         document.querySelectorAll('[data-phase]').forEach((b) => b.classList.toggle('on', b.dataset.phase === '1'));
+        updateStageHint();
         post({ type: 'set_boss_type', bossType: bt });
       };
     });
