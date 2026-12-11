@@ -787,6 +787,7 @@ export function createHQMechaRenderer(gl) {
   return {
     get ready() { return ready; },
     whenReady: () => loadPromise,
+    ensureKitLoaded,
     ensureWeaponLoaded,
     drawHQMecha,
     drawSDWeapon,

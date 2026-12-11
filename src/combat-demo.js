@@ -24,7 +24,7 @@ import {
   loadSavedLoadout, computeLoadoutStats, unlockRandomCrimsonPart, createHQMechaRenderer, makeWingedHeroColors, WEAPON_RARITY_PRESETS,
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B,
   ENEMY_CRIMSON_BOSS_LOADOUT, ENEMY_PHOENIX_BOSS_LOADOUT, ENEMY_BLACKGOLD_BOSS_LOADOUT,
-} from './custom-loadout.js?v=shd_axis1';
+} from './custom-loadout.js?v=trailer4';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
 import { loadTuning } from './game-config.js?v=boss2';
 
@@ -5669,12 +5669,9 @@ function render() {
       const blink = Math.sin(time * 52) > 0 ? 0.92 : 0.48;
       pushBeamQuad(tx, ty + 1.4, tz, tx + fx * 9.0, ty + 1.4, tz + fz * 9.0, 0.22, 3.4, 2.45, 0.48, blink);
       if (m.blinkStyle === 'warp_rift') {
-        const rx = cam.right[0] * 1.15, rz = cam.right[2] * 1.15;
-        engine.fxQuad(
-          [tx - rx, ty, tz - rz], [tx + rx, ty, tz + rz],
-          [tx + rx, ty + 4.2, tz + rz], [tx - rx, ty + 4.2, tz - rz],
-          3.2, 2.25, 0.42, 0.65 * blink
-        );
+        // Sleek tapered golden spatial rift needle (zero boxy square!)
+        pushBeamQuad(tx, ty + 0.1, tz, tx, ty + 4.8, tz, 0.34 * blink, 3.2, 2.25, 0.42, 0.72 * blink);
+        pushBeamQuad(tx, ty + 0.1, tz, tx, ty + 4.4, tz, 0.12 * blink, 3.6, 3.4, 2.5, 0.92 * blink);
       }
     } else if (m.bossAct === 'phoenix_dive') {
       // STAR PHOENIX BLAZING DIVE SHOCK-CONE + TWIN WINGTIP PLASMA FIRE RIBBONS!
@@ -6719,6 +6716,10 @@ window.addEventListener('message', (ev) => {
         triggerBossSkill(boss, player, mv);
       }
     }
+  } else if (msg.type === 'trailer_preload') {
+    // Eagerly preload ALL 3 hero GLB kits & weapons before Act 1 starts (zero pop-in!)
+    ['shadow', 'phoenix', 'blackgold'].forEach((k) => hqRenderer.ensureKitLoaded && hqRenderer.ensureKitLoaded(k));
+    ['shadow_sniper', 'winged_greatsword', 'long_saber', 'rifle_03', 'rifle_04', 'cannon_04'].forEach((w) => hqRenderer.ensureWeaponLoaded(w));
   } else if (msg.type === 'trailer_melee_combo' && player) {
     const tgt = mechs.find((m) => m.alive && m.team === 'enemy');
     if (tgt) {

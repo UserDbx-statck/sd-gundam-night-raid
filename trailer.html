@@ -58,7 +58,7 @@
 </head>
 <body>
   <div id="stage">
-    <iframe id="game-frame" src="./combat-demo.html?lab=1&trailer=1&v=trailer3"></iframe>
+    <iframe id="game-frame" src="./combat-demo.html?lab=1&trailer=1&v=trailer4"></iframe>
   </div>
 
   <div id="title-overlay">
@@ -68,7 +68,7 @@
   </div>
 
   <div id="controls">
-    <button class="c-btn play" id="btn-play">▶ 播放 36s 宣传片</button>
+    <button class="c-btn play" id="btn-play">▶ 播放 45s 宣传片</button>
     <button class="c-btn rec" id="btn-rec">🎬 录制并导出 WebM</button>
     <a class="c-btn" href="./tuning-lab.html">← 返回演武场</a>
     <span id="status">准备就绪</span>
@@ -177,7 +177,8 @@
       setOverlay('open');
       overlayAlpha = 1.0;
 
-      // Preload scene cleanly behind opening title card (Epic 1.06x crisp true-scale weapons — ZERO clipping!)
+      // Eagerly preload ALL 3 hero GLBs & weapons behind the 3s opening title card (ZERO pop-in!)
+      post({ type: 'trailer_preload' });
       post({ type: 'toggle_freeze', freeze: true });
       post({ type: 'set_boss_pilot', enabled: false });
       post({ type: 'set_boss_type', bossType: 'phoenix' });
@@ -188,7 +189,8 @@
       if (!doRecord) {
         try {
           bgmAudio = new Audio('./assets/audio/bgm_night.mp3');
-          bgmAudio.volume = 0.55;
+          bgmAudio.loop = true;
+          bgmAudio.volume = 1.0;
           bgmAudio.play().catch(() => {});
         } catch {}
       }
@@ -226,7 +228,7 @@
 
       rafId = requestAnimationFrame(drawCompositorFrame);
 
-      // ── ACT 1 (03.0s - 10.2s): Shadow Sniper Brief 28° Close-Up Stealth+Sniper -> Clean 44° Wide Odachi Combo ──
+      // ── ACT 1 (03.0s - 10.0s): Shadow Sniper 28° Close-Up Stealth+Sniper -> 44° Wide Odachi 3-Hit Combo ──
       at(2800, () => { setOverlay('none'); });
       at(3100, () => {
         post({ type: 'set_camera', mode: 'close28' });
@@ -235,38 +237,40 @@
       at(6400, () => { post({ type: 'set_camera', mode: 'side38' }); });
       at(6700, () => { post({ type: 'trailer_melee_combo' }); });
 
-      // ── ACT 2 (10.2s - 19.2s): Star Phoenix vs BlackGold Wing in Clean 44° Wide View (13-Feather Fan -> Double Chase Dive -> 34m Corona) ──
-      at(10200, () => {
+      // ── ACT 2 (10.0s - 25.0s): 🔥 Star Phoenix ALL 4 ULTIMATES (13-Feather Fan -> Double Chase Dive -> Full 34m Corona Blast -> 32-Feather Fire Rain) ──
+      at(10000, () => {
         post({ type: 'set_boss_pilot', enabled: true });
         post({ type: 'set_boss_type', bossType: 'phoenix' });
         post({ type: 'set_camera', mode: 'side38' });
       });
-      at(10700, () => { post({ type: 'trigger_boss_move', move: 'phoenix_fan' }); });
+      at(10400, () => { post({ type: 'trigger_boss_move', move: 'phoenix_fan' }); });
       at(12500, () => { post({ type: 'trigger_boss_move', move: 'phoenix_dive' }); });
-      at(15900, () => { post({ type: 'trigger_boss_move', move: 'phoenix_corona_charge' }); });
+      at(16600, () => { post({ type: 'trigger_boss_move', move: 'phoenix_corona_charge' }); });
+      at(20800, () => { post({ type: 'trigger_boss_move', move: 'phoenix_rain' }); });
 
-      // ── ACT 3 (19.2s - 27.6s): BlackGold Wing vs Star Phoenix (44° Wide Blink Iaido -> Brief 28° Close-Up 3D Sweep Beam) ──
-      at(19200, () => {
+      // ── ACT 3 (25.0s - 36.4s): 🖤 BlackGold Wing ALL ULTIMATES (Double Blink Iaido -> Triple Blink Iaido -> 28° Close-Up 3D Sweep Beam) ──
+      at(25000, () => {
         post({ type: 'set_boss_type', bossType: 'blackgold' });
         post({ type: 'set_camera', mode: 'side38' });
       });
-      at(19800, () => { post({ type: 'trigger_boss_move', move: 'bg_double_iaido' }); });
-      at(23300, () => { post({ type: 'set_camera', mode: 'close28' }); });
-      at(23600, () => { post({ type: 'trigger_boss_move', move: 'bg_sweep_beam' }); });
+      at(25500, () => { post({ type: 'trigger_boss_move', move: 'bg_double_iaido' }); });
+      at(29200, () => { post({ type: 'trigger_boss_move', move: 'bg_triple_iaido' }); });
+      at(33000, () => { post({ type: 'set_camera', mode: 'close28' }); });
+      at(33300, () => { post({ type: 'trigger_boss_move', move: 'bg_sweep_beam' }); });
 
-      // ── ACT 4 (27.6s - 33.0s): Finale 28° Close-Up Slow-Motion Triple-Cross Execution (Shadow Sniper vs Star Phoenix) ──
-      at(27600, () => {
+      // ── ACT 4 (36.4s - 41.8s): Finale 28° Close-Up Slow-Motion Triple-Cross Execution (Shadow Sniper vs Star Phoenix) ──
+      at(36400, () => {
         post({ type: 'set_boss_pilot', enabled: false });
         post({ type: 'set_boss_type', bossType: 'phoenix' });
         post({ type: 'set_kit', kit: 'shadow' });
         post({ type: 'set_rarity', rarity: 'epic' });
         post({ type: 'set_camera', mode: 'close28' });
       });
-      at(28300, () => { post({ type: 'preview_exec' }); });
+      at(37100, () => { post({ type: 'preview_exec' }); });
 
-      // ── ENDING TITLE CARD (33.0s - 36.2s) ──
-      at(33000, () => { setOverlay('end'); });
-      at(36200, () => {
+      // ── ENDING TITLE CARD (41.8s - 45.0s) ──
+      at(41800, () => { setOverlay('end'); });
+      at(45000, () => {
         running = false;
         cancelAnimationFrame(rafId);
         if (bgmAudio) { bgmAudio.pause(); bgmAudio = null; }
