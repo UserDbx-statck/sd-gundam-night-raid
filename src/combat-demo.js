@@ -491,11 +491,17 @@ function spawnLabyrinthEnemy(ec) {
   let cfg;
   if (ec.role === 'warlord_boss') {
     const bType = activeBossType || 'phoenix';
-    const bLoadout = bType === 'phoenix'
+    let bLoadout = bType === 'phoenix'
       ? ENEMY_PHOENIX_BOSS_LOADOUT
       : bType === 'blackgold'
         ? ENEMY_BLACKGOLD_BOSS_LOADOUT
         : ENEMY_CRIMSON_BOSS_LOADOUT;
+    if (isTrailerMode && bLoadout?.colors?.weapon) {
+      bLoadout = {
+        ...bLoadout,
+        colors: { ...bLoadout.colors, weapon: { ...bLoadout.colors.weapon, scale: [1.02, 1.02, 1.06], legendaryFx: false } },
+      };
+    }
     const bName = bType === 'phoenix'
       ? 'STAR PHOENIX // 星焰凤凰'
       : bType === 'blackgold'
@@ -3129,11 +3135,17 @@ function applyBossPilotArena(bType) {
   bossPilotMode = true;
   initBattle(false, 3);
   if (!player) return;
-  const bLoadout = activeBossType === 'phoenix'
+  let bLoadout = activeBossType === 'phoenix'
     ? ENEMY_PHOENIX_BOSS_LOADOUT
     : activeBossType === 'blackgold'
       ? ENEMY_BLACKGOLD_BOSS_LOADOUT
       : ENEMY_CRIMSON_BOSS_LOADOUT;
+  if (isTrailerMode && bLoadout?.colors?.weapon) {
+    bLoadout = {
+      ...bLoadout,
+      colors: { ...bLoadout.colors, weapon: { ...bLoadout.colors.weapon, scale: [1.02, 1.02, 1.06], legendaryFx: false } },
+    };
+  }
   if (bLoadout?.build) {
     hqRenderer.ensureWeaponLoaded(bLoadout.build.weapon);
     hqRenderer.ensureWeaponLoaded(bLoadout.build.rifleId);
@@ -3155,14 +3167,22 @@ function applyBossPilotArena(bType) {
   const px = isTrailerMode ? -10 : -18, pz = isTrailerMode ? 10 : 18;
   player.x = px; player.z = pz; player.y = sampleGroundHeight(px, pz, 4) + 0.9;
 
-  // Replace arena enemies with a single Immortal Training Dummy!
+  // Replace arena enemies with a single Immortal Training Dummy (in Trailer Mode, use our crisp Hero Rival Boss instead of a generic grunt!)
   mechs = mechs.filter((m) => m.team === 'player');
-  const dx = isTrailerMode ? 6 : 8, dz = isTrailerMode ? -4 : -6;
+  const dx = isTrailerMode ? 7 : 8, dz = isTrailerMode ? -5 : -6;
   const dy = sampleGroundHeight(dx, dz, 4) + 0.9;
+  let dummyLoadout = ENEMY_GRUNT_LOADOUT_B;
+  if (isTrailerMode) {
+    const rival = activeBossType === 'phoenix' ? ENEMY_BLACKGOLD_BOSS_LOADOUT : ENEMY_PHOENIX_BOSS_LOADOUT;
+    dummyLoadout = {
+      ...rival,
+      colors: { ...rival.colors, weapon: { ...rival.colors.weapon, scale: [1.02, 1.02, 1.06], legendaryFx: false } },
+    };
+  }
   const dummy = makeMech({
     team: 'enemy', name: 'IMMORTAL DUMMY // 不死木桩靶机', role: 'grunt',
-    isBoss: true, isImmortalDummy: true, bossType: 'crimson',
-    loadout: ENEMY_GRUNT_LOADOUT_B,
+    isBoss: true, isImmortalDummy: true, bossType: isTrailerMode ? (activeBossType === 'phoenix' ? 'blackgold' : 'phoenix') : 'crimson',
+    loadout: dummyLoadout,
     x: dx, y: dy, z: dz, yaw: Math.atan2(player.x - dx, player.z - dz),
     hp: 99999, shield: 2000, scale: 1.12,
   });
