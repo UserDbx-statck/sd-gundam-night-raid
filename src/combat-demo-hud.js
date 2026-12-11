@@ -296,7 +296,7 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.font = `900 ${Math.round(13.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
     ctx.textAlign = 'left';
     ctx.fillStyle = b.staggered ? '#ffe866' : '#ff685c';
-    ctx.fillText(`CRIMSON SOVEREIGN // 赤曜领主${b.phase >= 2 ? '  [OVERDRIVE 狂暴]' : ''}`, bx, by + 10 * s);
+    ctx.fillText(`${b.name || 'CRIMSON SOVEREIGN // 赤曜领主'}${b.phase >= 3 ? '  [P3 终局]' : b.phase >= 2 ? '  [P2 狂暴]' : ''}`, bx, by + 10 * s);
 
     ctx.textAlign = 'right';
     ctx.font = `900 ${Math.round(12 * s)}px "DIN Alternate", "SF Mono", monospace`;

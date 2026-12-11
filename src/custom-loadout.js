@@ -105,6 +105,36 @@ export const ENEMY_CRIMSON_BOSS_LOADOUT = {
   colors: makeEmptyColors('anime_ink'),
 };
 
+// Ace Rival Boss 1: Star Phoenix (1.10x Ace Scale + Legendary 1.8x Phantom Fiery Greatsword!)
+export const ENEMY_PHOENIX_BOSS_LOADOUT = {
+  build: {
+    head: 'phoenix', plumes: 'phoenix', torso: 'phoenix', pelvis: 'phoenix',
+    pauldrons: 'phoenix', arms: 'phoenix', legs: 'phoenix', boots: 'phoenix',
+    backpack: 'phoenix', wings: 'phoenix', shield: 'phoenix',
+    weapon: 'winged_greatsword', rifleId: 'rifle_04', cannonId: 'cannon_04', meleeId: 'winged_greatsword',
+    element: 'fire', droneMode: 'missile_pod',
+  },
+  colors: {
+    ...makeEmptyColors('anime_ink'),
+    weapon: { primary: '#fff1e0', secondary: '#f5b82e', frame: '#2a1d1a', glow: '#ff6a22', finish: 'anime_ink', scale: [1.08, 1.06, 1.80], legendaryFx: true },
+  },
+};
+
+// Ace Rival Boss 2: BlackGold Cantilever Wing (1.10x Ace Scale + Legendary 1.8x Phantom Super-Long Odachi!)
+export const ENEMY_BLACKGOLD_BOSS_LOADOUT = {
+  build: {
+    head: 'blackgold', plumes: 'blackgold', torso: 'blackgold', pelvis: 'blackgold',
+    pauldrons: 'blackgold', arms: 'blackgold', legs: 'blackgold', boots: 'blackgold',
+    backpack: 'blackgold', wings: 'blackgold', shield: 'blackgold',
+    weapon: 'long_saber', rifleId: 'rifle_04', cannonId: 'shadow_sniper', meleeId: 'long_saber',
+    element: 'lightning', droneMode: 'missile_pod',
+  },
+  colors: {
+    ...makeEmptyColors('anime_ink'),
+    weapon: { primary: '#1e222c', secondary: '#f5c542', frame: '#10131a', glow: '#38f2ff', finish: 'anime_ink', scale: [1.06, 1.04, 1.80], legendaryFx: true },
+  },
+};
+
 // Classic Protagonist Gundam (Strike Freedom / Wing Zero) Per-Part Hero Colorway for Winged Assault!
 export function makeWingedHeroColors() {
   const c = makeUniformColors({ primary: '#eef3f9', secondary: '#1d4ed8', frame: '#232c3b', glow: '#22e8ff', finish: 'anime_ink' });
