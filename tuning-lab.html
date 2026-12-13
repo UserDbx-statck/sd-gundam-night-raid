@@ -187,6 +187,7 @@
         <button class="s-btn on" data-proto="baseline" title="默认基线对照">🧪 基线</button>
         <button class="s-btn" data-proto="momentum_a" title="A 借势追击：擦身冲刺后保留55%超常速惯性0.70s">⚡ A·借势</button>
         <button class="s-btn" data-proto="redline_b" title="B 红线矢量：推进≤20%主动进入2s红线，单次泄压（逆喷急停/2号反推/1号急停）">🔥 B·红线</button>
+        <button class="s-btn gold" id="act-blind-trial" title="可选短挑战：轮换顺序、活体同开局、无奖励对照三档">🎯 三档对照挑战</button>
       </div>
       <div class="bar-group">
         <button class="s-btn red" data-boss-move="phoenix_corona_charge">🎯 滞空坠机</button>
@@ -195,7 +196,15 @@
         <button class="s-btn gold" data-boss-move="bg_sweep_beam">🔦 横扫光束</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=p0_fix7"></iframe>
+    <div id="trial-bar" style="display:none;padding:6px 10px;background:rgba(10,20,30,0.96);border-bottom:1px solid rgba(110,235,255,0.35);font-size:12px;color:#dff6ff;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+      <div id="trial-status">三档对照挑战</div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="s-btn on" id="trial-next">进入自由对战</button>
+        <button class="s-btn" id="trial-exit">退出并恢复原设置</button>
+      </div>
+    </div>
+    <div id="trial-summary" style="display:none;padding:10px 12px;background:rgba(8,14,22,0.97);border-bottom:1px solid rgba(110,235,255,0.4);font-size:12px;color:#e4f4ff;"></div>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=p0_fix8"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -224,6 +233,15 @@
 
   <script type="module">
     import { TUNING_GROUPS, loadTuning, saveTuning, resetTuning } from './src/game-config.js?v=boss2';
+    import {
+      createTrialSession,
+      getTrialCurrentMode,
+      recordTrialEvent,
+      advanceTrialStep,
+      classifyTrialExperience,
+      chooseVoluntaryReplay,
+      exitTrialSession,
+    } from './src/proto-mechanics.js?v=p0_fix8';
 
     const iframe = document.getElementById('preview-frame');
     const tabsEl = document.getElementById('tabs');
@@ -299,7 +317,7 @@
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=p0_fix7';
+        iframe.src = './combat-demo.html?lab=1&v=p0_fix8';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
@@ -370,18 +388,112 @@
       post({ type: 'set_boss_pilot', enabled: bossPilotOn });
     };
     let activeProtoMode = 'baseline';
+    let trialSession = null;
+    let trialRotationCounter = 0;
+    const trialBar = document.getElementById('trial-bar');
+    const trialStatus = document.getElementById('trial-status');
+    const trialNextBtn = document.getElementById('trial-next');
+    const trialExitBtn = document.getElementById('trial-exit');
+    const trialSummary = document.getElementById('trial-summary');
+    const MODE_NAMES = { baseline: '基线', momentum_a: 'A · 借势追击', redline_b: 'B · 红线矢量' };
+
+    function renderTrialUI() {
+      if (!trialSession || !trialSession.active) {
+        trialBar.style.display = 'none';
+        trialSummary.style.display = 'none';
+        return;
+      }
+      if (trialSession.stage === 'summary') {
+        trialBar.style.display = 'none';
+        trialSummary.style.display = 'block';
+        const rows = trialSession.order.map((m, idx) => {
+          const rec = trialSession.records[m];
+          const exp = classifyTrialExperience(m, rec);
+          const tag = exp === 'experienced' ? '<span style="color:#6effb8;">已体验</span>' : '<span style="color:#ffaa55;">未体验</span>';
+          const detail = m === 'momentum_a'
+            ? `精准闪避 ${rec.justEvades} · 借势触发 ${rec.aLaunches}`
+            : m === 'redline_b'
+              ? `入红线 ${rec.bEnters} · 逆喷 ${rec.bVentBrake} / 重武反推 ${rec.bVentCannon} / 步枪急停 ${rec.bVentRifle} / 过载 ${rec.bOverheats}`
+              : `精准闪避 ${rec.justEvades}`;
+          const picked = trialSession.voluntaryReplayMode === m ? '（已选重玩）' : '';
+          return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.08);gap:8px;">
+            <div><b>版本 ${idx + 1}</b>（${MODE_NAMES[m]}）· ${tag} · <span style="opacity:0.85;">${detail}</span> ${picked}</div>
+            <button class="s-btn" data-trial-replay="${m}">自由重玩</button>
+          </div>`;
+        }).join('');
+        trialSummary.innerHTML = `<div style="margin-bottom:6px;font-weight:700;">三档对照完成（无奖励 · 仅本地展示，不上传数据）— 可自由重玩任意版本：</div>${rows}<div style="margin-top:8px;display:flex;justify-content:flex-end;"><button class="s-btn gold" id="trial-summary-exit">退出并恢复原演武设置</button></div>`;
+        trialSummary.querySelectorAll('[data-trial-replay]').forEach((btn) => {
+          btn.onclick = () => {
+            const m = btn.dataset.trialReplay;
+            chooseVoluntaryReplay(trialSession, m);
+            renderTrialUI();
+            post({ type: 'start_blind_trial_round', mode: m, stage: 'freefight', roundLabel: `自由重玩 · ${MODE_NAMES[m]}` });
+          };
+        });
+        const sumExit = document.getElementById('trial-summary-exit');
+        if (sumExit) sumExit.onclick = finishBlindTrial;
+        return;
+      }
+      trialSummary.style.display = 'none';
+      trialBar.style.display = 'flex';
+      const idx = trialSession.roundIdx + 1;
+      const stageTxt = trialSession.stage === 'practice' ? '练习阶段' : '自由对战';
+      trialStatus.innerHTML = `<b>三档盲测 · 版本 ${idx}/3</b>（${stageTxt}）· 活体同开局 · 仅操作提示：WASD 滑行 / Space 闪避 / Shift 升空 / 1-3 切武器 / J 攻击`;
+      trialNextBtn.textContent = trialSession.stage === 'practice' ? '进入自由对战 →' : (idx < 3 ? '下一版本 →' : '查看对照记录 →');
+    }
+
+    function launchCurrentTrialRound() {
+      const m = getTrialCurrentMode(trialSession);
+      const label = `版本 ${trialSession.roundIdx + 1}/3 · ${trialSession.stage === 'practice' ? '练习阶段' : '自由对战'}`;
+      renderTrialUI();
+      post({ type: 'start_blind_trial_round', mode: m, stage: trialSession.stage, roundLabel: label });
+    }
+
+    function finishBlindTrial() {
+      const restored = exitTrialSession(trialSession);
+      trialSession = null;
+      renderTrialUI();
+      syncProtoButtons(restored.protoMode || 'baseline');
+      frozen = restored.freezeEnemies !== undefined ? Boolean(restored.freezeEnemies) : true;
+      btnFreeze.classList.toggle('on', frozen);
+      btnFreeze.textContent = frozen ? '🧊 敌机木桩: 开' : '🧊 敌机木桩: 关';
+      bossPilotOn = Boolean(restored.bossPilotMode);
+      btnBossPilot.classList.toggle('on', bossPilotOn);
+      btnBossPilot.textContent = bossPilotOn ? '👑 操控 Boss: 开' : '👑 操控 Boss: 关';
+      post({ type: 'exit_blind_trial', savedLabState: restored });
+    }
+
+    document.getElementById('act-blind-trial').onclick = () => {
+      if (viewMode !== 'combat') setViewMode('combat');
+      trialSession = createTrialSession({
+        rotationIndex: trialRotationCounter++,
+        savedLabState: { protoMode: activeProtoMode, freezeEnemies: frozen, bossPilotMode: bossPilotOn, bossType: activeBoss, phase: 1 },
+      });
+      launchCurrentTrialRound();
+    };
+    trialNextBtn.onclick = () => {
+      if (!trialSession || !trialSession.active) return;
+      const nxt = advanceTrialStep(trialSession);
+      if (nxt.stage === 'summary') renderTrialUI();
+      else launchCurrentTrialRound();
+    };
+    trialExitBtn.onclick = finishBlindTrial;
+
     function syncProtoButtons(mode) {
       activeProtoMode = mode;
       document.querySelectorAll('[data-proto]').forEach((b) => b.classList.toggle('on', b.dataset.proto === mode));
     }
     window.addEventListener('message', (ev) => {
       if (ev.data && ev.data.type === 'proto_mode_ack' && ev.data.mode) {
-        syncProtoButtons(ev.data.mode);
+        if (!trialSession || !trialSession.active) syncProtoButtons(ev.data.mode);
+      } else if (ev.data && ev.data.type === 'trial_event' && trialSession && trialSession.active) {
+        recordTrialEvent(trialSession, ev.data.mode, ev.data.event);
       }
     });
     iframe.addEventListener('load', () => {
       if (viewMode === 'combat') {
-        post({ type: 'set_proto_mode', mode: activeProtoMode });
+        if (trialSession && trialSession.active && trialSession.stage !== 'summary') launchCurrentTrialRound();
+        else post({ type: 'set_proto_mode', mode: activeProtoMode });
       }
     });
     document.querySelectorAll('[data-proto]').forEach((btn) => {

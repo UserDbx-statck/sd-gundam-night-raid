@@ -497,3 +497,110 @@ export function tryConsumeRedlineVent(state, { kind, hasAmmo = true, neutralDir 
   }
   return { vented: false, reason: 'unknown_kind', grantIframe: false, extraDmgMul: 1.0 };
 }
+
+/**
+ * Neutral 3-Mode Blind Trial Session Controller (eliminates lab freeze bias, zero rewards, zero upload).
+ * - Rotates presentation order across 3 balanced Latin-square permutations.
+ * - Tracks per-mode triggers & explicitly marks untriggered trials as `'unexperienced'` ("未体验").
+ * - Saves & restores prior Tuning Lab state cleanly on exit.
+ */
+export const TRIAL_ROTATIONS = [
+  ['baseline', 'momentum_a', 'redline_b'],
+  ['momentum_a', 'redline_b', 'baseline'],
+  ['redline_b', 'baseline', 'momentum_a'],
+];
+
+export function createTrialRecord() {
+  return {
+    justEvades: 0,
+    aLaunches: 0,
+    bEnters: 0,
+    bVentBrake: 0,
+    bVentCannon: 0,
+    bVentRifle: 0,
+    bOverheats: 0,
+  };
+}
+
+export function classifyTrialExperience(mode, rec) {
+  if (!rec) return 'unexperienced';
+  if (mode === 'baseline') return 'experienced';
+  if (mode === 'momentum_a') return rec.aLaunches > 0 ? 'experienced' : 'unexperienced';
+  if (mode === 'redline_b') {
+    const bActions = (rec.bVentBrake || 0) + (rec.bVentCannon || 0) + (rec.bVentRifle || 0) + (rec.bOverheats || 0);
+    return (rec.bEnters > 0 && bActions > 0) ? 'experienced' : 'unexperienced';
+  }
+  return 'unexperienced';
+}
+
+export function createTrialSession({ rotationIndex = 0, savedLabState = null } = {}) {
+  const idx = ((rotationIndex % TRIAL_ROTATIONS.length) + TRIAL_ROTATIONS.length) % TRIAL_ROTATIONS.length;
+  const order = [...TRIAL_ROTATIONS[idx]];
+  return {
+    active: true,
+    rotationIndex: idx,
+    order,
+    roundIdx: 0,
+    stage: 'practice', // 'practice' | 'freefight' | 'summary'
+    records: {
+      baseline: createTrialRecord(),
+      momentum_a: createTrialRecord(),
+      redline_b: createTrialRecord(),
+    },
+    voluntaryReplayMode: null,
+    savedLabState: savedLabState ? { ...savedLabState } : {
+      protoMode: 'baseline',
+      freezeEnemies: true,
+      bossPilotMode: false,
+      bossType: 'phoenix',
+      phase: 1,
+    },
+  };
+}
+
+export function getTrialCurrentMode(session) {
+  if (!session || !session.active || session.stage === 'summary') return 'baseline';
+  return session.order[session.roundIdx] || 'baseline';
+}
+
+export function recordTrialEvent(session, mode, eventType) {
+  if (!session || !session.active || !session.records[mode]) return;
+  const r = session.records[mode];
+  if (eventType === 'just_evade') r.justEvades++;
+  else if (eventType === 'a_launch') r.aLaunches++;
+  else if (eventType === 'b_enter') r.bEnters++;
+  else if (eventType === 'b_vent_brake') r.bVentBrake++;
+  else if (eventType === 'b_vent_cannon') r.bVentCannon++;
+  else if (eventType === 'b_vent_rifle') r.bVentRifle++;
+  else if (eventType === 'b_overheat') r.bOverheats++;
+}
+
+export function advanceTrialStep(session) {
+  if (!session || !session.active) return { stage: 'inactive', mode: 'baseline' };
+  if (session.stage === 'practice') {
+    session.stage = 'freefight';
+    return { stage: 'freefight', mode: getTrialCurrentMode(session), roundIdx: session.roundIdx };
+  }
+  if (session.stage === 'freefight') {
+    if (session.roundIdx + 1 < session.order.length) {
+      session.roundIdx++;
+      session.stage = 'practice';
+      return { stage: 'practice', mode: getTrialCurrentMode(session), roundIdx: session.roundIdx };
+    }
+    session.stage = 'summary';
+    return { stage: 'summary', mode: 'baseline', roundIdx: session.roundIdx };
+  }
+  return { stage: session.stage, mode: 'baseline', roundIdx: session.roundIdx };
+}
+
+export function chooseVoluntaryReplay(session, mode) {
+  if (!session || !session.records[mode]) return false;
+  session.voluntaryReplayMode = mode;
+  return true;
+}
+
+export function exitTrialSession(session) {
+  if (!session) return { protoMode: 'baseline', freezeEnemies: true, bossPilotMode: false, bossType: 'phoenix', phase: 1 };
+  session.active = false;
+  return { ...session.savedLabState };
+}

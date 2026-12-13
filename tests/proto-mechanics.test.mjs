@@ -20,6 +20,13 @@ import {
   shouldPausePassiveBoostRegen,
   stepRedlineState,
   tryConsumeRedlineVent,
+  createTrialSession,
+  getTrialCurrentMode,
+  recordTrialEvent,
+  advanceTrialStep,
+  classifyTrialExperience,
+  chooseVoluntaryReplay,
+  exitTrialSession,
 } from '../src/proto-mechanics.js';
 
 test('Formal loot isolation: formal=1, debug/lab/skip/mid-run-cheat/URL-proto/post-switch-restart=0', () => {
@@ -389,6 +396,58 @@ test('Mode B integration hygiene: no early return on Space brake (clears Space+J
 
   // Verify tuning-lab.html updated both iframe URLs and listens for proto_mode_ack
   assert.ok(!labHtml.includes('p0_fix1'), 'tuning-lab.html must not contain stale p0_fix1');
-  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix7/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix7');
+  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix8/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix8');
   assert.ok(labHtml.includes("proto_mode_ack") && cd.includes("type: 'proto_mode_ack'"), 'Parent/iframe proto_mode_ack handshake must be wired');
+});
+
+test('Blind Trial Controller: 3-way rotation, practice->freefight flow, experienced vs unexperienced, voluntary replay, exit restore & loot isolation', () => {
+  // 1. Balanced 3-way rotation covers all 3 starting positions
+  const starts = [0, 1, 2].map((i) => getTrialCurrentMode(createTrialSession({ rotationIndex: i })));
+  assert.deepEqual(new Set(starts), new Set(['baseline', 'momentum_a', 'redline_b']));
+
+  // 2. Full flow with saved lab state
+  const prior = { protoMode: 'baseline', freezeEnemies: true, bossPilotMode: false, bossType: 'phoenix', phase: 1 };
+  const sess = createTrialSession({ rotationIndex: 0, savedLabState: prior });
+  assert.equal(sess.stage, 'practice');
+  assert.equal(getTrialCurrentMode(sess), 'baseline');
+  recordTrialEvent(sess, 'baseline', 'just_evade');
+
+  // Advance baseline practice -> freefight -> momentum_a practice -> freefight
+  assert.equal(advanceTrialStep(sess).stage, 'freefight');
+  assert.equal(advanceTrialStep(sess).mode, 'momentum_a');
+  assert.equal(sess.stage, 'practice');
+  // Untriggered A (justEvades without launch) MUST be classified as 'unexperienced'
+  recordTrialEvent(sess, 'momentum_a', 'just_evade');
+  assert.equal(classifyTrialExperience('momentum_a', sess.records.momentum_a), 'unexperienced');
+  recordTrialEvent(sess, 'momentum_a', 'a_launch');
+  assert.equal(classifyTrialExperience('momentum_a', sess.records.momentum_a), 'experienced');
+
+  // Advance momentum_a freefight -> redline_b practice -> freefight -> summary
+  assert.equal(advanceTrialStep(sess).stage, 'freefight');
+  assert.equal(advanceTrialStep(sess).mode, 'redline_b');
+  // Entered B without any vent or overheat -> 'unexperienced'
+  recordTrialEvent(sess, 'redline_b', 'b_enter');
+  assert.equal(classifyTrialExperience('redline_b', sess.records.redline_b), 'unexperienced');
+  recordTrialEvent(sess, 'redline_b', 'b_vent_cannon');
+  assert.equal(classifyTrialExperience('redline_b', sess.records.redline_b), 'experienced');
+  assert.equal(advanceTrialStep(sess).stage, 'freefight');
+  assert.equal(advanceTrialStep(sess).stage, 'summary');
+
+  // 3. Voluntary replay recorded locally in memory
+  assert.equal(chooseVoluntaryReplay(sess, 'redline_b'), true);
+  assert.equal(sess.voluntaryReplayMode, 'redline_b');
+
+  // 4. Exit restores exact prior lab state (baseline + freezeEnemies=true)
+  const restored = exitTrialSession(sess);
+  assert.equal(sess.active, false);
+  assert.deepEqual(restored, prior);
+
+  // 5. Verify combat-demo.js calls markDebugRun() on start_blind_trial_round (0 formal loot)
+  const cd = fs.readFileSync(new URL('../src/combat-demo.js', import.meta.url), 'utf8');
+  const idx = cd.indexOf("msg.type === 'start_blind_trial_round'");
+  assert.ok(idx !== -1);
+  const slice = cd.slice(idx, idx + 320);
+  assert.ok(slice.includes('markDebugRun()'), 'Blind trial round must taint debug run (0 formal loot)');
+  assert.ok(slice.includes('settings.freezeEnemies = false'), 'Blind trial round must unfreeze Boss');
+  assert.equal(canWriteFormalLoot({ isDebugRun: true, isLabEmbed: true, isTrailerMode: false, protoMode: 'baseline' }), false);
 });
