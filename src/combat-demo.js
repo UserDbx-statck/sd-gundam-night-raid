@@ -66,6 +66,13 @@ import {
   resolveSplashDamageMeta,
   segmentHitsTarget,
 } from './c2-ranged-diag.js?v=c2_v1';
+import {
+  D_GHOST_CFG,
+  createGhostArena,
+  restartGhostArena,
+  commitRoundTrackToGhost,
+  stepGhostArena,
+} from './d-ghost-wingman.js?v=d1_v1';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -81,6 +88,8 @@ let c1FirstDivePending = false;
 let c1FirstDiveT = 0;
 let c1DiveSeq = 0;
 let skyRunways = [];
+let d1Arena = null;
+let d1Active = false;
 
 function emitTrialEvent(event) {
   if (isLabEmbed && blindTrialMeta && window.parent && window.parent !== window) {
@@ -4210,6 +4219,49 @@ function stepAIMech(m, dt) {
 function stepSimulation(dt) {
   if (mission.state === 'active' || mission.state === 'transition') mission.elapsed += dt;
   if (mission.bannerT > 0) mission.bannerT = Math.max(0, mission.bannerT - dt);
+  if (d1Active && d1Arena && player && player.alive) {
+    stepGhostArena(d1Arena, {
+      dt,
+      player: {
+        alive: player.alive,
+        x: player.x, y: player.y, z: player.z,
+        yaw: player.moveYaw, pitch: player.pitch || 0,
+        interacting: true,
+      },
+    });
+    if (d1Arena.doorOpen && !d1Arena._notifiedEnd) {
+      d1Arena._notifiedEnd = true;
+      audio.staggerBreak();
+      const msgTxt = d1Arena.mode === 'sequential_solo'
+        ? `✅ 单人顺序踩点开门！用时 ${d1Arena.doorOpenAt.toFixed(2)}s`
+        : `✅ 与昨日的自己同步开门！用时 ${d1Arena.doorOpenAt.toFixed(2)}s`;
+      setMissionBanner(msgTxt, '成功即停 · 可在顶部自选重玩或切换对照', '#6effb8', 5.0);
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'd1_state', state: {
+          mode: d1Arena.mode, doorOpen: true, doorOpenAt: d1Arena.doorOpenAt,
+          timedOut: false, aWindow: d1Arena.previousTrack?.aWindow || null,
+          syncFeedback: null, metrics: d1Arena.metrics,
+        } }, '*');
+      }
+    } else if (d1Arena.timedOut && !d1Arena._notifiedEnd) {
+      d1Arena._notifiedEnd = true;
+      audio.warnBeep();
+      const fb = d1Arena.syncFeedback;
+      const fbTxt = !fb ? '20秒截止未同步开门'
+        : fb.kind === 'early' ? `早到 ${fb.deltaSec}s · 幽灵尚未到 A 点`
+        : fb.kind === 'late' ? `晚到 ${fb.deltaSec}s · 幽灵已离开 A 点`
+        : fb.kind === 'ghost_too_short' ? `上一轮在 A 点仅停留 ${fb.deltaSec}s（不足 1.0s）`
+        : '本轮未到达 B 点';
+      setMissionBanner('⏱ D1 20秒未开门', `${fbTxt} · 可选「重录上一轮」或「改跑本轮」`, '#ff8c42', 5.0);
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'd1_state', state: {
+          mode: d1Arena.mode, doorOpen: false, doorOpenAt: null,
+          timedOut: true, aWindow: d1Arena.previousTrack?.aWindow || null,
+          syncFeedback: fb, metrics: d1Arena.metrics,
+        } }, '*');
+      }
+    }
+  }
   if (c1SkyRunwayOn) {
     stepSkyRunways(skyRunways, dt, fireZones);
     if (c1FirstDivePending && mission.state === 'active' && player && player.alive) {
@@ -6477,6 +6529,35 @@ function render() {
       pushCamBillboard(m.x, m.y + 1.5, m.z, wPulse * 0.55, 3.6, 3.3, 2.4, 0.98, -1);
     }
   }
+  // D1 Ghost Wingman 3D Visuals: Point A (Mesa) & Point B (Ground) capture rings + cyan ghost trajectory & orb!
+  if (d1Active && d1Arena) {
+    const drawNodeRing = (nx, nz, occupied, rCol) => {
+      const ny = sampleGroundHeight(nx, nz, 12) + 0.22;
+      const pts = [];
+      const rad = D_GHOST_CFG.nodeRadius;
+      for (let i = 0; i <= 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
+        pts.push({ x: nx + Math.cos(a) * rad, y: ny, z: nz + Math.sin(a) * rad, w: occupied ? 0.36 : 0.22 });
+      }
+      pushRibbon(pts, occupied ? 0.45 : rCol[0], occupied ? 3.2 : rCol[1], occupied ? 1.45 : rCol[2], occupied ? 0.95 : 0.72, 0.28, true);
+    };
+    drawNodeRing(D_GHOST_CFG.pointA.x, D_GHOST_CFG.pointA.z, d1Arena.pointAOccupied, [0.35, 2.2, 3.4]);
+    drawNodeRing(D_GHOST_CFG.pointB.x, D_GHOST_CFG.pointB.z, d1Arena.pointBOccupied, [3.2, 2.0, 0.45]);
+    if (d1Arena.previousTrack && d1Arena.previousTrack.frames.length >= 2) {
+      const trPts = [];
+      const frames = d1Arena.previousTrack.frames;
+      const step = Math.max(1, Math.floor(frames.length / 40));
+      for (let i = 0; i < frames.length; i += step) {
+        trPts.push({ x: frames[i].x, y: frames[i].y + 1.2, z: frames[i].z, w: 0.20 });
+      }
+      pushRibbon(trPts, 0.28, 2.2, 3.4, 0.52, 0.20, true);
+    }
+    const gs = d1Arena.ghostSample;
+    if (gs && !gs.expired) {
+      pushCamBillboard(gs.x, gs.y + 1.4, gs.z, 2.2, 0.35, 2.6, 3.6, 0.92, -1);
+      pushCamBillboard(gs.x, gs.y + 1.4, gs.z, 1.0, 2.8, 3.4, 3.8, 0.98, -1);
+    }
+  }
   // C1 Sky Runways: Red Solid Hot Line (fire centerline) + Blue Segmented Arrows (safe slipstream launch runway!)
   if (c1SkyRunwayOn && skyRunways.length > 0) {
     for (const rw of skyRunways) {
@@ -7256,6 +7337,52 @@ window.addEventListener('message', (ev) => {
   } else if (msg.type === 'preview_boss') {
     if (bossPilotMode) applyBossPilotArena(activeBossType);
     else initBattle(false, 3);
+  } else if (msg.type === 'start_d1_trial' && isLabEmbed) {
+    if (blindTrialMeta) return;
+    markDebugRun();
+    c1SkyRunwayOn = false; clearSkyRunways(skyRunways);
+    d1Active = true;
+    const d1Mode = msg.mode === 'sequential_solo' ? 'sequential_solo' : 'ghost_handoff';
+    if (msg.action === 'commit_and_run2' && d1Arena) {
+      commitRoundTrackToGhost(d1Arena);
+      restartGhostArena(d1Arena, { keepPreviousTrack: true });
+    } else if (msg.action === 'rerun' && d1Arena) {
+      restartGhostArena(d1Arena, { keepPreviousTrack: true, countAs: 'rerun' });
+    } else if (msg.action === 'rerecord' && d1Arena) {
+      restartGhostArena(d1Arena, { keepPreviousTrack: false, countAs: 'rerecord' });
+    } else {
+      d1Arena = createGhostArena({ mode: d1Mode, previousTrack: null });
+    }
+    protoMode = 'baseline';
+    bossPilotMode = false;
+    labFreezeDummy = true;
+    initBattle(false, 3);
+    // Clear enemy combat noise in D1 micro-level (pure 20s movement & handoff!)
+    mechs = mechs.filter((m) => m.isPlayer);
+    if (player) {
+      player.x = 0; player.z = 16; player.y = sampleGroundHeight(0, 16, 2) + 0.85;
+      player.vx = 0; player.vy = 0; player.vz = 0;
+      player.boost = player.maxBoost; player.hp = player.maxHp;
+    }
+    const winInfo = d1Arena.previousTrack?.aWindow
+      ? `上一轮 A 点窗口：${d1Arena.previousTrack.aWindow.start}s–${d1Arena.previousTrack.aWindow.end}s（停留 ${d1Arena.previousTrack.aWindow.dur}s）`
+      : (d1Mode === 'sequential_solo' ? '单人顺序对照：先踩 A 点 1s，再赶去 B 点 1s 开门' : '第一轮录制：飞上左侧高台踩蓝圈 A 点至少 1s，完成后点「结束录制并交棒」');
+    setMissionBanner(
+      d1Mode === 'sequential_solo' ? '⏳ D1 对照 · 单人顺序踩点 (20s)' : (d1Arena.previousTrack ? '⏳ D1 第二轮 · 与昨日的自己交棒 (20s)' : '⏳ D1 第一轮 · 录制高台 A 点路线 (20s)'),
+      winInfo, '#5eeeff', 4.5
+    );
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'd1_state', state: {
+        mode: d1Arena.mode, hasGhost: Boolean(d1Arena.previousTrack),
+        aWindow: d1Arena.previousTrack?.aWindow || null,
+        doorOpen: false, timedOut: false, metrics: d1Arena.metrics,
+      } }, '*');
+    }
+  } else if (msg.type === 'stop_d1_trial' && isLabEmbed) {
+    d1Active = false;
+    d1Arena = null;
+    initBattle(false, 3);
+    sendLabStateAck();
   } else if (msg.type === 'start_c1_challenge' && isLabEmbed) {
     if (blindTrialMeta) return; // Never contaminate A/B blind trial!
     markDebugRun();

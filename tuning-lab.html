@@ -189,6 +189,7 @@
         <button class="s-btn" data-proto="redline_b" title="B 红线矢量：推进≤20%主动进入2s红线，单次泄压（逆喷急停/2号反推/1号急停）">🔥 B·红线</button>
         <button class="s-btn gold" id="act-blind-trial" title="可选短挑战：轮换顺序、活体同开局、无奖励对照三档">🎯 三档对照挑战</button>
         <button class="s-btn" id="act-c1-sky" title="C1 独立30秒实验：借凤凰俯冲侧翼蓝箭余流逆掠上天">🛫 C1·夺回天空(30s)</button>
+        <button class="s-btn" id="act-d1-ghost" title="D1 独立20秒微关卡：与昨天的自己交棒同步开门">⏳ D1·昨日僚机(20s)</button>
       </div>
       <div class="bar-group">
         <button class="s-btn red" data-boss-move="phoenix_corona_charge">🎯 滞空坠机</button>
@@ -205,7 +206,17 @@
       </div>
     </div>
     <div id="trial-summary" style="display:none;padding:10px 12px;background:rgba(8,14,22,0.97);border-bottom:1px solid rgba(110,235,255,0.4);font-size:12px;color:#e4f4ff;"></div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=c1_v1"></iframe>
+    <div id="d1-bar" style="display:none;padding:6px 10px;background:rgba(8,18,28,0.96);border-bottom:1px solid rgba(94,238,255,0.38);font-size:12px;color:#dff6ff;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+      <div id="d1-status">⏳ D1 昨日僚机 (20s)</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <button class="s-btn on" id="d1-commit">结束录制并交棒 →</button>
+        <button class="s-btn" id="d1-rerun">改跑本轮</button>
+        <button class="s-btn" id="d1-rerecord">重录上一轮</button>
+        <button class="s-btn" id="d1-solo">切单人顺序对照</button>
+        <button class="s-btn" id="d1-exit">退出 D1</button>
+      </div>
+    </div>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=d1_v1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -318,7 +329,7 @@
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=c1_v1';
+        iframe.src = './combat-demo.html?lab=1&v=d1_v1';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
@@ -513,6 +524,48 @@
       post({ type: 'exit_blind_trial', savedLabState: restored });
     }
 
+    const btnD1Ghost = document.getElementById('act-d1-ghost');
+    const d1Bar = document.getElementById('d1-bar');
+    const d1Status = document.getElementById('d1-status');
+    let d1Mode = 'ghost_handoff';
+    let d1Open = false;
+    if (btnD1Ghost) {
+      btnD1Ghost.onclick = () => {
+        if (trialSession && trialSession.active) return;
+        if (viewMode !== 'combat') setViewMode('combat');
+        d1Open = !d1Open;
+        btnD1Ghost.classList.toggle('on', d1Open);
+        d1Bar.style.display = d1Open ? 'flex' : 'none';
+        if (d1Open) {
+          d1Mode = 'ghost_handoff';
+          post({ type: 'start_d1_trial', mode: d1Mode, action: 'start' });
+        } else {
+          post({ type: 'stop_d1_trial' });
+        }
+      };
+      document.getElementById('d1-commit').onclick = () => post({ type: 'start_d1_trial', mode: 'ghost_handoff', action: 'commit_and_run2' });
+      document.getElementById('d1-rerun').onclick = () => post({ type: 'start_d1_trial', mode: d1Mode, action: 'rerun' });
+      document.getElementById('d1-rerecord').onclick = () => post({ type: 'start_d1_trial', mode: 'ghost_handoff', action: 'rerecord' });
+      document.getElementById('d1-solo').onclick = () => {
+        d1Mode = d1Mode === 'ghost_handoff' ? 'sequential_solo' : 'ghost_handoff';
+        document.getElementById('d1-solo').textContent = d1Mode === 'sequential_solo' ? '切幽灵交棒模式' : '切单人顺序对照';
+        post({ type: 'start_d1_trial', mode: d1Mode, action: 'start' });
+      };
+      document.getElementById('d1-exit').onclick = () => {
+        d1Open = false;
+        btnD1Ghost.classList.remove('on');
+        d1Bar.style.display = 'none';
+        post({ type: 'stop_d1_trial' });
+      };
+      window.addEventListener('message', (ev) => {
+        if (ev.data && ev.data.type === 'd1_state' && ev.data.state && d1Status) {
+          const st = ev.data.state;
+          const winTxt = st.aWindow ? `A窗 ${st.aWindow.start}–${st.aWindow.end}s (${st.aWindow.dur}s)` : '未录制 A 窗';
+          const mTxt = st.metrics ? `重录 ${st.metrics.rerecords} · 改跑 ${st.metrics.reruns}` : '';
+          d1Status.textContent = `⏳ D1 (${st.mode === 'sequential_solo' ? '单人顺序对照' : '幽灵交棒'}) · ${winTxt} · ${mTxt}`;
+        }
+      });
+    }
     const btnC1Sky = document.getElementById('act-c1-sky');
     let c1Active = false;
     if (btnC1Sky) {

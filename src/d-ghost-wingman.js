@@ -1,18 +1,18 @@
-// ─── PROTOTYPE D: "上一轮的自己是僚机" (GHOST WINGMAN DUAL-POINT SYNC) ────────
-// Strictly isolated headless prototype (NEVER stuffed into formal combat flow).
-// Records ONLY time, position, pose, and interaction — ghost deals ZERO damage, claims ZERO loot, zero network.
+// ─── PROTOTYPE D1: "与昨天的自己交棒" (GHOST WINGMAN 20s HANDOFF MICRO-LEVEL) ──
+// Strictly isolated prototype (NEVER stuffed into formal combat flow; zero combat stats, zero rewards, zero network).
+// Separates visual display from capture eligibility: ghost CANNOT hold a point past its recorded duration!
 
 export const D_GHOST_CFG = {
   roundDurSec: 20.0,
   syncHoldRequiredSec: 1.0,
-  nodeRadius: 3.5,
-  pointA: { id: 'A', x: -16, z: 0 },
-  pointB: { id: 'B', x: 16, z: 0 },
+  nodeRadius: 3.8,
+  pointA: { id: 'A', x: -16, z: 0, elevated: true },  // High-ground Mesa node
+  pointB: { id: 'B', x: 16, z: 0, elevated: false },  // Ground sprint node
   sampleStepSec: 1 / 30,
 };
 
 export function createGhostTrack() {
-  return { frames: [], duration: 0, finalized: false };
+  return { frames: [], duration: 0, finalized: false, aWindow: null };
 }
 
 export function recordGhostFrame(track, { t, x, y = 0, z, yaw = 0, pitch = 0, interacting = false }) {
@@ -29,27 +29,65 @@ export function recordGhostFrame(track, { t, x, y = 0, z, yaw = 0, pitch = 0, in
   return true;
 }
 
+/**
+ * Compute Point A occupancy time window [start, end, dur] from a recorded track.
+ */
+export function computePointAWindow(track) {
+  if (!track || track.frames.length === 0) return null;
+  let start = null, end = null;
+  for (const f of track.frames) {
+    const onA = Math.hypot(f.x - D_GHOST_CFG.pointA.x, f.z - D_GHOST_CFG.pointA.z) <= D_GHOST_CFG.nodeRadius;
+    if (onA) {
+      if (start === null) start = f.t;
+      end = f.t;
+    }
+  }
+  if (start === null || end === null) return null;
+  return { start: Number(start.toFixed(2)), end: Number(end.toFixed(2)), dur: Number((end - start).toFixed(2)) };
+}
+
+/**
+ * Deep-copy and freeze a track on commit/rerecord so subsequent rounds can NEVER mutate it.
+ */
 export function finalizeGhostTrack(track) {
-  if (!track) return null;
-  track.finalized = true;
-  return track;
+  if (!track || track.frames.length === 0) return null;
+  const frozenFrames = track.frames.map((f) => Object.freeze({ ...f }));
+  const duration = frozenFrames[frozenFrames.length - 1].t;
+  const frozen = {
+    frames: Object.freeze(frozenFrames),
+    duration,
+    finalized: true,
+    aWindow: null,
+  };
+  frozen.aWindow = computePointAWindow(frozen);
+  return Object.freeze(frozen);
 }
 
 /**
  * Time-based linear interpolation of a recorded ghost track.
- * Guarantees identical ghost position/pose/interaction at any timestamp across 30/60/120 Hz!
+ * Separates display from capture eligibility:
+ * - `activeCapture` is TRUE ONLY within `[frames[0].t, track.duration]`!
+ * - Past `track.duration`, ghost is expired (`expired: true`, `activeCapture: false`) and CANNOT hold any point!
  */
 export function sampleGhostAtTime(track, t) {
   if (!track || track.frames.length === 0) return null;
   const frames = track.frames;
-  if (t <= frames[0].t) {
-    return { ...frames[0], canDealDamage: false, canClaimLoot: false };
-  }
+  const first = frames[0];
   const last = frames[frames.length - 1];
-  if (t >= last.t) {
-    return { ...last, canDealDamage: false, canClaimLoot: false };
+
+  if (t < first.t - 1e-6) {
+    return { ...first, t, expired: false, activeCapture: false, canDealDamage: false, canClaimLoot: false };
   }
-  // Binary search for bracketing frames [lo, hi]
+  if (t > track.duration + 1e-6) {
+    return { ...last, t, expired: true, activeCapture: false, canDealDamage: false, canClaimLoot: false };
+  }
+  if (t <= first.t) {
+    return { ...first, t, expired: false, activeCapture: true, canDealDamage: false, canClaimLoot: false };
+  }
+  if (t >= last.t) {
+    return { ...last, t, expired: false, activeCapture: true, canDealDamage: false, canClaimLoot: false };
+  }
+
   let lo = 0, hi = frames.length - 1;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
@@ -67,13 +105,21 @@ export function sampleGhostAtTime(track, t) {
     yaw: a.yaw + (b.yaw - a.yaw) * u,
     pitch: a.pitch + (b.pitch - a.pitch) * u,
     interacting: u < 0.5 ? a.interacting : b.interacting,
+    expired: false,
+    activeCapture: true,
     canDealDamage: false,
     canClaimLoot: false,
   };
 }
 
-export function createGhostArena({ previousTrack = null } = {}) {
+/**
+ * Create D1 arena supporting BOTH fair comparable modes:
+ * - `mode: 'ghost_handoff'`: Round 1 records route to A (can end early); Round 2 syncs with Ghost on A while player holds B for 1.0s.
+ * - `mode: 'sequential_solo'`: Fair winnable control on same map & 20s limit — hold A for 1.0s, then run to B and hold B for 1.0s to open door.
+ */
+export function createGhostArena({ mode = 'ghost_handoff', previousTrack = null } = {}) {
   return {
+    mode,
     elapsed: 0,
     paused: false,
     alive: true,
@@ -81,27 +127,39 @@ export function createGhostArena({ previousTrack = null } = {}) {
     doorOpenAt: null,
     timedOut: false,
     syncHoldT: 0,
+    seqHoldA: 0,
+    seqHoldB: 0,
+    seqAComplete: false,
     pointAOccupied: false,
     pointBOccupied: false,
-    soloTouchedA: false,
-    soloTouchedB: false,
+    playerFirstBAt: null,
+    syncFeedback: null, // { kind: 'early' | 'late' | 'ghost_too_short' | 'never_reached_b', deltaSec }
     previousTrack,
     currentTrack: createGhostTrack(),
     ghostSample: null,
+    metrics: { rerecords: 0, reruns: 0, voluntaryReplayMode: null },
   };
 }
 
-export function restartGhostArena(arena, { keepPreviousTrack = true } = {}) {
+export function restartGhostArena(arena, { keepPreviousTrack = true, countAs = null } = {}) {
   const prev = keepPreviousTrack ? arena.previousTrack : null;
-  const fresh = createGhostArena({ previousTrack: prev });
+  const prevMetrics = { ...arena.metrics };
+  if (countAs === 'rerecord') prevMetrics.rerecords++;
+  else if (countAs === 'rerun') prevMetrics.reruns++;
+  const fresh = createGhostArena({ mode: arena.mode, previousTrack: prev });
+  fresh.metrics = prevMetrics;
   Object.assign(arena, fresh);
   return arena;
 }
 
+/**
+ * Commit Round 1 recording (allowed to finish early without waiting 20s!) into a frozen deep-copied ghost track.
+ */
 export function commitRoundTrackToGhost(arena) {
-  // Never overwrite a valid previous ghost with a dead/corrupt run!
   if (!arena || !arena.alive || arena.currentTrack.frames.length < 2) return false;
-  arena.previousTrack = finalizeGhostTrack(arena.currentTrack);
+  const frozen = finalizeGhostTrack(arena.currentTrack);
+  if (!frozen) return false;
+  arena.previousTrack = frozen;
   return true;
 }
 
@@ -110,12 +168,25 @@ function insidePoint(entity, pt) {
   return Math.hypot(entity.x - pt.x, entity.z - pt.z) <= D_GHOST_CFG.nodeRadius;
 }
 
-/**
- * Step the 20s Dual-Point Sync Arena.
- * - Pause freezes BOTH round elapsed timer and ghost playback.
- * - Death halts round cleanly without corrupting previous ghost.
- * - Simultaneous occupancy of Point A & Point B for 1.0s opens the door.
- */
+export function computeSyncFeedback(arena) {
+  const win = arena.previousTrack?.aWindow;
+  if (!win || win.dur < D_GHOST_CFG.syncHoldRequiredSec - 1e-6) {
+    return { kind: 'ghost_too_short', deltaSec: Number((win?.dur || 0).toFixed(2)) };
+  }
+  if (arena.playerFirstBAt === null) {
+    return { kind: 'never_reached_b', deltaSec: 0 };
+  }
+  // Needed to arrive at B by (win.end - 1.0s) to overlap for 1.0s
+  const latestStart = win.end - D_GHOST_CFG.syncHoldRequiredSec;
+  if (arena.playerFirstBAt < win.start) {
+    return { kind: 'early', deltaSec: Number((win.start - arena.playerFirstBAt).toFixed(2)) };
+  }
+  if (arena.playerFirstBAt > latestStart) {
+    return { kind: 'late', deltaSec: Number((arena.playerFirstBAt - latestStart).toFixed(2)) };
+  }
+  return { kind: 'window_missed', deltaSec: Number(Math.abs(arena.playerFirstBAt - win.start).toFixed(2)) };
+}
+
 export function stepGhostArena(arena, { dt, player }) {
   if (!arena || dt <= 0) return arena;
   if (arena.paused || !arena.alive || arena.doorOpen || arena.timedOut) return arena;
@@ -125,7 +196,16 @@ export function stepGhostArena(arena, { dt, player }) {
     return arena;
   }
 
-  arena.elapsed += dt;
+  // Strictly cap step at 20.0s deadline so post-deadline frames can NEVER top up syncHoldT!
+  const remainingBeforeDeadline = D_GHOST_CFG.roundDurSec - arena.elapsed;
+  const effDt = Math.min(dt, Math.max(0, remainingBeforeDeadline));
+  if (effDt <= 1e-9) {
+    arena.timedOut = true;
+    arena.syncFeedback = computeSyncFeedback(arena);
+    return arena;
+  }
+
+  arena.elapsed += effDt;
   recordGhostFrame(arena.currentTrack, {
     t: arena.elapsed,
     x: player.x,
@@ -136,32 +216,53 @@ export function stepGhostArena(arena, { dt, player }) {
     interacting: Boolean(player.interacting),
   });
 
-  const ghost = arena.previousTrack ? sampleGhostAtTime(arena.previousTrack, arena.elapsed) : null;
-  arena.ghostSample = ghost;
-
   const pOnA = insidePoint(player, D_GHOST_CFG.pointA);
   const pOnB = insidePoint(player, D_GHOST_CFG.pointB);
-  const gOnA = insidePoint(ghost, D_GHOST_CFG.pointA);
-  const gOnB = insidePoint(ghost, D_GHOST_CFG.pointB);
+  if (pOnB && arena.playerFirstBAt === null) arena.playerFirstBAt = arena.elapsed;
 
-  if (pOnA) arena.soloTouchedA = true;
-  if (pOnB) arena.soloTouchedB = true;
-
-  arena.pointAOccupied = pOnA || gOnA;
-  arena.pointBOccupied = pOnB || gOnB;
-
-  if (arena.pointAOccupied && arena.pointBOccupied) {
-    arena.syncHoldT += dt;
-    if (arena.syncHoldT >= D_GHOST_CFG.syncHoldRequiredSec - 1e-6) {
-      arena.doorOpen = true;
-      arena.doorOpenAt = Number(arena.elapsed.toFixed(4));
+  if (arena.mode === 'sequential_solo') {
+    arena.pointAOccupied = pOnA;
+    arena.pointBOccupied = pOnB;
+    if (!arena.seqAComplete) {
+      if (pOnA) {
+        arena.seqHoldA += effDt;
+        if (arena.seqHoldA >= D_GHOST_CFG.syncHoldRequiredSec - 1e-6) arena.seqAComplete = true;
+      } else {
+        arena.seqHoldA = 0;
+      }
+    } else if (pOnB) {
+      arena.seqHoldB += effDt;
+      if (arena.seqHoldB >= D_GHOST_CFG.syncHoldRequiredSec - 1e-6) {
+        arena.doorOpen = true;
+        arena.doorOpenAt = Number(arena.elapsed.toFixed(4));
+      }
+    } else {
+      arena.seqHoldB = 0;
     }
   } else {
-    arena.syncHoldT = 0;
+    const ghost = arena.previousTrack ? sampleGhostAtTime(arena.previousTrack, arena.elapsed) : null;
+    arena.ghostSample = ghost;
+    // ONLY count ghost occupancy when `ghost.activeCapture === true` (within recorded duration)!
+    const gOnA = Boolean(ghost && ghost.activeCapture && insidePoint(ghost, D_GHOST_CFG.pointA));
+    const gOnB = Boolean(ghost && ghost.activeCapture && insidePoint(ghost, D_GHOST_CFG.pointB));
+
+    arena.pointAOccupied = pOnA || gOnA;
+    arena.pointBOccupied = pOnB || gOnB;
+
+    if (arena.pointAOccupied && arena.pointBOccupied) {
+      arena.syncHoldT += effDt;
+      if (arena.syncHoldT >= D_GHOST_CFG.syncHoldRequiredSec - 1e-6) {
+        arena.doorOpen = true;
+        arena.doorOpenAt = Number(arena.elapsed.toFixed(4));
+      }
+    } else {
+      arena.syncHoldT = 0;
+    }
   }
 
   if (!arena.doorOpen && arena.elapsed >= D_GHOST_CFG.roundDurSec - 1e-6) {
     arena.timedOut = true;
+    if (arena.mode === 'ghost_handoff') arena.syncFeedback = computeSyncFeedback(arena);
   }
   return arena;
 }

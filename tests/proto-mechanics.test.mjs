@@ -397,7 +397,7 @@ test('Mode B integration hygiene: no early return on Space brake (clears Space+J
 
   // Verify tuning-lab.html updated both iframe URLs and listens for proto_mode_ack
   assert.ok(!labHtml.includes('p0_fix1'), 'tuning-lab.html must not contain stale p0_fix1');
-  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=c1_v1/g) || []).length, 2, 'Both iframe URLs must be v=c1_v1');
+  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=d1_v1/g) || []).length, 2, 'Both iframe URLs must be v=d1_v1');
   assert.ok(labHtml.includes("proto_mode_ack") && cd.includes("type: 'proto_mode_ack'"), 'Parent/iframe proto_mode_ack handshake must be wired');
 });
 
