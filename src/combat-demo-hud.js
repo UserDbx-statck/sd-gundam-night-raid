@@ -171,6 +171,21 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
       ctx.fillStyle = '#fff6a8';
       ctx.fillText(pillTxt, 0, py);
     }
+    if (lk.occluded) {
+      const oy = r + 14 * s;
+      const oTxt = '⚠ 掩体遮挡';
+      ctx.font = `900 ${Math.round(9.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+      const ow = ctx.measureText(oTxt).width + 10 * s;
+      ctx.fillStyle = 'rgba(42, 18, 10, 0.82)';
+      ctx.fillRect(-ow * 0.5, oy - 7 * s, ow, 14 * s);
+      ctx.strokeStyle = '#ff9442';
+      ctx.lineWidth = 1.0 * s;
+      ctx.strokeRect(-ow * 0.5, oy - 7 * s, ow, 14 * s);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffd294';
+      ctx.fillText(oTxt, 0, oy);
+    }
     ctx.restore();
   }
 

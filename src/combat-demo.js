@@ -17,7 +17,7 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
-import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix9';
+import { drawCombatDemoHud } from './combat-demo-hud.js?v=c2_v1';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose, getMeleeWeightClass } from './melee-poses.js?v=sword1';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
@@ -61,6 +61,11 @@ import {
   tryLaunchSkyRunway,
   stepSkyRunwayFlight,
 } from './c1-sky-runway.js?v=c1_v1';
+import {
+  computeRangedAim,
+  resolveSplashDamageMeta,
+  segmentHitsTarget,
+} from './c2-ranged-diag.js?v=c2_v1';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -1702,13 +1707,14 @@ function fireAutocannon(shooter, target) {
   let yaw = shooter.aimYaw + spread;
   let pitch = 0;
   if (target && target.alive) {
-    const dx = target.x - shooter.x, dy = (target.y + 1.0) - (shooter.y + 1.15), dz = target.z - shooter.z;
-    const dist = Math.hypot(dx, dz) || 1;
-    const leadT = Math.min(0.32, dist / Math.max(24, spd));
-    const lx = target.x + target.vx * leadT - shooter.x;
-    const lz = target.z + target.vz * leadT - shooter.z;
-    yaw = Math.atan2(lx, lz) + spread;
-    pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
+    const aim = computeRangedAim({
+      shooterX: shooter.x, shooterY: shooter.y + 1.15, shooterZ: shooter.z,
+      targetX: target.x, targetY: target.y + 1.0, targetZ: target.z,
+      targetVx: target.vx || 0, targetVy: target.vy || 0, targetVz: target.vz || 0,
+      projSpeed: spd, maxLeadT: 0.32, spreadYaw: spread,
+    });
+    yaw = aim.yaw;
+    pitch = aim.pitch;
   }
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
@@ -1766,11 +1772,14 @@ function fireHeavyCannon(shooter, target) {
   const spd = tuning.cannonSpeed || 39;
   let yaw = shooter.aimYaw, pitch = 0;
   if (target && target.alive) {
-    const dx = target.x - shooter.x, dy = (target.y + 0.9) - (shooter.y + 1.25), dz = target.z - shooter.z;
-    const dist = Math.hypot(dx, dz) || 1;
-    const leadT = Math.min(0.36, dist / Math.max(20, spd));
-    yaw = Math.atan2(target.x + target.vx * leadT - shooter.x, target.z + target.vz * leadT - shooter.z);
-    pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
+    const aim = computeRangedAim({
+      shooterX: shooter.x, shooterY: shooter.y + 1.25, shooterZ: shooter.z,
+      targetX: target.x, targetY: target.y + 0.9, targetZ: target.z,
+      targetVx: target.vx || 0, targetVy: target.vy || 0, targetVz: target.vz || 0,
+      projSpeed: spd, maxLeadT: 0.36,
+    });
+    yaw = aim.yaw;
+    pitch = aim.pitch;
   }
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
@@ -4506,6 +4515,7 @@ function stepSimulation(dt) {
       const nl = Math.hypot(nx, ny, nz) || 1;
       p.vx = (nx / nl) * spd; p.vy = (ny / nl) * spd; p.vz = (nz / nl) * spd;
     }
+    const p0 = { x: p.x, y: p.y, z: p.z };
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life -= dt;
     if (!p.trail) p.trail = [];
     p.trail.push({ x: p.x, y: p.y, z: p.z, w: p.kind === 'phoenix_feather' ? 0.34 : p.kind === 'he' ? 0.23 : 0.085 });
@@ -4533,9 +4543,13 @@ function stepSimulation(dt) {
           spawnHardcoreExplosion(p.x, hitT.y + 0.3, p.z, false);
           spawnArmorDebris(p.x, hitT.y + 0.4, p.z, 8, [0.16, 0.17, 0.20], -p.vx * 0.05, -p.vz * 0.05, 19);
         }
+        const spMeta = resolveSplashDamageMeta(p);
         for (const e of getEnemiesOf(p.team)) {
-          if (Math.hypot(e.x - p.x, e.z - p.z) < (p.splashR || 2.5)) {
-            damageMech(e, Math.round(p.dmg * 0.7), p.owner, { staggerDmg: 28, element: p.element, hitX: e.x, hitY: e.y + 1.0, hitZ: e.z });
+          if (Math.hypot(e.x - p.x, e.z - p.z) < (p.splashR || 2.5) && Math.abs((e.y + 1.0) - p.y) < 4.8) {
+            damageMech(e, spMeta.dmg, p.owner, {
+              staggerDmg: spMeta.staggerDmg, weaponKind: spMeta.weaponKind, isHeavy: spMeta.isHeavy,
+              element: spMeta.element, hitX: e.x, hitY: e.y + 1.0, hitZ: e.z,
+            });
           }
         }
       } else {
@@ -4580,7 +4594,7 @@ function stepSimulation(dt) {
     }
     if (!hit) {
       for (const t of getEnemiesOf(p.team)) {
-        if (Math.hypot(t.x - p.x, t.z - p.z) <= t.radius + 0.75 && Math.abs(t.y + 1.05 - p.y) < 2.6) {
+        if (segmentHitsTarget(p0, p, t, 0.75, 2.6)) {
           if (p.kind === 'he') {
             spawnHardcoreExplosion(p.x, p.y, p.z, false);
             for (const e2 of getEnemiesOf(p.team)) {
@@ -6739,8 +6753,16 @@ function renderHud() {
       allyMarkers.push({ x: p.x, y: p.y });
     } else if (lockedObj && m.id === lockedObj.id) {
       const dist = Math.round(Math.hypot(m.x - player.x, m.z - player.z));
+      let occluded = false;
+      if (player && player.alive && dist > 3) {
+        const sx = player.x, sy = player.y + 1.25, sz = player.z;
+        const dx = m.x - sx, dy = (m.y + 1.1) - sy, dz = m.z - sz;
+        const d3 = Math.hypot(dx, dy, dz) || 1;
+        const ray = castBossCoverRay3D(sx, sy, sz, dx / d3, dy / d3, dz / d3, d3);
+        occluded = Boolean(ray.blocked && ray.len < d3 - (m.radius || 1.35) - 0.6);
+      }
       locked = {
-        x: p.x, y: p.y, dist,
+        x: p.x, y: p.y, dist, occluded,
         alt: Math.max(0, Math.round(m.y - 0.85)),
         hpRatio: m.hp / m.maxHp,
         shieldRatio: m.maxShield > 0 ? (m.shield / m.maxShield) : 0,
