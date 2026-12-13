@@ -29,19 +29,22 @@ import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } fr
 import { loadTuning } from './game-config.js?v=boss2';
 import {
   getBossRepulseSafeRadius,
+  resolveInitialProtoMode,
   canWriteFormalLoot,
   computePhaseCarryover,
   evaluateTrueEvadeThreat,
+  stepDashTimer,
   createMomentumState,
+  resetMomentumState,
   armMomentumSlingshot,
   launchMomentumSlingshot,
-  stepMomentumSlingshot,
-} from './proto-mechanics.js?v=p0_fix3';
+  applyMomentumSlingshotVelocity,
+} from './proto-mechanics.js?v=p0_fix4';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
 const isTrailerMode = new URLSearchParams(window.location.search).get('trailer') === '1';
-let protoMode = new URLSearchParams(window.location.search).get('proto') === 'momentum_a' ? 'momentum_a' : 'baseline';
+let protoMode = resolveInitialProtoMode({ search: window.location.search, isLabEmbed });
 if (isTrailerMode) {
   const drw = document.getElementById('demo-drawer');
   if (drw) drw.style.display = 'none';
@@ -442,6 +445,7 @@ function makeMech(cfg) {
     parrySeq: 0,
     evadeConsumedActKey: null,
     momentumState: createMomentumState(),
+    dashJustEnded: false,
     hitArenaWall: false,
     evadeBuffT: 0,
     shieldBreakBuffT: 0,
@@ -679,6 +683,8 @@ function loadLabyrinthRoom(roomId) {
     player.alive = true;
     player.x = -16; player.z = 26; player.y = 0.9;
     player.vx = 0; player.vy = 0; player.vz = 0;
+    player.dashT = 0; player.dashJustEnded = false;
+    resetMomentumState(player.momentumState);
     player.moveYaw = Math.PI * 0.92; player.aimYaw = Math.PI * 0.92;
     player.boost = player.maxBoost;
     if (room.healPct) player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * room.healPct));
@@ -763,7 +769,8 @@ function initBattle(clearField = true, startPhase = 1) {
     meleeId: 'saber_01',
     weapon: 'rifle_01',
   };
-  lab.isDebugRun = Boolean(isLabEmbed || isTrailerMode || startPhase >= 3);
+  if (!isLabEmbed) protoMode = 'baseline';
+  lab.isDebugRun = Boolean(isLabEmbed || isTrailerMode || startPhase >= 3 || protoMode !== 'baseline');
   if (startPhase >= 3) {
     // Quick Boss Test gives a balanced mid-run Lv.2 build (NOT Lv.4 god gear!) so the Boss duel is genuinely tense!
     lab.modules = { weapon: 2, propulsion: 1, defense: 1, firecontrol: 1 };
@@ -1608,7 +1615,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       // Finite-Ammo Combat Loop: Every kill resupplies precious tactical ammo!
       resupplyPlayer(30, 2, 4, '+30步枪 +2重炮');
       if (target.isBoss) {
-        const isFormalRun = canWriteFormalLoot({ isDebugRun: lab.isDebugRun, isLabEmbed, isTrailerMode });
+        const isFormalRun = canWriteFormalLoot({ isDebugRun: lab.isDebugRun, isLabEmbed, isTrailerMode, protoMode });
         const drop = isFormalRun ? unlockRandomCrimsonPart() : null;
         mission.lastDrop = drop;
         mission.state = 'victory';
@@ -1620,6 +1627,8 @@ function damageMech(target, dmg, attacker, opts = {}) {
         if (attacker === player) { triggerHitstop(0.085, 0.95); slowMo = Math.max(slowMo, 0.22); }
       }
     } else if (target.isPlayer) {
+      target.dashT = 0; target.dashJustEnded = false;
+      resetMomentumState(target.momentumState);
       mission.state = 'defeat';
       setTimeout(() => { if (mission.state === 'defeat') showMissionModal(false, null); }, 1200);
     }
@@ -2818,6 +2827,8 @@ function stepPlayer(dt) {
     const isAirborneNow = player.y > sampleGroundHeight(player.x, player.z, player.y) + 1.8;
     const dashCost = isAirborneNow ? 10 : 14;
     if (player.dashCd <= 0 && player.boost >= 8) {
+      resetMomentumState(player.momentumState);
+      player.dashJustEnded = false;
       const didJustEvade = tryTriggerJustEvade();
       if (didJustEvade && protoMode === 'momentum_a' && player.momentumState) {
         armMomentumSlingshot(player.momentumState);
@@ -3104,7 +3115,8 @@ function stepPlayer(dt) {
   }
 
   // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics!
-  const wasDashing = player.dashT > 0;
+  const dashEndedNow = Boolean(player.dashJustEnded);
+  player.dashJustEnded = false;
   const baseAcc = tuning.moveAccel ?? 42;
   const stunSlow = (player.overheatStunT || 0) > 0 ? 0.25 : 1.0;
   const accel = (player.dashT > 0 ? baseAcc * 0.68 : player.iaidoCharging ? baseAcc * 0.48 : baseAcc) * spdMul * stunSlow;
@@ -3113,27 +3125,33 @@ function stepPlayer(dt) {
   const damp = Math.exp(-drag * dt);
   player.vx *= damp; player.vz *= damp;
 
-  stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
-  // Mode A ("借势追击" / Momentum Slingshot): preserve 55% dash exit velocity for 0.70s after a Just-Evade dash!
+  // Mode A ("借势追击" / Momentum Slingshot): applied cleanly to (vx, vz) BEFORE collision resolution!
   if (protoMode === 'momentum_a' && player.momentumState) {
-    const wallHit = Math.abs(player.x) >= ARENA_W * 0.438 || Math.abs(player.z) >= ARENA_H * 0.438;
-    if (wasDashing && player.dashT <= 0 && player.momentumState.pending) {
-      const dashExitSpeed = Math.min(tuning.dashSpeed ?? 30, Math.hypot(player.vx, player.vz));
-      const normalSpeed = baseAcc / Math.max(0.5, tuning.glideDrag ?? 2.75);
+    const normalSpeed = (baseAcc * spdMul) / Math.max(0.5, tuning.glideDrag ?? 2.75);
+    if (dashEndedNow && player.momentumState.pending) {
+      const dashExitSpeed = Math.hypot(player.vx, player.vz);
       const dX = iLen > 0.1 ? ix : player.vx;
       const dZ = iLen > 0.1 ? iz : player.vz;
-      launchMomentumSlingshot(player.momentumState, { dashExitSpeed, dirX: dX, dirZ: dZ, normalSpeed });
-      if (player.momentumState.active) {
+      if (launchMomentumSlingshot(player.momentumState, { dashExitSpeed, dirX: dX, dirZ: dZ, dashDirX: player.vx, dashDirZ: player.vz, normalSpeed })) {
         spawnAfterimage(player, [0.22, 2.25, 2.85], 0.32);
       }
-    } else if (player.dashT <= 0 && player.momentumState.active) {
-      const mom = stepMomentumSlingshot(player.momentumState, { dt, ix, iz, hitWall: wallHit });
-      if (mom.active && player.meleeT <= 0) {
-        player.x = clamp(player.x + mom.addVx * dt, -ARENA_W * 0.44, ARENA_W * 0.44);
-        player.z = clamp(player.z + mom.addVz * dt, -ARENA_H * 0.44, ARENA_H * 0.44);
-        if (Math.random() < dt * 16) spawnAfterimage(player, [0.18, 1.95, 2.65], 0.22);
+    }
+    if (player.dashT <= 0 && player.momentumState.active) {
+      const mom = applyMomentumSlingshotVelocity(player.momentumState, {
+        vx: player.vx, vz: player.vz, dt, ix, iz, normalSpeed, meleeActive: player.meleeT > 0,
+      });
+      player.vx = mom.vx; player.vz = mom.vz;
+      if (mom.active && !mom.reversing && Math.random() < dt * 16) {
+        spawnAfterimage(player, [0.18, 1.95, 2.65], 0.22);
       }
     }
+  }
+
+  const predX = player.x + player.vx * dt, predZ = player.z + player.vz * dt;
+  stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
+  if (protoMode === 'momentum_a' && player.momentumState?.active && Math.hypot(player.x - predX, player.z - predZ) > 0.08) {
+    // Wall / mesa / obstacle collision pushed player back -> immediately halt extra momentum!
+    resetMomentumState(player.momentumState);
   }
   input.parryFresh = false; // Fresh-press parry flag NEVER lingers across frames!
   audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
@@ -3987,7 +4005,7 @@ function stepSimulation(dt) {
     if (m.missileCd > 0) m.missileCd -= dt;
     if (m.droneCd > 0) m.droneCd -= dt;
     if (m.empCd > 0) m.empCd -= dt;
-    if (m.dashT > 0) m.dashT -= dt;
+    if (m.dashT > 0) stepDashTimer(m, dt);
     if (m.dashCd > 0) m.dashCd -= dt;
     if (m.iframeT > 0) m.iframeT -= dt;
     if (m.meleeT > 0) {
@@ -6301,6 +6319,8 @@ function openFieldHangar() {
     player.heReserve = Math.max(player.heReserve, 12);
     player.missiles = Math.max(player.missiles, 10);
     player.vx = 0; player.vy = 0; player.vz = 0;
+    player.dashT = 0; player.dashJustEnded = false;
+    resetMomentumState(player.momentumState);
   }
   audio.staggerBreak();
   renderFieldHangarUI();
@@ -6914,9 +6934,10 @@ window.addEventListener('message', (ev) => {
     else initBattle(false, 3);
   } else if (msg.type === 'set_proto_mode') {
     markDebugRun();
-    protoMode = msg.mode === 'momentum_a' ? 'momentum_a' : 'baseline';
+    protoMode = (isLabEmbed && msg.mode === 'momentum_a') ? 'momentum_a' : 'baseline';
     if (player && player.momentumState) {
-      player.momentumState = createMomentumState();
+      resetMomentumState(player.momentumState);
+      player.dashJustEnded = false;
       addPopup(player.x, player.y + 3.8, player.z, protoMode === 'momentum_a' ? '🧪 实验档 A · 借势追击' : '🧪 实验档 · 基线对照', '#78f0ff', true);
     }
   } else if (msg.type === 'set_boss_pilot') {

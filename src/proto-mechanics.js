@@ -9,11 +9,39 @@ export function getBossRepulseSafeRadius(foeRadius = 1.35) {
 }
 
 /**
- * Formal loot/progression gate: ONLY pure formal runs may write permanent unlocks.
- * Any debug/lab/skip/mid-run cheat taints the run persistently until a fresh formal initBattle.
+ * Resolve initial prototype experiment mode from URL query.
+ * Only `lab=1` (Tuning Lab) may enter non-baseline experiment modes; normal formal entry is always 'baseline'.
  */
-export function canWriteFormalLoot({ isDebugRun = false, isLabEmbed = false, isTrailerMode = false } = {}) {
-  return !isDebugRun && !isLabEmbed && !isTrailerMode;
+export function resolveInitialProtoMode({ search = '', isLabEmbed = false } = {}) {
+  if (!isLabEmbed) return 'baseline';
+  const p = new URLSearchParams(search).get('proto');
+  return p === 'momentum_a' ? 'momentum_a' : 'baseline';
+}
+
+/**
+ * Formal loot/progression gate: ONLY pure formal baseline runs may write permanent unlocks.
+ * Any debug/lab/skip/mid-run cheat or non-baseline prototype mode taints/blocks formal writes.
+ */
+export function canWriteFormalLoot({
+  isDebugRun = false,
+  isLabEmbed = false,
+  isTrailerMode = false,
+  protoMode = 'baseline',
+} = {}) {
+  return !isDebugRun && !isLabEmbed && !isTrailerMode && protoMode === 'baseline';
+}
+
+/**
+ * Decrement dash timer and emit a one-shot `dashJustEnded` event on the exact transition >0 -> 0.
+ */
+export function stepDashTimer(m, dt) {
+  if (!m || m.dashT <= 0) return false;
+  m.dashT = Math.max(0, m.dashT - dt);
+  if (m.dashT <= 0) {
+    m.dashJustEnded = true;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -192,83 +220,107 @@ export function createMomentumState() {
     dirZ: 1,
     initialExtra: 0,
     extraSpeed: 0,
+    launchCount: 0,
   };
 }
 
+export function resetMomentumState(state) {
+  if (!state) return;
+  state.pending = false;
+  state.active = false;
+  state.elapsed = 0;
+  state.initialExtra = 0;
+  state.extraSpeed = 0;
+}
+
 export function armMomentumSlingshot(state) {
+  if (!state) return;
   state.pending = true;
 }
 
-export function launchMomentumSlingshot(state, { dashExitSpeed, dirX, dirZ, normalSpeed }) {
+/**
+ * Preserve dash excess momentum above normalSpeed after a Just-Evade dash:
+ * - On 90° lateral redirect: carries 55% of excess (`0.55 * max(0, dashExitSpeed - normalSpeed)`).
+ * - Along same dash vector: smoothly holds excess without dropping below natural glide (`0.55 + 0.45 * align`),
+ *   never exceeding dashExitSpeed and never double-accelerating (existing velocity along `dir` is deducted).
+ */
+export function launchMomentumSlingshot(state, { dashExitSpeed, dirX, dirZ, dashDirX = dirX, dashDirZ = dirZ, normalSpeed }) {
+  if (!state) return false;
+  state.pending = false;
   const len = Math.hypot(dirX, dirZ);
   if (len < 1e-4) {
-    state.pending = false;
-    state.active = false;
-    state.extraSpeed = 0;
-    return;
+    resetMomentumState(state);
+    return false;
   }
-  const targetCarrySpeed = dashExitSpeed * MOMENTUM_A_CFG.carryRatio;
-  const extra = Math.max(0, targetCarrySpeed - normalSpeed);
-  state.pending = false;
-  if (extra <= 0.01) {
-    state.active = false;
-    state.extraSpeed = 0;
-    return;
+  const ndx = dirX / len, ndz = dirZ / len;
+  const dLen = Math.hypot(dashDirX, dashDirZ) || 1;
+  const align = Math.max(0, Math.min(1, ndx * (dashDirX / dLen) + ndz * (dashDirZ / dLen)));
+  const excess = Math.max(0, dashExitSpeed - normalSpeed);
+  const carryFactor = MOMENTUM_A_CFG.carryRatio + (1 - MOMENTUM_A_CFG.carryRatio) * align;
+  const bonusPeak = excess * carryFactor;
+  if (bonusPeak <= 0.05) {
+    resetMomentumState(state);
+    return false;
   }
   state.active = true;
   state.elapsed = 0;
-  state.dirX = dirX / len;
-  state.dirZ = dirZ / len;
-  // Never stack above the single-dash carry cap!
-  state.initialExtra = extra;
-  state.extraSpeed = extra;
+  state.dirX = ndx;
+  state.dirZ = ndz;
+  state.initialExtra = bonusPeak;
+  state.extraSpeed = bonusPeak;
+  state.launchCount = (state.launchCount || 0) + 1;
+  return true;
 }
 
-export function stepMomentumSlingshot(state, { dt, ix = 0, iz = 0, hitWall = false }) {
-  if (!state.active || dt <= 0) return { addVx: 0, addVz: 0, active: false };
-  if (hitWall) {
-    state.active = false;
-    state.extraSpeed = 0;
-    return { addVx: 0, addVz: 0, active: false };
+/**
+ * Apply Mode A velocity envelope BEFORE collision resolution (no post-collision x/z mutation!).
+ * Uses smooth parabolic hold `(1 - u^2)` over 0.70s and deducts existing glide velocity along `dir`.
+ */
+export function applyMomentumSlingshotVelocity(state, { vx, vz, dt, ix = 0, iz = 0, normalSpeed = 13.45, meleeActive = false }) {
+  if (!state || !state.active || dt <= 0 || meleeActive) {
+    return { vx, vz, active: Boolean(state?.active), reversing: false };
   }
 
   const iLen = Math.hypot(ix, iz);
   const reversing = iLen > 0.1 && ((ix / iLen) * state.dirX + (iz / iLen) * state.dirZ) < MOMENTUM_A_CFG.reverseDotThresh;
 
   if (reversing) {
-    // Linear frame-rate-independent cancel within 0.10s
     const cancelRate = state.initialExtra / MOMENTUM_A_CFG.reverseCancelSec;
     state.extraSpeed = Math.max(0, state.extraSpeed - cancelRate * dt);
     if (state.extraSpeed <= 0.01) {
-      state.active = false;
-      state.extraSpeed = 0;
-      return { addVx: 0, addVz: 0, active: false };
+      resetMomentumState(state);
+      return { vx, vz, active: false, reversing: true };
     }
-  } else {
-    state.elapsed += dt;
-    const u = Math.min(1, state.elapsed / MOMENTUM_A_CFG.durationSec);
-    // Smooth cubic ease-out decay to 0 at 0.70s (identical across 30/60/120 Hz!)
-    const remain = (1 - u) * (1 - u);
-    state.extraSpeed = Math.min(state.extraSpeed, state.initialExtra * remain);
-    if (u >= 1 || state.extraSpeed <= 0.01) {
-      state.active = false;
-      state.extraSpeed = 0;
-      return { addVx: 0, addVz: 0, active: false };
-    }
-    // Gentle steering while carrying momentum if player steers laterally (non-reverse)
-    if (iLen > 0.1) {
-      const steerBlend = 1 - Math.exp(-5.5 * dt);
-      const nx = state.dirX + ((ix / iLen) - state.dirX) * steerBlend;
-      const nz = state.dirZ + ((iz / iLen) - state.dirZ) * steerBlend;
-      const nLen = Math.hypot(nx, nz) || 1;
-      state.dirX = nx / nLen;
-      state.dirZ = nz / nLen;
-    }
+    return { vx, vz, active: true, reversing: true };
   }
 
+  state.elapsed += dt;
+  const u = Math.min(1, state.elapsed / MOMENTUM_A_CFG.durationSec);
+  const remain = 1 - u * u;
+  state.extraSpeed = Math.min(state.extraSpeed, state.initialExtra * remain);
+  if (u >= 1 || state.extraSpeed <= 0.01) {
+    resetMomentumState(state);
+    return { vx, vz, active: false, reversing: false };
+  }
+
+  if (iLen > 0.1) {
+    const steerBlend = 1 - Math.exp(-5.5 * dt);
+    const nx = state.dirX + ((ix / iLen) - state.dirX) * steerBlend;
+    const nz = state.dirZ + ((iz / iLen) - state.dirZ) * steerBlend;
+    const nLen = Math.hypot(nx, nz) || 1;
+    state.dirX = nx / nLen;
+    state.dirZ = nz / nLen;
+  }
+
+  // Velocity envelope = normalSpeed + extraSpeed; deduct curProj so there is zero double-acceleration!
+  const targetSpeed = normalSpeed + state.extraSpeed;
+  const curProj = vx * state.dirX + vz * state.dirZ;
+  const delta = Math.max(0, Math.min(state.extraSpeed, targetSpeed - curProj));
+
   return {
-    addVx: state.dirX * state.extraSpeed,
-    addVz: state.dirZ * state.extraSpeed,
+    vx: vx + state.dirX * delta,
+    vz: vz + state.dirZ * delta,
     active: true,
+    reversing: false,
   };
 }
