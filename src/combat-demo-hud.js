@@ -337,6 +337,18 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     // Subtle 10% armor notch ticks
     ctx.fillStyle = 'rgba(8, 10, 16, 0.42)';
     for (let i = 1; i < 10; i++) ctx.fillRect(bx + (bw * i) / 10, curY, 1.2 * s, hpH);
+    // 70% (P2) & 35% (P3) Phase Shield-Reconstruct threshold markers!
+    for (const [ratio, lbl, crossed] of [[0.70, 'P2', (b.phase || 1) >= 2], [0.35, 'P3', (b.phase || 1) >= 3]]) {
+      const tx = bx + bw * ratio;
+      ctx.fillStyle = crossed ? 'rgba(255, 255, 255, 0.25)' : '#7cf6ff';
+      ctx.fillRect(tx - 1.1 * s, curY - 2 * s, 2.2 * s, hpH + 4 * s);
+      if (!crossed) {
+        ctx.font = `900 ${Math.round(8.5 * s)}px "SF Mono", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#a8f8ff';
+        ctx.fillText(lbl, tx, curY - 3 * s);
+      }
+    }
 
     // Golden ACS / STAGGER Overload Bar directly beneath HP
     const stY = curY + hpH + 4 * s;
@@ -346,15 +358,16 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillRect(bx, stY, bw * Math.max(0, Math.min(1, b.staggerRatio)), 6 * s);
 
     if (b.staggered) {
+      const heldSlot = hud.player?.heldSlot || 'rifle';
       ctx.font = `900 ${Math.round(12 * s)}px "SF Mono", "PingFang SC", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillStyle = b.canExecute ? '#fff69e' : '#ffd258';
-      ctx.fillText(
-        b.canExecute
-          ? `⚡ BOSS 破防瘫痪！立即按 [J] 自动拔刀处决 (${b.staggerTimeLeft.toFixed(1)}s) ⚡`
-          : `⚡ BOSS STAGGER! 贴近 17m 内按 [J] 发动处决 (${b.staggerTimeLeft.toFixed(1)}s)`,
-        w * 0.5, stY + 19 * s
-      );
+      const stagText = heldSlot === 'melee'
+        ? (b.canExecute
+          ? `⚡ BOSS 破防瘫痪！立即按 [J] 近战处决 (${b.staggerTimeLeft.toFixed(1)}s) ⚡`
+          : `⚡ BOSS STAGGER! 贴近 17m 内按 [J] 发动处决 (${b.staggerTimeLeft.toFixed(1)}s)`)
+        : `⚡ BOSS 破防瘫痪！[J] 远程弱点暴击 ×1.85 ｜ 切 [3] 发动近战处决 (${b.staggerTimeLeft.toFixed(1)}s) ⚡`;
+      ctx.fillText(stagText, w * 0.5, stY + 19 * s);
     } else if (b.telegraph) {
       ctx.font = `900 ${Math.round(12 * s)}px "SF Mono", "PingFang SC", sans-serif`;
       ctx.textAlign = 'center';
@@ -608,7 +621,7 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
       const pulse = 0.5 + 0.5 * Math.sin((hud.time || 0) * 18);
       const exTxt = held === 'melee'
         ? '⚡ [J] 破防处决就绪 · 命中回满推进'
-        : '⚡ [J] 自动拔刀处决就绪 · 命中回满推进';
+        : '⚡ [J] 远程弱点 ×1.85 · 切 [3] 可发动处决';
       ctx.font = `900 ${Math.round(11 * s)}px "SF Mono", "PingFang SC", sans-serif`;
       const exW = ctx.measureText(exTxt).width + 16 * s;
       const exX = rx - exW;

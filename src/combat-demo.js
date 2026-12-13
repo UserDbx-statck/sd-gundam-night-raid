@@ -17,7 +17,7 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
-import { drawCombatDemoHud } from './combat-demo-hud.js?v=boss1';
+import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix2';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose, getMeleeWeightClass } from './melee-poses.js?v=sword1';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
@@ -25,7 +25,7 @@ import {
   ALLY_LOADOUT_A, ALLY_LOADOUT_B, ENEMY_GRUNT_LOADOUT_A, ENEMY_GRUNT_LOADOUT_B,
   ENEMY_CRIMSON_BOSS_LOADOUT, ENEMY_PHOENIX_BOSS_LOADOUT, ENEMY_BLACKGOLD_BOSS_LOADOUT,
 } from './custom-loadout.js?v=trailer4';
-import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js';
+import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js?v=p0_fix2';
 import { loadTuning } from './game-config.js?v=boss2';
 
 let tuning = loadTuning();
@@ -357,6 +357,9 @@ function showMissionModal(victory, drop = null) {
     lootBox.innerHTML = drop.alreadyComplete
       ? `🏆 全套赤曜核心部件已集齐！可回机库自由搭配涂色。`
       : `🏆 战利品解锁：【<b>${drop.label}</b>】 (${drop.unlockedCount}/${drop.totalCount})`;
+  } else if (victory && lab.isDebugRun) {
+    lootBox.style.display = 'block';
+    lootBox.innerHTML = '🧪 演武/调试局 · 不写入正式机库收藏与战利品进度';
   } else {
     lootBox.style.display = 'none';
   }
@@ -682,7 +685,16 @@ function loadLabyrinthRoom(roomId) {
   mission.phase = room.roomNum;
   mission.maxPhase = 4;
   mission.state = 'active';
-  setMissionBanner(room.name, room.sub, room.isBossRoom ? '#ff5248' : '#7ef4ff', 4.2);
+  let bannerSub = room.sub;
+  if (room.isBossRoom) {
+    const activeBoss = mechs.find((m) => m.alive && m.isBoss);
+    if (activeBoss?.bossType === 'phoenix') {
+      bannerSub = '🔥 星焰凤凰降临！滞空蓄力时用 [2] 重炮/狙击 或 空中近战 触发【坠机破防】！';
+    } else if (activeBoss?.bossType === 'blackgold') {
+      bannerSub = '⚡ 黑金悬臂翼降临！看白金闪光按 [J] 连弹居合破盾 · 掩体可挡横扫光束！';
+    }
+  }
+  setMissionBanner(room.name, bannerSub, room.isBossRoom ? '#ff5248' : '#7ef4ff', 4.2);
   if (room.isBossRoom) audio.warnBeep();
   cam.x = player ? player.x : 0;
   cam.z = player ? player.z : 0;
@@ -735,6 +747,7 @@ function initBattle(clearField = true, startPhase = 1) {
     meleeId: 'saber_01',
     weapon: 'rifle_01',
   };
+  lab.isDebugRun = Boolean(isLabEmbed || isTrailerMode || startPhase >= 3);
   if (startPhase >= 3) {
     // Quick Boss Test gives a balanced mid-run Lv.2 build (NOT Lv.4 god gear!) so the Boss duel is genuinely tense!
     lab.modules = { weapon: 2, propulsion: 1, defense: 1, firecontrol: 1 };
@@ -1455,15 +1468,27 @@ function damageMech(target, dmg, attacker, opts = {}) {
     const hpRatio = target.hp / Math.max(1, target.maxHp);
     const nextPhase = (target.bossPhase === 1 && hpRatio <= 0.70) ? 2 : (target.bossPhase === 2 && hpRatio <= 0.35) ? 3 : 0;
     if (nextPhase) {
+      // Carry over active stagger / buildup progress into immediate new-shield shred so phase transitions never feel like swallowed DPS!
+      let carryFrac = 0;
+      if (target.staggeredT > 0) {
+        carryFrac = clamp((target.staggeredT / Math.max(0.5, target.staggerMaxT || 4.4)) * 0.38, 0.12, 0.38);
+      } else if (target.stagger > 0) {
+        carryFrac = clamp((target.stagger / Math.max(1, target.maxStagger || 100)) * 0.22, 0, 0.22);
+      }
+      const carryShred = Math.round(target.maxShield * carryFrac);
       target.bossPhase = nextPhase;
-      target.shield = target.maxShield;
+      target.shield = Math.max(0, target.maxShield - carryShred);
       target.stagger = 0;
       target.staggeredT = 0;
+      clearParryWindow(target);
       target.bossAct = null;
       target.weakpointOpen = false;
       target.parryChain = 0;
       target.labForceAct = false;
       target.bossSpecCd = 1.25;
+      if (carryShred > 0) {
+        addPopup(target.x, target.y + 3.4, target.z, `阶段重构 · 失衡结转 -${carryShred}盾`, '#78f0ff', true);
+      }
       if (player && player.alive && Math.hypot(player.x - target.x, player.z - target.z) < 15) {
         const pdx = player.x - target.x, pdz = player.z - target.z, pd = Math.hypot(pdx, pdz) || 1;
         player.vx = (pdx / pd) * 28; player.vz = (pdz / pd) * 28;
@@ -1584,10 +1609,11 @@ function damageMech(target, dmg, attacker, opts = {}) {
       // Finite-Ammo Combat Loop: Every kill resupplies precious tactical ammo!
       resupplyPlayer(30, 2, 4, '+30步枪 +2重炮');
       if (target.isBoss) {
-        const drop = unlockRandomCrimsonPart();
+        const isFormalRun = !lab.isDebugRun && !isLabEmbed && !isTrailerMode;
+        const drop = isFormalRun ? unlockRandomCrimsonPart() : null;
         mission.lastDrop = drop;
         mission.state = 'victory';
-        showLootToast(drop);
+        if (drop) showLootToast(drop);
         triggerHitstop(0.14, 1.3);
         slowMo = 0.65;
         setTimeout(() => { if (mission.state === 'victory') showMissionModal(true, drop); }, 1350);
@@ -1604,20 +1630,20 @@ function damageMech(target, dmg, attacker, opts = {}) {
 
 // 1. Rapid Autocannon Tracer Burst ([J])
 function fireAutocannon(shooter, target) {
+  const isShadowSniper = shooter.activeWpnId === 'shadow_sniper' || shooter.loadout?.build?.rifleId === 'shadow_sniper';
+  const spd = (tuning.rifleSpeed || 51) * (isShadowSniper ? 1.55 : 1.0);
   const spread = (Math.random() - 0.5) * 0.065;
   let yaw = shooter.aimYaw + spread;
   let pitch = 0;
   if (target && target.alive) {
     const dx = target.x - shooter.x, dy = (target.y + 1.0) - (shooter.y + 1.15), dz = target.z - shooter.z;
     const dist = Math.hypot(dx, dz) || 1;
-    const leadT = Math.min(0.25, dist / 108);
+    const leadT = Math.min(0.32, dist / Math.max(24, spd));
     const lx = target.x + target.vx * leadT - shooter.x;
     const lz = target.z + target.vz * leadT - shooter.z;
     yaw = Math.atan2(lx, lz) + spread;
     pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
   }
-  const isShadowSniper = shooter.activeWpnId === 'shadow_sniper' || shooter.loadout?.build?.rifleId === 'shadow_sniper';
-  const spd = (tuning.rifleSpeed || 51) * (isShadowSniper ? 1.55 : 1.0);
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
     shooter.x + Math.sin(yaw) * 1.9 - Math.cos(yaw) * 0.95,
@@ -1671,14 +1697,15 @@ function fireAutocannon(shooter, target) {
 
 // 2. Heavy High-Explosive Cannon ([L]/[F]) — Zero-lock heavy artillery shell!
 function fireHeavyCannon(shooter, target) {
+  const spd = tuning.cannonSpeed || 39;
   let yaw = shooter.aimYaw, pitch = 0;
   if (target && target.alive) {
     const dx = target.x - shooter.x, dy = (target.y + 0.9) - (shooter.y + 1.25), dz = target.z - shooter.z;
     const dist = Math.hypot(dx, dz) || 1;
-    yaw = Math.atan2(target.x + target.vx * Math.min(0.28, dist / 82) - shooter.x, target.z + target.vz * Math.min(0.28, dist / 82) - shooter.z);
+    const leadT = Math.min(0.36, dist / Math.max(20, spd));
+    yaw = Math.atan2(target.x + target.vx * leadT - shooter.x, target.z + target.vz * leadT - shooter.z);
     pitch = clamp(Math.atan2(dy, dist), -0.45, 0.45);
   }
-  const spd = tuning.cannonSpeed || 84;
   const fx = Math.sin(yaw) * Math.cos(pitch), fy = Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
   const [mx, my, mz] = shooter.muzzlePos || [
     shooter.x + Math.sin(yaw) * 2.1 - Math.cos(yaw) * 0.95,

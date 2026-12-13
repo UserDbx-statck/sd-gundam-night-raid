@@ -128,7 +128,7 @@ export const TACTICAL_CHIPS = [
     name: '居高临下',
     color: '#c084fc',
     icon: '🦅',
-    desc: '在高台俯射或空中 [坠星下劈] 命中时，额外破盾 +35% 并返还 50% 推进槽',
+    desc: '在高台俯射时破盾加成由 +25% 增至 +55%，空中 [坠星下劈] 命中返还 50% 推进槽',
   },
   {
     id: 'perfect_iaido',
@@ -209,7 +209,7 @@ export const LABYRINTH_ROOMS = {
     id: 'room2_sniper',
     roomNum: 2,
     name: 'ROOM 2/4 · 狙击高台压制',
-    sub: '跃上玄武岩高台享受 +20% 破盾增益 · [Space] 闪避狙击压制！',
+    sub: '跃上玄武岩高台享受 +25% 破盾增益 · [Space] 闪避狙击压制！',
     baseSp: 3,
     healPct: 0.25,
     exitPos: [44, -26],
