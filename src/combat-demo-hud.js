@@ -474,6 +474,32 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
     ctx.fillStyle = empPct >= 0.99 ? '#7ef4ff' : '#ff9442';
     ctx.fillRect(cx - 20 * s, cy + rad + 12 * s, 40 * s * empPct, 2.5 * s);
 
+    // Mode B ("红线矢量"): Continuous shrinking orange-red arc around boost ring + live available action pill!
+    if (pl.redline && pl.redline.active) {
+      const rPct = Math.max(0, Math.min(1, pl.redline.ratio || 0));
+      const rPulse = 0.65 + 0.35 * Math.sin((hud.time || 0) * 28);
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad + 10.5 * s, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * rPct);
+      ctx.strokeStyle = rPct < 0.30 ? `rgba(255, 62, 42, ${0.75 + 0.25 * rPulse})` : '#ff8c3a';
+      ctx.lineWidth = 3.6 * s;
+      ctx.stroke();
+
+      const rlTxt = `🔥 红线 ${pl.redline.remaining.toFixed(1)}s · [松+Space急停 / 重按J泄压]`;
+      ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
+      const rlW = ctx.measureText(rlTxt).width + 14 * s;
+      const rlX = baseX + 274 * s - rlW;
+      const rlY = baseY - (pl.canExecute ? 44 : 22) * s;
+      ctx.fillStyle = `rgba(128, 32, 12, ${0.76 + rPulse * 0.18})`;
+      ctx.fillRect(rlX, rlY, rlW, 19 * s);
+      ctx.strokeStyle = '#ff8c3a';
+      ctx.lineWidth = 1.2 * s;
+      ctx.strokeRect(rlX, rlY, rlW, 19 * s);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffe5b8';
+      ctx.fillText(rlTxt, rlX + rlW * 0.5, rlY + 9.5 * s);
+    }
+
     // RIGHT STACK: Altitude + Aux Systems + 3 Switchable Primary Weapons ([1] Rifle / [2] Cannon / [3] Blade)!
     const sx = baseX + 86 * s;
     const rx = baseX + 274 * s;

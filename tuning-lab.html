@@ -195,7 +195,7 @@
         <button class="s-btn gold" data-boss-move="bg_sweep_beam">🔦 横扫光束</button>
       </div>
     </div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=p0_fix1"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=p0_fix6"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -299,7 +299,7 @@
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=p0_fix1';
+        iframe.src = './combat-demo.html?lab=1&v=p0_fix6';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
@@ -369,11 +369,26 @@
       updateStageHint();
       post({ type: 'set_boss_pilot', enabled: bossPilotOn });
     };
+    let activeProtoMode = 'baseline';
+    function syncProtoButtons(mode) {
+      activeProtoMode = mode;
+      document.querySelectorAll('[data-proto]').forEach((b) => b.classList.toggle('on', b.dataset.proto === mode));
+    }
+    window.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'proto_mode_ack' && ev.data.mode) {
+        syncProtoButtons(ev.data.mode);
+      }
+    });
+    iframe.addEventListener('load', () => {
+      if (viewMode === 'combat') {
+        post({ type: 'set_proto_mode', mode: activeProtoMode });
+      }
+    });
     document.querySelectorAll('[data-proto]').forEach((btn) => {
       btn.onclick = () => {
         if (viewMode !== 'combat') setViewMode('combat');
         const mode = btn.dataset.proto;
-        document.querySelectorAll('[data-proto]').forEach((b) => b.classList.toggle('on', b.dataset.proto === mode));
+        syncProtoButtons(mode);
         post({ type: 'set_proto_mode', mode });
       };
     });

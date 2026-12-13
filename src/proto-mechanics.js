@@ -378,6 +378,7 @@ export const REDLINE_B_CFG = {
   enterRatio: 0.20,
   rearmRatio: 0.40,
   durationSec: 2.0,
+  ventIntentSec: 0.15,
   cannonRecoilSpeed: 22.0,
   cannonRecoilUp: 6.5,
   rifleBrakeMul: 0.20,
@@ -389,6 +390,7 @@ export function createRedlineState() {
     active: false,
     armed: true,
     ventUsed: false,
+    ventIntentT: 0,
     elapsed: 0,
     remaining: 0,
     enterCount: 0,
@@ -403,15 +405,32 @@ export function resetRedlineState(state) {
   state.active = false;
   state.armed = true;
   state.ventUsed = false;
+  state.ventIntentT = 0;
   state.elapsed = 0;
   state.remaining = 0;
   state.lastCueSec = 99;
+}
+
+export function armRedlineVentIntent(state) {
+  if (!state || !state.active || state.ventUsed) return false;
+  state.ventIntentT = REDLINE_B_CFG.ventIntentSec;
+  return true;
+}
+
+export function clearRedlineVentIntent(state) {
+  if (!state) return;
+  state.ventIntentT = 0;
+}
+
+export function shouldPausePassiveBoostRegen(state, protoMode) {
+  return protoMode === 'redline_b' && Boolean(state?.active);
 }
 
 export function stepRedlineState(state, { dt, prevBoostRatio, boostRatio, activeConsumption = false }) {
   if (!state || dt <= 0) return { event: null, active: Boolean(state?.active), remaining: state?.remaining || 0 };
 
   if (!state.active) {
+    state.ventIntentT = 0;
     if (boostRatio >= REDLINE_B_CFG.rearmRatio) {
       state.armed = true;
     }
@@ -419,6 +438,7 @@ export function stepRedlineState(state, { dt, prevBoostRatio, boostRatio, active
       state.active = true;
       state.armed = false;
       state.ventUsed = false;
+      state.ventIntentT = 0;
       state.elapsed = 0;
       state.remaining = REDLINE_B_CFG.durationSec;
       state.enterCount = (state.enterCount || 0) + 1;
@@ -428,35 +448,47 @@ export function stepRedlineState(state, { dt, prevBoostRatio, boostRatio, active
     return { event: null, active: false, remaining: 0 };
   }
 
+  if (state.ventIntentT > 0) {
+    state.ventIntentT = Math.max(0, state.ventIntentT - dt);
+  }
   state.elapsed += dt;
   state.remaining = Math.max(0, REDLINE_B_CFG.durationSec - state.elapsed);
-  if (state.remaining <= 0) {
+  if (state.remaining <= 1e-6) {
     state.active = false;
     state.ventUsed = true;
+    state.ventIntentT = 0;
+    state.remaining = 0;
     state.overheatCount = (state.overheatCount || 0) + 1;
     return { event: 'overheat', active: false, remaining: 0 };
   }
   return { event: null, active: true, remaining: state.remaining };
 }
 
-export function tryConsumeRedlineVent(state, { kind, hasAmmo = true, neutralDir = false }) {
+export function tryConsumeRedlineVent(state, { kind, hasAmmo = true, neutralDir = false, freshIntent = false }) {
   if (!state || !state.active || state.ventUsed) {
     return { vented: false, reason: 'inactive', grantIframe: false, extraDmgMul: 1.0 };
   }
   if (kind === 'brake_space') {
     if (!neutralDir) return { vented: false, reason: 'not_neutral', grantIframe: false, extraDmgMul: 1.0 };
     state.ventUsed = true;
+    state.ventIntentT = 0;
     state.active = false;
     state.remaining = 0;
     state.ventCount = (state.ventCount || 0) + 1;
     return { vented: true, kind, grantIframe: false, extraDmgMul: 1.0 };
   }
   if (kind === 'cannon_recoil' || kind === 'rifle_brake') {
+    // Require a fresh press intent AFTER entering Redline (prevents pre-held J auto-venting!)
+    if (!freshIntent && state.ventIntentT <= 0) {
+      return { vented: false, reason: 'no_fresh_intent', grantIframe: false, extraDmgMul: 1.0 };
+    }
     if (!hasAmmo) {
-      // Empty magazine MUST NOT consume the Redline vent opportunity!
+      // Empty magazine clears short intent buffer and MUST NOT consume Redline vent opportunity!
+      state.ventIntentT = 0;
       return { vented: false, reason: 'empty_ammo', grantIframe: false, extraDmgMul: 1.0 };
     }
     state.ventUsed = true;
+    state.ventIntentT = 0;
     state.active = false;
     state.remaining = 0;
     state.ventCount = (state.ventCount || 0) + 1;

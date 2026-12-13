@@ -15,6 +15,9 @@ import {
   applyMomentumSlingshotVelocity,
   createRedlineState,
   resetRedlineState,
+  armRedlineVentIntent,
+  clearRedlineVentIntent,
+  shouldPausePassiveBoostRegen,
   stepRedlineState,
   tryConsumeRedlineVent,
 } from '../src/proto-mechanics.js';
@@ -290,37 +293,92 @@ test('Mode B (红线矢量): active <=20% entry, 2s overheat, empty-ammo guard, 
   assert.equal(ent.event, 'entered');
   assert.equal(st.active, true);
 
-  // 3. Empty magazine fire MUST NOT consume vent!
+  // 3. Pre-held J across Redline MUST NOT auto-vent (preserves 3-way player choice!)
+  const preHeld = tryConsumeRedlineVent(st, { kind: 'rifle_brake', hasAmmo: true, freshIntent: false });
+  assert.equal(preHeld.vented, false);
+  assert.equal(preHeld.reason, 'no_fresh_intent');
+  assert.equal(st.active, true);
+
+  // 4. Fresh J press arms 0.15s buffer; empty magazine clears buffer and MUST NOT consume vent!
+  assert.equal(armRedlineVentIntent(st), true);
   const emptyC = tryConsumeRedlineVent(st, { kind: 'cannon_recoil', hasAmmo: false });
   assert.equal(emptyC.vented, false);
+  assert.equal(emptyC.reason, 'empty_ammo');
+  assert.equal(st.ventIntentT, 0);
   assert.equal(st.active, true);
   assert.equal(st.ventUsed, false);
 
-  // 4. Neutral + Space brake works even at 0% boost, grants NO iframe & NO extra dmg, consumes single vent
+  // 5. Slot swap / >0.15s expiry clears short buffer cleanly
+  armRedlineVentIntent(st);
+  clearRedlineVentIntent(st);
+  assert.equal(st.ventIntentT, 0);
+  armRedlineVentIntent(st);
+  for (let i = 0; i < 10; i++) stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.18, boostRatio: 0.18 });
+  assert.equal(st.ventIntentT, 0, '0.15s intent buffer must expire cleanly');
+
+  // 6. Neutral + Space brake works even at 0% boost, grants NO iframe & NO extra dmg, consumes single vent
   const brk = tryConsumeRedlineVent(st, { kind: 'brake_space', neutralDir: true });
   assert.equal(brk.vented, true);
   assert.equal(brk.grantIframe, false);
   assert.equal(brk.extraDmgMul, 1.0);
   assert.equal(st.active, false);
 
-  // 5. Second vent attempt in same entry blocked
-  assert.equal(tryConsumeRedlineVent(st, { kind: 'rifle_brake', hasAmmo: true }).vented, false);
+  // 7. Second vent attempt in same entry blocked (even with freshIntent=true)
+  assert.equal(tryConsumeRedlineVent(st, { kind: 'rifle_brake', hasAmmo: true, freshIntent: true }).vented, false);
 
-  // 6. Dipping <=20% again before recovering to >=40% is BLOCKED (no infinite re-entry!)
+  // 8. Dipping <=20% again before recovering to >=40% is BLOCKED (no infinite re-entry!)
   assert.equal(stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.30, boostRatio: 0.15, activeConsumption: true }).event, null);
   assert.equal(st.active, false);
 
-  // 7. Recovering to >=40% re-arms, then crossing <=20% enters again and expires to overheat after 2.0s
+  // 9. Recovering >=40% re-arms; release+fresh press J vents ONCE, holding J does not loop
   stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.38, boostRatio: 0.42, activeConsumption: false });
   assert.equal(st.armed, true);
   assert.equal(stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.22, boostRatio: 0.19, activeConsumption: true }).event, 'entered');
-  let ev = null;
-  for (let i = 0; i < 125; i++) {
-    const r = stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.19, boostRatio: 0.19, activeConsumption: false });
-    if (r.event) ev = r.event;
+  assert.equal(armRedlineVentIntent(st), true);
+  assert.equal(tryConsumeRedlineVent(st, { kind: 'rifle_brake', hasAmmo: true }).vented, true);
+  assert.equal(tryConsumeRedlineVent(st, { kind: 'rifle_brake', hasAmmo: true, freshIntent: true }).vented, false);
+
+  // 10. Exact 2.0s overheat frames at 30/60/120 Hz (60 / 120 / 240) + passive boost regen paused during Redline!
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    const s = createRedlineState();
+    let boost = 31;
+    // Dash drop 31% -> 17%
+    const prevR = boost / 100;
+    boost = 17;
+    const rEnter = stepRedlineState(s, { dt, prevBoostRatio: prevR, boostRatio: boost / 100, activeConsumption: true });
+    assert.equal(rEnter.event, 'entered');
+    assert.equal(shouldPausePassiveBoostRegen(s, 'redline_b'), true);
+
+    let overheatFrame = -1;
+    for (let f = 1; f <= hz * 3; f++) {
+      if (!shouldPausePassiveBoostRegen(s, 'redline_b')) boost = Math.min(100, boost + 34 * dt);
+      const r = stepRedlineState(s, { dt, prevBoostRatio: boost / 100, boostRatio: boost / 100, activeConsumption: false });
+      if (r.event === 'overheat') { overheatFrame = f; break; }
+    }
+    assert.equal(overheatFrame, hz * 2, `${hz}Hz must overheat on exact frame ${hz * 2}, got ${overheatFrame}`);
+    assert.equal(boost, 17, `${hz}Hz passive regen must stay paused during Redline (boost=${boost})`);
+    assert.equal(shouldPausePassiveBoostRegen(s, 'redline_b'), false, 'Passive regen must resume after overheat');
   }
-  assert.equal(ev, 'overheat');
-  assert.equal(st.active, false);
+
   resetRedlineState(st);
   assert.equal(st.armed, true);
+});
+
+test('Mode B integration hygiene: no early return on Space brake (clears Space+J), tuning-lab v=p0_fix6 & proto_mode_ack sync', () => {
+  const cd = fs.readFileSync(new URL('../src/combat-demo.js', import.meta.url), 'utf8');
+  const labHtml = fs.readFileSync(new URL('../tuning-lab.html', import.meta.url), 'utf8');
+
+  // Verify brake_space uses didRedlineBrake flag (NO early return skipping parryFresh/attackFresh cleanup!)
+  const brkIdx = cd.indexOf("kind: 'brake_space'");
+  assert.ok(brkIdx !== -1);
+  const brkSlice = cd.slice(brkIdx, brkIdx + 650);
+  assert.ok(brkSlice.includes('didRedlineBrake = true'), 'brake_space must set didRedlineBrake flag');
+  assert.ok(!brkSlice.includes('return;'), 'brake_space must NOT early-return out of stepPlayer');
+  assert.ok(cd.includes('input.parryFresh = false;') && cd.includes('input.attackFresh = false;'));
+
+  // Verify tuning-lab.html updated both iframe URLs and listens for proto_mode_ack
+  assert.ok(!labHtml.includes('p0_fix1'), 'tuning-lab.html must not contain stale p0_fix1');
+  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix6/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix6');
+  assert.ok(labHtml.includes("proto_mode_ack") && cd.includes("type: 'proto_mode_ack'"), 'Parent/iframe proto_mode_ack handshake must be wired');
 });

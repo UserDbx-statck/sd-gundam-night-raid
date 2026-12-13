@@ -17,7 +17,7 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
-import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix2';
+import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix6';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose, getMeleeWeightClass } from './melee-poses.js?v=sword1';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
@@ -42,9 +42,12 @@ import {
   REDLINE_B_CFG,
   createRedlineState,
   resetRedlineState,
+  armRedlineVentIntent,
+  clearRedlineVentIntent,
+  shouldPausePassiveBoostRegen,
   stepRedlineState,
   tryConsumeRedlineVent,
-} from './proto-mechanics.js?v=p0_fix5';
+} from './proto-mechanics.js?v=p0_fix6';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -1921,6 +1924,8 @@ function switchPlayerWeapon(targetSlot, silent = false) {
   const nextFam = targetSlot === 'cannon' ? 'cannon' : targetSlot === 'melee' ? 'saber' : 'rifle';
   player.swapFromWpn = prevWpn;
   player.heldSlot = targetSlot;
+  clearRedlineVentIntent(player.redlineState);
+  player.sniperStartedInRedline = false;
   if (player.loadout?.build) player.loadout.build.weapon = nextWpn;
   player.heldFirearm = targetSlot === 'cannon' ? 'bazooka' : 'rifle';
   player.swapDur = 0.28;
@@ -2830,13 +2835,19 @@ function stepPlayer(dt) {
   if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
   const prevBoostRatio = player.boost / Math.max(1, player.maxBoost);
+  // Mode B ("红线矢量"): Fresh KeyJ press AFTER entering Redline arms a 0.15s vent-intent buffer (pre-held J NEVER auto-vents!)
+  if (input.attackFresh && protoMode === 'redline_b' && player.redlineState?.active) {
+    armRedlineVentIntent(player.redlineState);
+  }
   // Dash Boost-Skate & High-Altitude Air-Dash ([Space]) — Works effortlessly on Ground, Mesa & High Air!
+  let didRedlineBrake = false;
   if (input.dashQueued) {
     input.dashQueued = false;
-    // Mode B ("红线矢量"): Neutral-direction + [Space] emergency reverse-thruster brake works EVEN at 0 boost (NO iframe!)
+    // Mode B ("红线矢量"): Neutral-direction + [Space] emergency reverse-thruster brake works EVEN at 0 boost (NO iframe, NO early return!)
     if (protoMode === 'redline_b' && player.redlineState?.active && !player.redlineState.ventUsed && iLen < 0.1) {
       const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'brake_space', neutralDir: true });
       if (rv.vented) {
+        didRedlineBrake = true;
         player.vx *= 0.12; player.vz *= 0.12; player.brakeT = 0.28;
         audio.boostDash();
         spawnShockwave(player.x, player.y + 1.1, player.z, REDLINE_B_CFG.brakePushRadius, 0.018, [3.2, 1.15, 0.25], 0.28, true);
@@ -2847,12 +2858,11 @@ function stepPlayer(dt) {
             e.vx += (dx / d) * 18; e.vz += (dz / d) * 18;
           }
         }
-        return;
       }
     }
     const isAirborneNow = player.y > sampleGroundHeight(player.x, player.z, player.y) + 1.8;
     const dashCost = isAirborneNow ? 10 : 14;
-    if (player.dashCd <= 0 && player.boost >= 8) {
+    if (!didRedlineBrake && player.dashCd <= 0 && player.boost >= 8) {
       resetMomentumState(player.momentumState);
       player.dashJustEnded = false;
       const didJustEvade = tryTriggerJustEvade();
@@ -2996,6 +3006,11 @@ function stepPlayer(dt) {
       const cDur = tuning.sniperChargeDur ?? 0.42;
       if ((input.attackHeld || (player.sniperDemoAimT || 0) > 0) && player.heCd <= 0 && player.heReloadT <= 0) {
         if (player.heAmmo > 0) {
+          if (!player.sniperCharging) {
+            player.sniperStartedInRedline = Boolean(
+              protoMode === 'redline_b' && player.redlineState?.active && (input.attackFresh || player.redlineState.ventIntentT > 0)
+            );
+          }
           player.sniperCharging = true;
           player.sniperCharge = Math.min(1, (player.sniperCharge || 0) + dt / Math.max(0.12, cDur));
           player.fireAimT = Math.max(player.fireAimT || 0, 0.45);
@@ -3028,8 +3043,10 @@ function stepPlayer(dt) {
               audio.reloadClick(false);
             }
             fireSniper(player, softTarget, chargeVal);
+            const snpFresh = Boolean(player.sniperStartedInRedline || input.attackFresh);
+            player.sniperStartedInRedline = false;
             if (protoMode === 'redline_b' && player.redlineState?.active) {
-              const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'cannon_recoil', hasAmmo: true });
+              const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'cannon_recoil', hasAmmo: true, freshIntent: snpFresh });
               if (rv.vented) {
                 const rfx = Math.sin(player.aimYaw), rfz = Math.cos(player.aimYaw);
                 player.vx = -rfx * REDLINE_B_CFG.cannonRecoilSpeed;
@@ -3040,8 +3057,11 @@ function stepPlayer(dt) {
               }
             }
           } else if (player.heReserve > 0) {
+            clearRedlineVentIntent(player.redlineState);
             player.heReloadT = player.heReloadDur;
             audio.reloadClick(false);
+          } else {
+            clearRedlineVentIntent(player.redlineState);
           }
         }
       }
@@ -3057,7 +3077,7 @@ function stepPlayer(dt) {
           }
           fireHeavyCannon(player, softTarget);
           if (protoMode === 'redline_b' && player.redlineState?.active) {
-            const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'cannon_recoil', hasAmmo: true });
+            const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'cannon_recoil', hasAmmo: true, freshIntent: input.attackFresh });
             if (rv.vented) {
               const rfx = Math.sin(player.aimYaw), rfz = Math.cos(player.aimYaw);
               player.vx = -rfx * REDLINE_B_CFG.cannonRecoilSpeed;
@@ -3068,9 +3088,11 @@ function stepPlayer(dt) {
             }
           }
         } else if (player.heReserve > 0) {
+          clearRedlineVentIntent(player.redlineState);
           player.heReloadT = player.heReloadDur;
           audio.reloadClick(false);
         } else if (wasClick && player.dryClickT <= 0) {
+          clearRedlineVentIntent(player.redlineState);
           player.dryClickT = 0.7;
           audio.reloadClick(false);
           addPopup(player.x, player.y + 2.2, player.z, '重炮弹尽 · 切太刀 [3] 近战补给!', '#ff8452', false);
@@ -3092,7 +3114,7 @@ function stepPlayer(dt) {
         }
         fireAutocannon(player, softTarget);
         if (protoMode === 'redline_b' && player.redlineState?.active) {
-          const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'rifle_brake', hasAmmo: true });
+          const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'rifle_brake', hasAmmo: true, freshIntent: input.attackFresh });
           if (rv.vented) {
             player.vx *= REDLINE_B_CFG.rifleBrakeMul;
             player.vz *= REDLINE_B_CFG.rifleBrakeMul;
@@ -3102,9 +3124,11 @@ function stepPlayer(dt) {
           }
         }
       } else if (player.reserveAmmo > 0) {
+        clearRedlineVentIntent(player.redlineState);
         player.reloadT = player.reloadDur;
         audio.reloadClick(false);
       } else if ((wasClick || player.dryClickT <= 0)) {
+        clearRedlineVentIntent(player.redlineState);
         player.dryClickT = 0.8;
         audio.reloadClick(false);
         addPopup(player.x, player.y + 2.2, player.z, '步枪弹尽 · 切太刀 [3] 近战补给!', '#ff8452', false);
@@ -3159,8 +3183,8 @@ function stepPlayer(dt) {
       addPopup(player.x, player.y + 2.8, player.z, '⚠ 推进器过热坠落! OVERHEAT!', '#ff6848', true);
       audio.warnBeep();
     }
-  } else if (player.dashT <= 0 && !pAirborne && (player.boostOverheatT || 0) <= 0) {
-    // Boost regenerates ONLY when grounded on terrain or a Mesa (prevents air-tap infinite hovering!)
+  } else if (player.dashT <= 0 && !pAirborne && (player.boostOverheatT || 0) <= 0 && !shouldPausePassiveBoostRegen(player.redlineState, protoMode)) {
+    // Boost regenerates ONLY when grounded on terrain or a Mesa (paused during Mode B Redline until vent/overheat!)
     player.boost = Math.min(player.maxBoost, player.boost + (tuning.boostRegen ?? 34) * regenMul * dt);
   }
   if (player.overheatPendingLand && !pAirborne) {
@@ -3235,6 +3259,7 @@ function stepPlayer(dt) {
     }
   }
   input.parryFresh = false; // Fresh-press parry flag NEVER lingers across frames!
+  input.attackFresh = false; // Fresh-press Redline vent flag NEVER lingers across frames!
   audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
 }
 
@@ -6670,6 +6695,11 @@ function renderHud() {
       iaidoCharge: player.iaidoCharge,
       screenPos: projectPoint(vpMat, player.x, player.y + 1.25, player.z, viewW, viewH),
       canExecute: !!execTarget,
+      redline: (protoMode === 'redline_b' && player.redlineState?.active) ? {
+        active: true,
+        ratio: player.redlineState.remaining / REDLINE_B_CFG.durationSec,
+        remaining: player.redlineState.remaining,
+      } : null,
     } : null,
     showTelemetry: !settings.minimalHud,
     telemetry: {
@@ -6696,6 +6726,7 @@ function setKey(code, down) {
     if (down) {
       input.attackQueued = true;
       input.parryFresh = true;
+      input.attackFresh = true;
     }
   }
   else if (down && code === 'Space') input.dashQueued = true;
@@ -7023,6 +7054,9 @@ window.addEventListener('message', (ev) => {
       player.dashJustEnded = false;
       const pLbl = protoMode === 'momentum_a' ? '🧪 实验档 A · 借势追击' : protoMode === 'redline_b' ? '🔥 实验档 B · 红线矢量' : '🧪 实验档 · 基线对照';
       addPopup(player.x, player.y + 3.8, player.z, pLbl, protoMode === 'redline_b' ? '#ff8452' : '#78f0ff', true);
+    }
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'proto_mode_ack', mode: protoMode }, '*');
     }
   } else if (msg.type === 'set_boss_pilot') {
     if (msg.enabled) {
