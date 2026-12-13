@@ -183,6 +183,9 @@
         <button class="s-btn on" data-phase="1">P1</button>
         <button class="s-btn" data-phase="2">P2</button>
         <button class="s-btn" data-phase="3">P3</button>
+        <span style="opacity:0.35;margin:0 1px;">|</span>
+        <button class="s-btn on" data-proto="baseline" title="默认基线对照">🧪 基线</button>
+        <button class="s-btn" data-proto="momentum_a" title="A 借势追击：擦身冲刺后保留55%惯性0.70s">⚡ A·借势</button>
       </div>
       <div class="bar-group">
         <button class="s-btn red" data-boss-move="phoenix_corona_charge">🎯 滞空坠机</button>
@@ -365,6 +368,14 @@
       updateStageHint();
       post({ type: 'set_boss_pilot', enabled: bossPilotOn });
     };
+    document.querySelectorAll('[data-proto]').forEach((btn) => {
+      btn.onclick = () => {
+        if (viewMode !== 'combat') setViewMode('combat');
+        const mode = btn.dataset.proto;
+        document.querySelectorAll('[data-proto]').forEach((b) => b.classList.toggle('on', b.dataset.proto === mode));
+        post({ type: 'set_proto_mode', mode });
+      };
+    });
     document.querySelectorAll('[data-boss]').forEach((btn) => {
       btn.onclick = () => {
         if (viewMode !== 'combat') setViewMode('combat');

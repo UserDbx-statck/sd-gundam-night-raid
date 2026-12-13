@@ -27,10 +27,21 @@ import {
 } from './custom-loadout.js?v=trailer4';
 import { DIFFICULTY_PRESETS, MECHA_MODULES, TACTICAL_CHIPS, LABYRINTH_ROOMS } from './labyrinth-data.js?v=p0_fix2';
 import { loadTuning } from './game-config.js?v=boss2';
+import {
+  getBossRepulseSafeRadius,
+  canWriteFormalLoot,
+  computePhaseCarryover,
+  evaluateTrueEvadeThreat,
+  createMomentumState,
+  armMomentumSlingshot,
+  launchMomentumSlingshot,
+  stepMomentumSlingshot,
+} from './proto-mechanics.js?v=p0_fix3';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
 const isTrailerMode = new URLSearchParams(window.location.search).get('trailer') === '1';
+let protoMode = new URLSearchParams(window.location.search).get('proto') === 'momentum_a' ? 'momentum_a' : 'baseline';
 if (isTrailerMode) {
   const drw = document.getElementById('demo-drawer');
   if (drw) drw.style.display = 'none';
@@ -427,6 +438,11 @@ function makeMech(cfg) {
     parryActiveWindow: 0.28,
     parryBurned: false,
     parryFlashCueDone: false,
+    bossActSeq: 0,
+    parrySeq: 0,
+    evadeConsumedActKey: null,
+    momentumState: createMomentumState(),
+    hitArenaWall: false,
     evadeBuffT: 0,
     shieldBreakBuffT: 0,
     iaidoPerfectT: 0,
@@ -1095,45 +1111,27 @@ function unlockTarget() {
   }
 }
 
-// ── DUAL ZERO-EXTRA-KEY COUNTERPLAY: [Shift] JUST-EVADE & BLADE [J] JUST-PARRY! ──
+function markDebugRun() {
+  lab.isDebugRun = true;
+}
+
+// ── DUAL ZERO-EXTRA-KEY COUNTERPLAY: [Space] JUST-EVADE & BLADE [J] JUST-PARRY! ──
 function tryTriggerJustEvade() {
   if (!player || !player.alive) return false;
-  let threatened = false;
-  let threatSource = null;
+  // Unified true-threat evaluation across all experiment modes (0.18s predicted intersection + 0.35m margin + height + one-shot per attack)
+  const threat = evaluateTrueEvadeThreat({
+    player,
+    projectiles,
+    missiles,
+    mechs,
+    orbital: lab.orbital,
+    horizonSec: 0.18,
+    margin: 0.35,
+    consume: true,
+  });
+  if (!threat.threatened) return false;
 
-  // 1. Incoming enemy projectile or missile within 6.2m
-  for (const p of projectiles) {
-    if (p.team !== 'player' && Math.hypot(p.x - player.x, p.z - player.z) < 6.4) {
-      threatened = true; threatSource = p.owner; break;
-    }
-  }
-  if (!threatened) {
-    for (const ms of missiles) {
-      if (ms.team !== 'player' && Math.hypot(ms.x - player.x, ms.z - player.z) < 7.2) {
-        threatened = true; threatSource = ms.owner; break;
-      }
-    }
-  }
-  // 2. Boss/Elite telegraphed attack in final 0.35s OR golden parry swing
-  if (!threatened) {
-    for (const m of mechs) {
-      if (!m.alive || m.team === 'player') continue;
-      if (m.parryWinT > 0 && Math.hypot(m.x - player.x, m.z - player.z) < 11.5) {
-        threatened = true; threatSource = m; break;
-      }
-      if (m.bossAct && m.bossActT <= 0.38) {
-        threatened = true; threatSource = m; break;
-      }
-    }
-  }
-  // 3. Orbital Satellite Laser locked on player!
-  if (!threatened && lab.orbital.active && lab.orbital.phase === 'lock' && Math.hypot(player.x - lab.orbital.tx, player.z - lab.orbital.tz) < 6.2) {
-    threatened = true;
-  }
-
-  if (!threatened) return false;
-
-  // TRIGGER JUST-EVADE BULLET-TIME!
+  // TRIGGER JUST-EVADE BULLET-TIME (identical across Baseline & Mode A for clean single-variable A/B!)
   slowMo = Math.max(slowMo, 0.50);
   player.boost = Math.min(player.maxBoost, player.boost + 45);
   player.iframeT = Math.max(player.iframeT, 0.55);
@@ -1142,7 +1140,7 @@ function tryTriggerJustEvade() {
   lab.evadeBadgeT = 1.15;
   audio.newtypeEvade();
   spawnAfterimage(player, [0.35, 1.85, 2.85], 0.42);
-  addPopup(player.x, player.y + 2.6, player.z, 'JUST EVADE!', '#5eeeff', true);
+  addPopup(player.x, player.y + 2.6, player.z, protoMode === 'momentum_a' ? '⚡ JUST EVADE · 借势就绪!' : 'JUST EVADE!', '#5eeeff', true);
 
   // Chip: evade_counter -> auto-fire 2 homing counter-missiles!
   if (lab.chips.has('evade_counter') || lab.modules.propulsion >= 2) {
@@ -1151,17 +1149,13 @@ function tryTriggerJustEvade() {
   return true;
 }
 
-const BOSS_REPULSE_BASE_RADIUS = 8.8;
-function getBossRepulseSafeRadius(foeRadius = 1.35) {
-  return BOSS_REPULSE_BASE_RADIUS + foeRadius;
-}
-
 function armParryWindow(m, totalDur, activeWin = 0.28) {
   if (!m) return;
   m.parryWinT = totalDur;
   m.parryActiveWindow = activeWin;
   m.parryBurned = false;
   m.parryFlashCueDone = false;
+  m.parrySeq = (m.parrySeq || 0) + 1;
 }
 
 function clearParryWindow(m) {
@@ -1463,21 +1457,26 @@ function damageMech(target, dmg, attacker, opts = {}) {
     chroma = Math.max(chroma, 0.32);
   }
 
-  // BOSS 3-PHASE PROGRESSION (70% HP -> P2, 35% HP -> P3): Full shield refresh + shockwave + signature phase moves!
+  // BOSS 3-PHASE PROGRESSION (70% HP -> P2, 35% HP -> P3): Shield refresh with stagger/same-hit carryover!
+  let phaseTransitioned = false;
   if (target.isBoss && target.hp > 0) {
-    const hpRatio = target.hp / Math.max(1, target.maxHp);
-    const nextPhase = (target.bossPhase === 1 && hpRatio <= 0.70) ? 2 : (target.bossPhase === 2 && hpRatio <= 0.35) ? 3 : 0;
-    if (nextPhase) {
-      // Carry over active stagger / buildup progress into immediate new-shield shred so phase transitions never feel like swallowed DPS!
-      let carryFrac = 0;
-      if (target.staggeredT > 0) {
-        carryFrac = clamp((target.staggeredT / Math.max(0.5, target.staggerMaxT || 4.4)) * 0.38, 0.12, 0.38);
-      } else if (target.stagger > 0) {
-        carryFrac = clamp((target.stagger / Math.max(1, target.maxStagger || 100)) * 0.22, 0, 0.22);
-      }
-      const carryShred = Math.round(target.maxShield * carryFrac);
+    const pendingStagger = (effStagger > 0 && target.staggeredT <= 0 && !isExecution) ? effStagger : 0;
+    const pc = computePhaseCarryover({
+      hp: target.hp,
+      maxHp: target.maxHp,
+      bossPhase: target.bossPhase,
+      maxShield: target.maxShield,
+      stagger: target.stagger,
+      maxStagger: target.maxStagger,
+      staggeredT: target.staggeredT,
+      staggerMaxT: target.staggerMaxT,
+      pendingStagger,
+    });
+    if (pc.nextPhase) {
+      phaseTransitioned = pc.consumeStagger;
+      const nextPhase = pc.nextPhase;
       target.bossPhase = nextPhase;
-      target.shield = Math.max(0, target.maxShield - carryShred);
+      target.shield = pc.newShield;
       target.stagger = 0;
       target.staggeredT = 0;
       clearParryWindow(target);
@@ -1486,8 +1485,8 @@ function damageMech(target, dmg, attacker, opts = {}) {
       target.parryChain = 0;
       target.labForceAct = false;
       target.bossSpecCd = 1.25;
-      if (carryShred > 0) {
-        addPopup(target.x, target.y + 3.4, target.z, `阶段重构 · 失衡结转 -${carryShred}盾`, '#78f0ff', true);
+      if (pc.carryShred > 0) {
+        addPopup(target.x, target.y + 3.4, target.z, `阶段重构 · 失衡结转 -${pc.carryShred}盾`, '#78f0ff', true);
       }
       if (player && player.alive && Math.hypot(player.x - target.x, player.z - target.z) < 15) {
         const pdx = player.x - target.x, pdz = player.z - target.z, pd = Math.hypot(pdx, pdz) || 1;
@@ -1557,8 +1556,8 @@ function damageMech(target, dmg, attacker, opts = {}) {
     player.empCd = 0;
     player.hp = Math.min(player.maxHp, player.hp + 180);
   }
-  // STAGGER / ACS OVERLOAD BREAK -> Opens High-Reward [J] Auto-Draw Execution Window!
-  if (effStagger > 0 && target.staggeredT <= 0 && !isExecution) {
+  // STAGGER / ACS OVERLOAD BREAK -> Opens High-Reward [J] Execution / Ranged Weakpoint Window!
+  if (!phaseTransitioned && effStagger > 0 && target.staggeredT <= 0 && !isExecution) {
     target.stagger += effStagger;
     if (target.stagger >= target.maxStagger) {
       target.stagger = 0;
@@ -1609,7 +1608,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       // Finite-Ammo Combat Loop: Every kill resupplies precious tactical ammo!
       resupplyPlayer(30, 2, 4, '+30步枪 +2重炮');
       if (target.isBoss) {
-        const isFormalRun = !lab.isDebugRun && !isLabEmbed && !isTrailerMode;
+        const isFormalRun = canWriteFormalLoot({ isDebugRun: lab.isDebugRun, isLabEmbed, isTrailerMode });
         const drop = isFormalRun ? unlockRandomCrimsonPart() : null;
         mission.lastDrop = drop;
         mission.state = 'victory';
@@ -2820,6 +2819,9 @@ function stepPlayer(dt) {
     const dashCost = isAirborneNow ? 10 : 14;
     if (player.dashCd <= 0 && player.boost >= 8) {
       const didJustEvade = tryTriggerJustEvade();
+      if (didJustEvade && protoMode === 'momentum_a' && player.momentumState) {
+        armMomentumSlingshot(player.momentumState);
+      }
       player.meleeT = 0;
       player.iaidoCharging = false;
       player.iaidoCharge = didJustEvade ? 1.0 : 0;
@@ -3102,6 +3104,7 @@ function stepPlayer(dt) {
   }
 
   // True 10-Ton Heavy Mechanical Boost-Skating & Braking Physics!
+  const wasDashing = player.dashT > 0;
   const baseAcc = tuning.moveAccel ?? 42;
   const stunSlow = (player.overheatStunT || 0) > 0 ? 0.25 : 1.0;
   const accel = (player.dashT > 0 ? baseAcc * 0.68 : player.iaidoCharging ? baseAcc * 0.48 : baseAcc) * spdMul * stunSlow;
@@ -3111,6 +3114,27 @@ function stepPlayer(dt) {
   player.vx *= damp; player.vz *= damp;
 
   stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
+  // Mode A ("借势追击" / Momentum Slingshot): preserve 55% dash exit velocity for 0.70s after a Just-Evade dash!
+  if (protoMode === 'momentum_a' && player.momentumState) {
+    const wallHit = Math.abs(player.x) >= ARENA_W * 0.438 || Math.abs(player.z) >= ARENA_H * 0.438;
+    if (wasDashing && player.dashT <= 0 && player.momentumState.pending) {
+      const dashExitSpeed = Math.min(tuning.dashSpeed ?? 30, Math.hypot(player.vx, player.vz));
+      const normalSpeed = baseAcc / Math.max(0.5, tuning.glideDrag ?? 2.75);
+      const dX = iLen > 0.1 ? ix : player.vx;
+      const dZ = iLen > 0.1 ? iz : player.vz;
+      launchMomentumSlingshot(player.momentumState, { dashExitSpeed, dirX: dX, dirZ: dZ, normalSpeed });
+      if (player.momentumState.active) {
+        spawnAfterimage(player, [0.22, 2.25, 2.85], 0.32);
+      }
+    } else if (player.dashT <= 0 && player.momentumState.active) {
+      const mom = stepMomentumSlingshot(player.momentumState, { dt, ix, iz, hitWall: wallHit });
+      if (mom.active && player.meleeT <= 0) {
+        player.x = clamp(player.x + mom.addVx * dt, -ARENA_W * 0.44, ARENA_W * 0.44);
+        player.z = clamp(player.z + mom.addVz * dt, -ARENA_H * 0.44, ARENA_H * 0.44);
+        if (Math.random() < dt * 16) spawnAfterimage(player, [0.18, 1.95, 2.65], 0.22);
+      }
+    }
+  }
   input.parryFresh = false; // Fresh-press parry flag NEVER lingers across frames!
   audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
 }
@@ -4076,6 +4100,10 @@ function stepSimulation(dt) {
   if (lab.evadeBadgeT > 0) lab.evadeBadgeT = Math.max(0, lab.evadeBadgeT - dt);
   if (lab.parryBadgeT > 0) lab.parryBadgeT = Math.max(0, lab.parryBadgeT - dt);
   for (const m of mechs) {
+    if (m.bossAct !== m._prevBossAct) {
+      if (m.bossAct) m.bossActSeq = (m.bossActSeq || 0) + 1;
+      m._prevBossAct = m.bossAct;
+    }
     if (m.stealthT > 0) m.stealthT = Math.max(0, m.stealthT - dt);
     if (m.sniperDemoAimT > 0) m.sniperDemoAimT = Math.max(0, m.sniperDemoAimT - dt);
     if (m.sniperRecoilT > 0) m.sniperRecoilT = Math.max(0, m.sniperRecoilT - dt);
@@ -6653,6 +6681,7 @@ const btnOpenHangar = document.getElementById('btn-open-hangar');
 if (btnOpenHangar) {
   btnOpenHangar.onclick = () => {
     audio.unlock();
+    markDebugRun();
     lab.sp = Math.max(lab.sp, 4);
     openFieldHangar();
   };
@@ -6661,6 +6690,7 @@ const btnTestOrbital = document.getElementById('btn-test-orbital');
 if (btnTestOrbital) {
   btnTestOrbital.onclick = () => {
     audio.unlock();
+    markDebugRun();
     lab.exitOpen = true;
     lab.safeTimer = 0;
     lab.orbital.active = true;
@@ -6702,15 +6732,18 @@ if (btnVisualStyle) {
 
 document.getElementById('btn-test-emp').onclick = () => {
   audio.unlock();
+  markDebugRun();
   if (player && player.alive) triggerEmpShockwave(player);
 };
 document.getElementById('btn-test-salvo').onclick = () => {
   audio.unlock();
+  markDebugRun();
   for (const m of mechs) if (m.alive) fireMissileSalvo(m, 4);
   if (player && player.alive) deployInterceptDrones(player, 3);
 };
 document.getElementById('btn-jump-mesa').onclick = () => {
   audio.unlock();
+  markDebugRun();
   if (player && player.alive) {
     player.x = MESAS[0].x + 2.5; player.z = MESAS[0].z + 2.2; player.y = MESAS[0].height + 5.5;
     player.vx = 0; player.vz = 0; player.vy = -4;
@@ -6721,6 +6754,7 @@ const btnJumpBoss = document.getElementById('btn-jump-boss');
 if (btnJumpBoss) {
   btnJumpBoss.onclick = () => {
     audio.unlock();
+    markDebugRun();
     const modal = document.getElementById('hangar-modal');
     if (modal) modal.classList.remove('open');
     lab.hangarOpen = false;
@@ -6731,6 +6765,7 @@ const btnTestStagger = document.getElementById('btn-test-stagger');
 if (btnTestStagger) {
   btnTestStagger.onclick = () => {
     audio.unlock();
+    markDebugRun();
     let boss = mechs.find((m) => m.alive && m.team === 'enemy' && m.isBoss);
     if (!boss) {
       initBattle(false, 3);
@@ -6877,6 +6912,13 @@ window.addEventListener('message', (ev) => {
   } else if (msg.type === 'preview_boss') {
     if (bossPilotMode) applyBossPilotArena(activeBossType);
     else initBattle(false, 3);
+  } else if (msg.type === 'set_proto_mode') {
+    markDebugRun();
+    protoMode = msg.mode === 'momentum_a' ? 'momentum_a' : 'baseline';
+    if (player && player.momentumState) {
+      player.momentumState = createMomentumState();
+      addPopup(player.x, player.y + 3.8, player.z, protoMode === 'momentum_a' ? '🧪 实验档 A · 借势追击' : '🧪 实验档 · 基线对照', '#78f0ff', true);
+    }
   } else if (msg.type === 'set_boss_pilot') {
     if (msg.enabled) {
       applyBossPilotArena(activeBossType);
