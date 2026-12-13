@@ -39,7 +39,12 @@ import {
   armMomentumSlingshot,
   launchMomentumSlingshot,
   applyMomentumSlingshotVelocity,
-} from './proto-mechanics.js?v=p0_fix4';
+  REDLINE_B_CFG,
+  createRedlineState,
+  resetRedlineState,
+  stepRedlineState,
+  tryConsumeRedlineVent,
+} from './proto-mechanics.js?v=p0_fix5';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -445,6 +450,7 @@ function makeMech(cfg) {
     parrySeq: 0,
     evadeConsumedActKey: null,
     momentumState: createMomentumState(),
+    redlineState: createRedlineState(),
     dashJustEnded: false,
     hitArenaWall: false,
     evadeBuffT: 0,
@@ -685,6 +691,7 @@ function loadLabyrinthRoom(roomId) {
     player.vx = 0; player.vy = 0; player.vz = 0;
     player.dashT = 0; player.dashJustEnded = false;
     resetMomentumState(player.momentumState);
+    resetRedlineState(player.redlineState);
     player.moveYaw = Math.PI * 0.92; player.aimYaw = Math.PI * 0.92;
     player.boost = player.maxBoost;
     if (room.healPct) player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * room.healPct));
@@ -1629,6 +1636,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
     } else if (target.isPlayer) {
       target.dashT = 0; target.dashJustEnded = false;
       resetMomentumState(target.momentumState);
+      resetRedlineState(target.redlineState);
       mission.state = 'defeat';
       setTimeout(() => { if (mission.state === 'defeat') showMissionModal(false, null); }, 1200);
     }
@@ -2821,9 +2829,27 @@ function stepPlayer(dt) {
   else if (iLen > 0) targetYaw = Math.atan2(ix, iz);
   if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
+  const prevBoostRatio = player.boost / Math.max(1, player.maxBoost);
   // Dash Boost-Skate & High-Altitude Air-Dash ([Space]) — Works effortlessly on Ground, Mesa & High Air!
   if (input.dashQueued) {
     input.dashQueued = false;
+    // Mode B ("红线矢量"): Neutral-direction + [Space] emergency reverse-thruster brake works EVEN at 0 boost (NO iframe!)
+    if (protoMode === 'redline_b' && player.redlineState?.active && !player.redlineState.ventUsed && iLen < 0.1) {
+      const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'brake_space', neutralDir: true });
+      if (rv.vented) {
+        player.vx *= 0.12; player.vz *= 0.12; player.brakeT = 0.28;
+        audio.boostDash();
+        spawnShockwave(player.x, player.y + 1.1, player.z, REDLINE_B_CFG.brakePushRadius, 0.018, [3.2, 1.15, 0.25], 0.28, true);
+        addPopup(player.x, player.y + 2.6, player.z, '🔥 红线逆喷急停!', '#ff9642', true);
+        for (const e of getEnemiesOf('player')) {
+          const dx = e.x - player.x, dz = e.z - player.z, d = Math.hypot(dx, dz) || 1;
+          if (d < REDLINE_B_CFG.brakePushRadius && Math.abs(e.y - player.y) < 3.5) {
+            e.vx += (dx / d) * 18; e.vz += (dz / d) * 18;
+          }
+        }
+        return;
+      }
+    }
     const isAirborneNow = player.y > sampleGroundHeight(player.x, player.z, player.y) + 1.8;
     const dashCost = isAirborneNow ? 10 : 14;
     if (player.dashCd <= 0 && player.boost >= 8) {
@@ -3002,6 +3028,17 @@ function stepPlayer(dt) {
               audio.reloadClick(false);
             }
             fireSniper(player, softTarget, chargeVal);
+            if (protoMode === 'redline_b' && player.redlineState?.active) {
+              const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'cannon_recoil', hasAmmo: true });
+              if (rv.vented) {
+                const rfx = Math.sin(player.aimYaw), rfz = Math.cos(player.aimYaw);
+                player.vx = -rfx * REDLINE_B_CFG.cannonRecoilSpeed;
+                player.vz = -rfz * REDLINE_B_CFG.cannonRecoilSpeed;
+                player.vy = Math.max(player.vy, REDLINE_B_CFG.cannonRecoilUp);
+                spawnShockwave(player.x, player.y + 1.1, player.z, 5.2, 0.016, [3.2, 1.25, 0.28], 0.24, false);
+                addPopup(player.x, player.y + 2.6, player.z, '🔥 红线狙击反推!', '#ff9642', true);
+              }
+            }
           } else if (player.heReserve > 0) {
             player.heReloadT = player.heReloadDur;
             audio.reloadClick(false);
@@ -3019,6 +3056,17 @@ function stepPlayer(dt) {
             audio.reloadClick(false);
           }
           fireHeavyCannon(player, softTarget);
+          if (protoMode === 'redline_b' && player.redlineState?.active) {
+            const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'cannon_recoil', hasAmmo: true });
+            if (rv.vented) {
+              const rfx = Math.sin(player.aimYaw), rfz = Math.cos(player.aimYaw);
+              player.vx = -rfx * REDLINE_B_CFG.cannonRecoilSpeed;
+              player.vz = -rfz * REDLINE_B_CFG.cannonRecoilSpeed;
+              player.vy = Math.max(player.vy, REDLINE_B_CFG.cannonRecoilUp);
+              spawnShockwave(player.x, player.y + 1.1, player.z, 5.2, 0.016, [3.2, 1.25, 0.28], 0.24, false);
+              addPopup(player.x, player.y + 2.6, player.z, '🔥 红线重炮反推!', '#ff9642', true);
+            }
+          }
         } else if (player.heReserve > 0) {
           player.heReloadT = player.heReloadDur;
           audio.reloadClick(false);
@@ -3043,6 +3091,16 @@ function stepPlayer(dt) {
           audio.reloadClick(false);
         }
         fireAutocannon(player, softTarget);
+        if (protoMode === 'redline_b' && player.redlineState?.active) {
+          const rv = tryConsumeRedlineVent(player.redlineState, { kind: 'rifle_brake', hasAmmo: true });
+          if (rv.vented) {
+            player.vx *= REDLINE_B_CFG.rifleBrakeMul;
+            player.vz *= REDLINE_B_CFG.rifleBrakeMul;
+            player.brakeT = 0.22;
+            spawnSparks(player.x, player.y + 1.1, player.z, 10, [3.2, 1.35, 0.30], 14, true);
+            addPopup(player.x, player.y + 2.5, player.z, '🔥 红线急停点射!', '#ffaa55', false);
+          }
+        }
       } else if (player.reserveAmmo > 0) {
         player.reloadT = player.reloadDur;
         audio.reloadClick(false);
@@ -3152,6 +3210,29 @@ function stepPlayer(dt) {
   if (protoMode === 'momentum_a' && player.momentumState?.active && Math.hypot(player.x - predX, player.z - predZ) > 0.08) {
     // Wall / mesa / obstacle collision pushed player back -> immediately halt extra momentum!
     resetMomentumState(player.momentumState);
+  }
+  if (protoMode === 'redline_b' && player.redlineState) {
+    const curBoostRatio = player.boost / Math.max(1, player.maxBoost);
+    const activeConsumption = curBoostRatio < prevBoostRatio - 1e-4;
+    const rl = stepRedlineState(player.redlineState, { dt, prevBoostRatio, boostRatio: curBoostRatio, activeConsumption });
+    if (rl.event === 'entered') {
+      audio.warnBeep();
+      addPopup(player.x, player.y + 3.0, player.z, '🔥 红线 2.0s · 松方向+Space急停 / 2号反推 / 1号急停', '#ff7442', true);
+    } else if (rl.active) {
+      const cueBucket = rl.remaining <= 0.55 ? 0 : rl.remaining <= 1.05 ? 1 : 2;
+      if (cueBucket < player.redlineState.lastCueSec) {
+        player.redlineState.lastCueSec = cueBucket;
+        audio.warnBeep();
+      }
+      if (Math.random() < dt * 14) {
+        spawnSparks(player.x, player.y + 1.15, player.z, 2, [3.4, 0.72, 0.18], 10, true);
+      }
+    } else if (rl.event === 'overheat') {
+      player.overheatStunT = Math.max(player.overheatStunT || 0, 0.45);
+      player.vx *= 0.25; player.vz *= 0.25;
+      audio.warnBeep();
+      addPopup(player.x, player.y + 2.8, player.z, '⚠ 红线过载失速!', '#ff4c3b', true);
+    }
   }
   input.parryFresh = false; // Fresh-press parry flag NEVER lingers across frames!
   audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
@@ -6321,6 +6402,7 @@ function openFieldHangar() {
     player.vx = 0; player.vy = 0; player.vz = 0;
     player.dashT = 0; player.dashJustEnded = false;
     resetMomentumState(player.momentumState);
+    resetRedlineState(player.redlineState);
   }
   audio.staggerBreak();
   renderFieldHangarUI();
@@ -6934,11 +7016,13 @@ window.addEventListener('message', (ev) => {
     else initBattle(false, 3);
   } else if (msg.type === 'set_proto_mode') {
     markDebugRun();
-    protoMode = (isLabEmbed && msg.mode === 'momentum_a') ? 'momentum_a' : 'baseline';
-    if (player && player.momentumState) {
+    protoMode = (isLabEmbed && (msg.mode === 'momentum_a' || msg.mode === 'redline_b')) ? msg.mode : 'baseline';
+    if (player) {
       resetMomentumState(player.momentumState);
+      resetRedlineState(player.redlineState);
       player.dashJustEnded = false;
-      addPopup(player.x, player.y + 3.8, player.z, protoMode === 'momentum_a' ? '🧪 实验档 A · 借势追击' : '🧪 实验档 · 基线对照', '#78f0ff', true);
+      const pLbl = protoMode === 'momentum_a' ? '🧪 实验档 A · 借势追击' : protoMode === 'redline_b' ? '🔥 实验档 B · 红线矢量' : '🧪 实验档 · 基线对照';
+      addPopup(player.x, player.y + 3.8, player.z, pLbl, protoMode === 'redline_b' ? '#ff8452' : '#78f0ff', true);
     }
   } else if (msg.type === 'set_boss_pilot') {
     if (msg.enabled) {

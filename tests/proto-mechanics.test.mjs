@@ -13,6 +13,10 @@ import {
   armMomentumSlingshot,
   launchMomentumSlingshot,
   applyMomentumSlingshotVelocity,
+  createRedlineState,
+  resetRedlineState,
+  stepRedlineState,
+  tryConsumeRedlineVent,
 } from '../src/proto-mechanics.js';
 
 test('Formal loot isolation: formal=1, debug/lab/skip/mid-run-cheat/URL-proto/post-switch-restart=0', () => {
@@ -181,4 +185,142 @@ test('Mode A full formal timing & motion-path replay (30/60/120 Hz, default para
   const obs60 = runFullPath({ hz: 60, protoMode: 'momentum_a', didJustEvade: true, obstacleZ: 10.0 });
   assert.ok(obs60.maxZ <= 10.0 + 1e-9, `Obstacle penetrated: maxZ=${obs60.maxZ}`);
   assert.equal(obs60.activeAtEnd, false);
+});
+
+test('Mode A edge cases: 90-deg turn peak <= entry speed (30/60/120Hz), reverse before/on/after dash-end, melee expiry', () => {
+  const normalSpeed = 37 / 2.75;
+  const latX = {};
+  const peaks = {};
+
+  // 1. 90° lateral redirect from (0, 21) with input (1, 0) for 1.0s at 30/60/120 Hz
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    const st = createMomentumState();
+    armMomentumSlingshot(st);
+    const launched = launchMomentumSlingshot(st, { dashExitSpeed: 21, dirX: 1, dirZ: 0, dashDirX: 0, dashDirZ: 21, normalSpeed });
+    assert.equal(launched, true);
+    let vx = 0, vz = 21, x = 0, peak = 0;
+    for (let s = 0; s < hz; s++) {
+      vx = (vx + 37 * 1 * dt) * Math.exp(-2.75 * dt);
+      vz = (vz + 0) * Math.exp(-2.75 * dt);
+      const out = applyMomentumSlingshotVelocity(st, { vx, vz, dt, ix: 1, iz: 0, normalSpeed, meleeActive: false });
+      vx = out.vx; vz = out.vz;
+      const spd = Math.hypot(vx, vz);
+      if (spd > peak) peak = spd;
+      x += vx * dt;
+    }
+    peaks[hz] = peak;
+    latX[hz] = x;
+    assert.ok(peak <= 21.0 + 1e-6, `${hz}Hz 90° redirect overshot entry speed 21.0: peak=${peak.toFixed(3)}`);
+  }
+  assert.ok(Math.abs(latX[30] - latX[120]) < 0.35, `30Hz (${latX[30].toFixed(3)}) vs 120Hz (${latX[120].toFixed(3)}) lateral drift too large`);
+  assert.ok(Math.abs(latX[60] - latX[120]) < 0.15, `60Hz (${latX[60].toFixed(3)}) vs 120Hz (${latX[120].toFixed(3)}) lateral drift too large`);
+
+  // External knockback (34 m/s > speedCap 21) must NOT be shaved off!
+  {
+    const stKb = createMomentumState();
+    launchMomentumSlingshot(stKb, { dashExitSpeed: 21, dirX: 1, dirZ: 0, dashDirX: 0, dashDirZ: 21, normalSpeed });
+    const out = applyMomentumSlingshotVelocity(stKb, { vx: 34, vz: 0, dt: 1 / 60, ix: 1, iz: 0, normalSpeed });
+    assert.ok(Math.hypot(out.vx, out.vz) >= 33.99, 'External knockback must be preserved');
+  }
+
+  // 2. Reverse input (0, -1) on dash-end frame immediately cancels pending (never 180° slingshot!)
+  {
+    const stOn = createMomentumState();
+    armMomentumSlingshot(stOn);
+    const launched = launchMomentumSlingshot(stOn, { dashExitSpeed: 21, dirX: 0, dirZ: -1, dashDirX: 0, dashDirZ: 21, normalSpeed });
+    assert.equal(launched, false);
+    assert.equal(stOn.pending, false);
+    assert.equal(stOn.active, false);
+    assert.equal(stOn.launchCount, 0);
+  }
+  // Reverse 1 frame BEFORE dash-end (input already -1 at dash-end) -> also cancels
+  {
+    const dt = 1 / 60;
+    const m = { vx: 0, vz: 21, dashT: dt * 1.5, dashJustEnded: false, momentumState: createMomentumState() };
+    armMomentumSlingshot(m.momentumState);
+    stepDashTimer(m, dt); // 1 frame before end
+    assert.equal(m.dashJustEnded, false);
+    stepDashTimer(m, dt); // exact end frame while holding iz = -1
+    assert.equal(m.dashJustEnded, true);
+    const ok = launchMomentumSlingshot(m.momentumState, { dashExitSpeed: 21, dirX: 0, dirZ: -1, dashDirX: m.vx, dashDirZ: m.vz, normalSpeed });
+    assert.equal(ok, false);
+  }
+  // Reverse 1 frame AFTER dash-end -> cancels within 0.10s
+  {
+    const dt = 1 / 60;
+    const stAfter = createMomentumState();
+    launchMomentumSlingshot(stAfter, { dashExitSpeed: 21, dirX: 0, dirZ: 1, dashDirX: 0, dashDirZ: 21, normalSpeed });
+    applyMomentumSlingshotVelocity(stAfter, { vx: 0, vz: 21, dt, ix: 0, iz: 1, normalSpeed });
+    let t = 0;
+    while (stAfter.active && t < 0.25) {
+      applyMomentumSlingshotVelocity(stAfter, { vx: 0, vz: 18, dt, ix: 0, iz: -1, normalSpeed });
+      t += dt;
+    }
+    assert.equal(stAfter.active, false);
+    assert.ok(t <= 0.12, `Post-launch reverse cancel took ${t.toFixed(3)}s`);
+  }
+
+  // 3. Continuous meleeActive for 1.0s expires momentum cleanly at 0.70s (never freezes!)
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    const stM = createMomentumState();
+    launchMomentumSlingshot(stM, { dashExitSpeed: 21, dirX: 0, dirZ: 1, dashDirX: 0, dashDirZ: 21, normalSpeed });
+    for (let s = 0; s < hz; s++) {
+      applyMomentumSlingshotVelocity(stM, { vx: 0, vz: 10, dt, ix: 0, iz: 1, normalSpeed, meleeActive: true });
+    }
+    assert.equal(stM.active, false, `${hz}Hz momentum must expire during 1.0s melee`);
+    assert.equal(stM.extraSpeed, 0);
+  }
+});
+
+test('Mode B (红线矢量): active <=20% entry, 2s overheat, empty-ammo guard, 0-boost brake, 40% re-arm, zero iframe/dmg', () => {
+  // Non-lab URL ?proto=redline_b forced to baseline; redline_b never writes formal loot
+  assert.equal(resolveInitialProtoMode({ search: '?proto=redline_b', isLabEmbed: false }), 'baseline');
+  assert.equal(resolveInitialProtoMode({ search: '?lab=1&proto=redline_b', isLabEmbed: true }), 'redline_b');
+  assert.equal(canWriteFormalLoot({ isDebugRun: false, isLabEmbed: false, isTrailerMode: false, protoMode: 'redline_b' }), false);
+
+  // 1. Passive crossing (activeConsumption=false) does NOT enter
+  const st = createRedlineState();
+  assert.equal(stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.25, boostRatio: 0.18, activeConsumption: false }).event, null);
+  assert.equal(st.active, false);
+
+  // 2. Active crossing >20% -> <=20% enters Redline for 2.0s
+  const ent = stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.22, boostRatio: 0.18, activeConsumption: true });
+  assert.equal(ent.event, 'entered');
+  assert.equal(st.active, true);
+
+  // 3. Empty magazine fire MUST NOT consume vent!
+  const emptyC = tryConsumeRedlineVent(st, { kind: 'cannon_recoil', hasAmmo: false });
+  assert.equal(emptyC.vented, false);
+  assert.equal(st.active, true);
+  assert.equal(st.ventUsed, false);
+
+  // 4. Neutral + Space brake works even at 0% boost, grants NO iframe & NO extra dmg, consumes single vent
+  const brk = tryConsumeRedlineVent(st, { kind: 'brake_space', neutralDir: true });
+  assert.equal(brk.vented, true);
+  assert.equal(brk.grantIframe, false);
+  assert.equal(brk.extraDmgMul, 1.0);
+  assert.equal(st.active, false);
+
+  // 5. Second vent attempt in same entry blocked
+  assert.equal(tryConsumeRedlineVent(st, { kind: 'rifle_brake', hasAmmo: true }).vented, false);
+
+  // 6. Dipping <=20% again before recovering to >=40% is BLOCKED (no infinite re-entry!)
+  assert.equal(stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.30, boostRatio: 0.15, activeConsumption: true }).event, null);
+  assert.equal(st.active, false);
+
+  // 7. Recovering to >=40% re-arms, then crossing <=20% enters again and expires to overheat after 2.0s
+  stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.38, boostRatio: 0.42, activeConsumption: false });
+  assert.equal(st.armed, true);
+  assert.equal(stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.22, boostRatio: 0.19, activeConsumption: true }).event, 'entered');
+  let ev = null;
+  for (let i = 0; i < 125; i++) {
+    const r = stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.19, boostRatio: 0.19, activeConsumption: false });
+    if (r.event) ev = r.event;
+  }
+  assert.equal(ev, 'overheat');
+  assert.equal(st.active, false);
+  resetRedlineState(st);
+  assert.equal(st.armed, true);
 });

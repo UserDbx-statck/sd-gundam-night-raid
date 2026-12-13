@@ -15,7 +15,8 @@ export function getBossRepulseSafeRadius(foeRadius = 1.35) {
 export function resolveInitialProtoMode({ search = '', isLabEmbed = false } = {}) {
   if (!isLabEmbed) return 'baseline';
   const p = new URLSearchParams(search).get('proto');
-  return p === 'momentum_a' ? 'momentum_a' : 'baseline';
+  if (p === 'momentum_a' || p === 'redline_b') return p;
+  return 'baseline';
 }
 
 /**
@@ -220,6 +221,7 @@ export function createMomentumState() {
     dirZ: 1,
     initialExtra: 0,
     extraSpeed: 0,
+    speedCap: 0,
     launchCount: 0,
   };
 }
@@ -231,6 +233,7 @@ export function resetMomentumState(state) {
   state.elapsed = 0;
   state.initialExtra = 0;
   state.extraSpeed = 0;
+  state.speedCap = 0;
 }
 
 export function armMomentumSlingshot(state) {
@@ -240,9 +243,9 @@ export function armMomentumSlingshot(state) {
 
 /**
  * Preserve dash excess momentum above normalSpeed after a Just-Evade dash:
+ * - Signed dot product with pre-end velocity checked FIRST: reverse input (< -0.35) cancels pending immediately!
  * - On 90° lateral redirect: carries 55% of excess (`0.55 * max(0, dashExitSpeed - normalSpeed)`).
- * - Along same dash vector: smoothly holds excess without dropping below natural glide (`0.55 + 0.45 * align`),
- *   never exceeding dashExitSpeed and never double-accelerating (existing velocity along `dir` is deducted).
+ * - Stores `speedCap = dashExitSpeed` so resultant speed after compensation NEVER exceeds entry speed without external knockback.
  */
 export function launchMomentumSlingshot(state, { dashExitSpeed, dirX, dirZ, dashDirX = dirX, dashDirZ = dirZ, normalSpeed }) {
   if (!state) return false;
@@ -253,8 +256,14 @@ export function launchMomentumSlingshot(state, { dashExitSpeed, dirX, dirZ, dash
     return false;
   }
   const ndx = dirX / len, ndz = dirZ / len;
-  const dLen = Math.hypot(dashDirX, dashDirZ) || 1;
-  const align = Math.max(0, Math.min(1, ndx * (dashDirX / dLen) + ndz * (dashDirZ / dLen)));
+  const dLen = Math.hypot(dashDirX, dashDirZ);
+  const signedDot = dLen > 1e-4 ? (ndx * (dashDirX / dLen) + ndz * (dashDirZ / dLen)) : 1;
+  // Reverse input on dash-end frame immediately cancels pending (never launches 180° slingshot!)
+  if (signedDot < MOMENTUM_A_CFG.reverseDotThresh) {
+    resetMomentumState(state);
+    return false;
+  }
+  const align = Math.max(0, Math.min(1, signedDot));
   const excess = Math.max(0, dashExitSpeed - normalSpeed);
   const carryFactor = MOMENTUM_A_CFG.carryRatio + (1 - MOMENTUM_A_CFG.carryRatio) * align;
   const bonusPeak = excess * carryFactor;
@@ -268,17 +277,32 @@ export function launchMomentumSlingshot(state, { dashExitSpeed, dirX, dirZ, dash
   state.dirZ = ndz;
   state.initialExtra = bonusPeak;
   state.extraSpeed = bonusPeak;
+  state.speedCap = dashExitSpeed;
   state.launchCount = (state.launchCount || 0) + 1;
   return true;
 }
 
 /**
  * Apply Mode A velocity envelope BEFORE collision resolution (no post-collision x/z mutation!).
- * Uses smooth parabolic hold `(1 - u^2)` over 0.70s and deducts existing glide velocity along `dir`.
+ * - Advances timer even during `meleeActive` so momentum expires cleanly at 0.70s (never freezes!).
+ * - Rotates existing velocity vector toward `dir` and clamps resultant speed to `max(preSpeed, min(speedCap, targetSpeed))`
+ *   so 90° redirects NEVER overshoot dashExitSpeed while preserving external knockback.
  */
 export function applyMomentumSlingshotVelocity(state, { vx, vz, dt, ix = 0, iz = 0, normalSpeed = 13.45, meleeActive = false }) {
-  if (!state || !state.active || dt <= 0 || meleeActive) {
+  if (!state || !state.active || dt <= 0) {
     return { vx, vz, active: Boolean(state?.active), reversing: false };
+  }
+
+  // Always advance expiry timer during melee so stale momentum can never fire after recovery!
+  if (meleeActive) {
+    state.elapsed += dt;
+    if (state.elapsed >= MOMENTUM_A_CFG.durationSec) {
+      resetMomentumState(state);
+      return { vx, vz, active: false, reversing: false };
+    }
+    const u = state.elapsed / MOMENTUM_A_CFG.durationSec;
+    state.extraSpeed = Math.min(state.extraSpeed, state.initialExtra * (1 - u * u));
+    return { vx, vz, active: true, reversing: false };
   }
 
   const iLen = Math.hypot(ix, iz);
@@ -312,15 +336,131 @@ export function applyMomentumSlingshotVelocity(state, { vx, vz, dt, ix = 0, iz =
     state.dirZ = nz / nLen;
   }
 
-  // Velocity envelope = normalSpeed + extraSpeed; deduct curProj so there is zero double-acceleration!
-  const targetSpeed = normalSpeed + state.extraSpeed;
-  const curProj = vx * state.dirX + vz * state.dirZ;
-  const delta = Math.max(0, Math.min(state.extraSpeed, targetSpeed - curProj));
+  const preSpeed = Math.hypot(vx, vz);
+  const cap = state.speedCap > 0 ? state.speedCap : preSpeed;
+  const targetSpeed = Math.min(cap, normalSpeed + state.extraSpeed);
+
+  // Rotate existing velocity smoothly toward momentum dir (carves turn without orthogonal speed stacking!)
+  let outVx = vx, outVz = vz;
+  if (preSpeed > 1e-4) {
+    const rotBlend = 1 - Math.exp(-12.0 * dt);
+    const rx = (vx / preSpeed) + (state.dirX - (vx / preSpeed)) * rotBlend;
+    const rz = (vz / preSpeed) + (state.dirZ - (vz / preSpeed)) * rotBlend;
+    const rLen = Math.hypot(rx, rz) || 1;
+    const desiredSpd = Math.max(preSpeed, targetSpeed);
+    // Preserve external knockback if preSpeed > cap, otherwise strictly bound by cap!
+    const clampedSpd = preSpeed > cap ? preSpeed : Math.min(cap, desiredSpd);
+    outVx = (rx / rLen) * clampedSpd;
+    outVz = (rz / rLen) * clampedSpd;
+  } else {
+    outVx = state.dirX * targetSpeed;
+    outVz = state.dirZ * targetSpeed;
+  }
 
   return {
-    vx: vx + state.dirX * delta,
-    vz: vz + state.dirZ * delta,
+    vx: outVx,
+    vz: outVz,
     active: true,
     reversing: false,
   };
+}
+
+/**
+ * Mode B ("红线矢量" / Vector Redline) pure deterministic first-test controller.
+ * - Enters Redline ONLY when active boost consumption crosses >20% -> <=20% while armed.
+ * - 2.0s countdown window; re-arms ONLY after boost recovers to >= 40%.
+ * - Single vent per entry:
+ *   1) `brake_space` (neutral WASD + Space): works even at 0 boost, crisp stop + short pushback (NO iframe!).
+ *   2) `cannon_recoil` (Slot 2 fire): requires ammo (empty magazine does NOT consume vent), strong recoil reposition (NO extra dmg/iframe!).
+ *   3) `rifle_brake` (Slot 1 fire): requires ammo (empty magazine does NOT consume vent), crisp emergency stop (NO extra dmg/iframe!).
+ */
+export const REDLINE_B_CFG = {
+  enterRatio: 0.20,
+  rearmRatio: 0.40,
+  durationSec: 2.0,
+  cannonRecoilSpeed: 22.0,
+  cannonRecoilUp: 6.5,
+  rifleBrakeMul: 0.20,
+  brakePushRadius: 7.5,
+};
+
+export function createRedlineState() {
+  return {
+    active: false,
+    armed: true,
+    ventUsed: false,
+    elapsed: 0,
+    remaining: 0,
+    enterCount: 0,
+    ventCount: 0,
+    overheatCount: 0,
+    lastCueSec: 99,
+  };
+}
+
+export function resetRedlineState(state) {
+  if (!state) return;
+  state.active = false;
+  state.armed = true;
+  state.ventUsed = false;
+  state.elapsed = 0;
+  state.remaining = 0;
+  state.lastCueSec = 99;
+}
+
+export function stepRedlineState(state, { dt, prevBoostRatio, boostRatio, activeConsumption = false }) {
+  if (!state || dt <= 0) return { event: null, active: Boolean(state?.active), remaining: state?.remaining || 0 };
+
+  if (!state.active) {
+    if (boostRatio >= REDLINE_B_CFG.rearmRatio) {
+      state.armed = true;
+    }
+    if (state.armed && activeConsumption && prevBoostRatio > REDLINE_B_CFG.enterRatio && boostRatio <= REDLINE_B_CFG.enterRatio) {
+      state.active = true;
+      state.armed = false;
+      state.ventUsed = false;
+      state.elapsed = 0;
+      state.remaining = REDLINE_B_CFG.durationSec;
+      state.enterCount = (state.enterCount || 0) + 1;
+      state.lastCueSec = 2;
+      return { event: 'entered', active: true, remaining: state.remaining };
+    }
+    return { event: null, active: false, remaining: 0 };
+  }
+
+  state.elapsed += dt;
+  state.remaining = Math.max(0, REDLINE_B_CFG.durationSec - state.elapsed);
+  if (state.remaining <= 0) {
+    state.active = false;
+    state.ventUsed = true;
+    state.overheatCount = (state.overheatCount || 0) + 1;
+    return { event: 'overheat', active: false, remaining: 0 };
+  }
+  return { event: null, active: true, remaining: state.remaining };
+}
+
+export function tryConsumeRedlineVent(state, { kind, hasAmmo = true, neutralDir = false }) {
+  if (!state || !state.active || state.ventUsed) {
+    return { vented: false, reason: 'inactive', grantIframe: false, extraDmgMul: 1.0 };
+  }
+  if (kind === 'brake_space') {
+    if (!neutralDir) return { vented: false, reason: 'not_neutral', grantIframe: false, extraDmgMul: 1.0 };
+    state.ventUsed = true;
+    state.active = false;
+    state.remaining = 0;
+    state.ventCount = (state.ventCount || 0) + 1;
+    return { vented: true, kind, grantIframe: false, extraDmgMul: 1.0 };
+  }
+  if (kind === 'cannon_recoil' || kind === 'rifle_brake') {
+    if (!hasAmmo) {
+      // Empty magazine MUST NOT consume the Redline vent opportunity!
+      return { vented: false, reason: 'empty_ammo', grantIframe: false, extraDmgMul: 1.0 };
+    }
+    state.ventUsed = true;
+    state.active = false;
+    state.remaining = 0;
+    state.ventCount = (state.ventCount || 0) + 1;
+    return { vented: true, kind, grantIframe: false, extraDmgMul: 1.0 };
+  }
+  return { vented: false, reason: 'unknown_kind', grantIframe: false, extraDmgMul: 1.0 };
 }
