@@ -6,8 +6,8 @@ export const C1_CFG = {
   runwayLen: 12.0,
   minRunwayLen: 7.5,
   hotZoneRadius: 4.8,
-  safeSideOffset: 6.4,     // 4.8m fireZone + 1.6m safe clearance -> strictly zero overlap!
-  corridorHalfWidth: 2.6,
+  safeSideOffset: 7.4,     // 4.8m fireZone + 0.81m mech margin + 1.79m corridor clearance -> strictly zero overlap!
+  corridorHalfWidth: 2.2,
   lifetimeSec: 1.6,
   alignDotThresh: 0.55,
   ascentDurSec: 0.60,
@@ -37,11 +37,46 @@ export function recordDiveSample(trace, { x, y, z, isActualDive }) {
   return true;
 }
 
+export function getFireZoneHazardRadius(fz, mechRadius = 1.35) {
+  return (fz.r ?? C1_CFG.hotZoneRadius) + 0.6 * mechRadius;
+}
+
+export function isMechInFireZone(player, fireZones) {
+  if (!player || !fireZones) return false;
+  const pr = player.radius ?? 1.35;
+  const py = player.y ?? 0;
+  for (const fz of fireZones) {
+    const hRad = getFireZoneHazardRadius(fz, pr);
+    const pillarTop = (fz.y ?? 0) + (fz.pillarH ?? 5.5);
+    if (Math.hypot(player.x - fz.x, player.z - fz.z) < hRad && py < pillarTop) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function segmentToPointDist(ax, az, bx, bz, px, pz) {
+  const dx = bx - ax, dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+function runwaySegmentClearOfFire(sx, sz, ex, ez, fireZones, mechRadius = 1.35) {
+  for (const fz of fireZones) {
+    const minDist = getFireZoneHazardRadius(fz, mechRadius) + C1_CFG.corridorHalfWidth * 0.5;
+    if (segmentToPointDist(sx, sz, ex, ez, fz.x, fz.z) < minDist) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Check whether a candidate 12m safe runway segment is 100% clear of:
  * - arena boundaries
  * - mesas / rock obstacles (`isBlocked(x, z)`)
- * - active red fireZones (`dist < fz.r + 0.45`)
+ * - active red fireZones using continuous segment-to-circle distance against full hazard radius (fz.r + 0.6*r + corridor margin)!
  */
 function evaluateRunwayCandidate({
   startX, startZ, dirX, dirZ, len, sideSign,
@@ -55,6 +90,10 @@ function evaluateRunwayCandidate({
   const ex = sx + dirX * len;
   const ez = sz + dirZ * len;
 
+  if (!runwaySegmentClearOfFire(sx, sz, ex, ez, fireZones, 1.35)) {
+    return { valid: false, score: -1 };
+  }
+
   const samples = 6;
   let minMargin = Infinity;
   for (let i = 0; i <= samples; i++) {
@@ -66,11 +105,8 @@ function evaluateRunwayCandidate({
     if (bx < 0 || bz < 0) return { valid: false, score: -1 };
     if (isBlocked && isBlocked(px, pz)) return { valid: false, score: -1 };
     for (const fz of fireZones) {
-      const d = Math.hypot(px - fz.x, pz - fz.z);
-      if (d < (fz.r ?? C1_CFG.hotZoneRadius) + 0.45) {
-        return { valid: false, score: -1 };
-      }
-      minMargin = Math.min(minMargin, d - (fz.r ?? C1_CFG.hotZoneRadius));
+      const d = segmentToPointDist(sx, sz, ex, ez, fz.x, fz.z);
+      minMargin = Math.min(minMargin, d - getFireZoneHazardRadius(fz, 1.35));
     }
     minMargin = Math.min(minMargin, bx, bz);
   }
@@ -148,11 +184,13 @@ export function finalizeSkyRunway(trace, {
   };
 }
 
-export function stepSkyRunways(runways, dt) {
+export function stepSkyRunways(runways, dt, fireZones = null) {
   if (!runways || dt <= 0) return;
   for (let i = runways.length - 1; i >= 0; i--) {
-    runways[i].life -= dt;
-    if (runways[i].life <= 1e-6) runways.splice(i, 1);
+    const rw = runways[i];
+    rw.life -= dt;
+    const coveredByNewFire = fireZones && !runwaySegmentClearOfFire(rw.sx, rw.sz, rw.ex, rw.ez, fireZones, 1.35);
+    if (rw.life <= 1e-6 || coveredByNewFire) runways.splice(i, 1);
   }
 }
 
@@ -195,11 +233,9 @@ export function tryLaunchSkyRunway(flightState, runways, {
   if (iLen < 0.1) return { launched: false, reason: 'no_direction' };
   const inX = ix / iLen, inZ = iz / iLen;
 
-  // Reject if player is standing inside a dangerous fireZone
-  for (const fz of fireZones) {
-    if (Math.hypot(player.x - fz.x, player.z - fz.z) < (fz.r ?? C1_CFG.hotZoneRadius)) {
-      return { launched: false, reason: 'in_fire' };
-    }
+  // Reject if player is inside the EXACT same fireZone hazard volume used by combat-demo.js!
+  if (isMechInFireZone(player, fireZones)) {
+    return { launched: false, reason: 'in_fire' };
   }
 
   for (const rw of runways) {

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   C1_CFG,
+  getFireZoneHazardRadius,
+  isMechInFireZone,
   createDiveTrace,
   recordDiveSample,
   finalizeSkyRunway,
@@ -60,6 +62,28 @@ test('C1 Runway geometry: excludes prep/fakeout, zero fireZone overlap, side sel
   // Out of map bounds on both sides -> returns null
   const rwOob = finalizeSkyRunway(trace, { arenaHalfW: 5, arenaHalfH: 46, fireZones });
   assert.equal(rwOob, null, 'Must return null when runway would exit map bounds');
+
+  // Counterexample: player at fz.r + 0.60m (5.40m < 5.61m hazard radius) on ground MUST be rejected as in_fire,
+  // while above pillarH (6.0m >= 5.5m) is NOT in fire!
+  const edgeFz = [{ x: 0, y: 0, z: 8, r: 4.8, pillarH: 5.5 }];
+  assert.equal(getFireZoneHazardRadius(edgeFz[0], 1.35), 4.8 + 0.6 * 1.35);
+  const groundedEdgePlayer = { alive: true, x: 4.8 + 0.60, y: 0.85, z: 8, radius: 1.35, dashCd: 0, boost: 100 };
+  assert.equal(isMechInFireZone(groundedEdgePlayer, edgeFz), true, 'Ground player at fz.r+0.60m is burned');
+  const flEdge = createSkyFlightState();
+  const rwFake = { ...rw, sx: 4.8 + 0.60, ex: 4.8 + 0.60 };
+  const resEdge = tryLaunchSkyRunway(flEdge, [rwFake], { player: groundedEdgePlayer, ix: rwFake.dirX, iz: rwFake.dirZ, fireZones: edgeFz });
+  assert.equal(resEdge.launched, false);
+  assert.equal(resEdge.reason, 'in_fire', 'Must NEVER allow slipstream launch while burned at fz.r+0.60m');
+
+  const highAbovePillarPlayer = { ...groundedEdgePlayer, y: 6.0 };
+  assert.equal(isMechInFireZone(highAbovePillarPlayer, edgeFz), false, 'Above fire pillarH is safe');
+
+  // 2nd dive dropping a new fireZone onto an existing runway invalidates & removes the old runway!
+  const activeRunways = [finalizeSkyRunway(trace, { fireZones })];
+  assert.equal(activeRunways.length, 1);
+  const newDiveFire = [...fireZones, { x: activeRunways[0].sx, z: (activeRunways[0].sz + activeRunways[0].ez) * 0.5, r: 4.8, pillarH: 5.5 }];
+  stepSkyRunways(activeRunways, 1 / 60, newDiveFire);
+  assert.equal(activeRunways.length, 0, 'New 2nd-dive fireZone covering old runway must clear it immediately');
 });
 
 test('C1 Motion & edge cases: 30/60/120 Hz exact 5.0m climb, reverse brake, obstacle stop, 1.6s expiry, single-use, room clear', () => {

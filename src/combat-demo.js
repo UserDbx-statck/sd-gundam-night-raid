@@ -4211,7 +4211,7 @@ function stepSimulation(dt) {
   if (mission.state === 'active' || mission.state === 'transition') mission.elapsed += dt;
   if (mission.bannerT > 0) mission.bannerT = Math.max(0, mission.bannerT - dt);
   if (c1SkyRunwayOn) {
-    stepSkyRunways(skyRunways, dt);
+    stepSkyRunways(skyRunways, dt, fireZones);
     if (c1FirstDivePending && mission.state === 'active' && player && player.alive) {
       c1FirstDiveT -= dt;
       if (c1FirstDiveT <= 0) {
