@@ -20,6 +20,7 @@ import {
   shouldPausePassiveBoostRegen,
   stepRedlineState,
   tryConsumeRedlineVent,
+  shouldEnemyAIStep,
   createTrialSession,
   getTrialCurrentMode,
   recordTrialEvent,
@@ -396,58 +397,90 @@ test('Mode B integration hygiene: no early return on Space brake (clears Space+J
 
   // Verify tuning-lab.html updated both iframe URLs and listens for proto_mode_ack
   assert.ok(!labHtml.includes('p0_fix1'), 'tuning-lab.html must not contain stale p0_fix1');
-  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix8/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix8');
+  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix9/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix9');
   assert.ok(labHtml.includes("proto_mode_ack") && cd.includes("type: 'proto_mode_ack'"), 'Parent/iframe proto_mode_ack handshake must be wired');
 });
 
-test('Blind Trial Controller: 3-way rotation, practice->freefight flow, experienced vs unexperienced, voluntary replay, exit restore & loot isolation', () => {
-  // 1. Balanced 3-way rotation covers all 3 starting positions
-  const starts = [0, 1, 2].map((i) => getTrialCurrentMode(createTrialSession({ rotationIndex: i })));
+test('Blind Trial Controller: labFreezeDummy 2nd Boss move, cross-mode/skip/replay isolation, blind reveal & exit restore', () => {
+  // 1. Seeded 3-way rotation covers all 3 starting positions deterministically
+  const starts = [0, 1, 2].map((seed) => getTrialCurrentMode(createTrialSession({ seed })));
   assert.deepEqual(new Set(starts), new Set(['baseline', 'momentum_a', 'redline_b']));
 
-  // 2. Full flow with saved lab state
-  const prior = { protoMode: 'baseline', freezeEnemies: true, bossPilotMode: false, bossType: 'phoenix', phase: 1 };
-  const sess = createTrialSession({ rotationIndex: 0, savedLabState: prior });
+  // 2. labFreezeDummy single source of truth from BOTH initial states (true & false) -> autonomous 2nd Boss move after opening!
+  for (const initFreeze of [true, false]) {
+    let labFreezeDummy = initFreeze;
+    const sess = createTrialSession({ seed: 0, sessionId: 's_freeze', savedLabState: { protoMode: 'baseline', freezeDummy: initFreeze, bossPilotMode: false, bossType: 'phoenix', phase: 1 } });
+    // Enter blind trial -> unfreezes labFreezeDummy
+    labFreezeDummy = false;
+    const boss = { alive: true, team: 'enemy', isBoss: true, bossAct: 'phoenix_fan', labForceAct: false };
+    assert.equal(shouldEnemyAIStep(labFreezeDummy, boss), true);
+    // Opening phoenix_fan completes -> bossAct becomes null; Boss MUST still step AI for autonomous 2nd move!
+    boss.bossAct = null;
+    assert.equal(shouldEnemyAIStep(labFreezeDummy, boss), true, `initFreeze=${initFreeze}: Boss must execute autonomous 2nd move after opening`);
+    // Exit blind trial -> restores exact prior labFreezeDummy
+    const restored = exitTrialSession(sess);
+    labFreezeDummy = restored.freezeDummy;
+    assert.equal(labFreezeDummy, initFreeze, `Exit must restore labFreezeDummy=${initFreeze}`);
+  }
+
+  // 3. Cross-mode, wrong-roundId, skip, overheat-only, frozen snapshot & replay isolation
+  const sess = createTrialSession({ seed: 0, sessionId: 's_iso' }); // order: baseline -> momentum_a -> redline_b
   assert.equal(sess.stage, 'practice');
   assert.equal(getTrialCurrentMode(sess), 'baseline');
-  recordTrialEvent(sess, 'baseline', 'just_evade');
 
-  // Advance baseline practice -> freefight -> momentum_a practice -> freefight
-  assert.equal(advanceTrialStep(sess).stage, 'freefight');
-  assert.equal(advanceTrialStep(sess).mode, 'momentum_a');
-  assert.equal(sess.stage, 'practice');
-  // Untriggered A (justEvades without launch) MUST be classified as 'unexperienced'
-  recordTrialEvent(sess, 'momentum_a', 'just_evade');
-  assert.equal(classifyTrialExperience('momentum_a', sess.records.momentum_a), 'unexperienced');
-  recordTrialEvent(sess, 'momentum_a', 'a_launch');
-  assert.equal(classifyTrialExperience('momentum_a', sess.records.momentum_a), 'experienced');
+  // Injecting momentum_a event during baseline practice MUST be rejected!
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: sess.roundId, stage: 'practice', mode: 'momentum_a', event: 'a_launch' }), false);
+  assert.equal(sess.records.momentum_a.practice.aLaunches, 0);
 
-  // Advance momentum_a freefight -> redline_b practice -> freefight -> summary
-  assert.equal(advanceTrialStep(sess).stage, 'freefight');
-  assert.equal(advanceTrialStep(sess).mode, 'redline_b');
-  // Entered B without any vent or overheat -> 'unexperienced'
-  recordTrialEvent(sess, 'redline_b', 'b_enter');
-  assert.equal(classifyTrialExperience('redline_b', sess.records.redline_b), 'unexperienced');
-  recordTrialEvent(sess, 'redline_b', 'b_vent_cannon');
-  assert.equal(classifyTrialExperience('redline_b', sess.records.redline_b), 'experienced');
-  assert.equal(advanceTrialStep(sess).stage, 'freefight');
-  assert.equal(advanceTrialStep(sess).stage, 'summary');
+  // Skip baseline with ZERO actions -> must classify as 'skipped' ("未游玩"), NOT 'experienced'!
+  advanceTrialStep(sess); // baseline freefight
+  advanceTrialStep(sess); // momentum_a practice
+  assert.equal(getTrialCurrentMode(sess), 'momentum_a');
+  assert.equal(classifyTrialExperience('baseline', sess.records.baseline.freefight, sess.records.baseline.practice), 'skipped');
 
-  // 3. Voluntary replay recorded locally in memory
+  // Mode A: 1 practice action + 1 freefight a_launch; stale roundId rejected
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: sess.roundId, stage: 'practice', mode: 'momentum_a', event: 'action' }), true);
+  const staleRoundId = sess.roundId;
+  advanceTrialStep(sess); // momentum_a freefight
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: staleRoundId, stage: 'practice', mode: 'momentum_a', event: 'a_launch' }), false);
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: sess.roundId, stage: 'freefight', mode: 'momentum_a', event: 'a_launch' }), true);
+  assert.equal(sess.records.momentum_a.freefight.aLaunches, 1);
+
+  // Mode B: enter Redline + overheat with 0 active vents -> 'entered_overheat_only' ("已入线，未主动泄压")
+  advanceTrialStep(sess); // redline_b practice
+  advanceTrialStep(sess); // redline_b freefight
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: sess.roundId, stage: 'freefight', mode: 'redline_b', event: 'b_enter' }), true);
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: sess.roundId, stage: 'freefight', mode: 'redline_b', event: 'b_overheat' }), true);
+
+  // Advance to summary -> snapshot frozen, NOT revealed until choice!
+  advanceTrialStep(sess);
+  assert.equal(sess.stage, 'summary');
+  assert.equal(sess.revealed, false);
+  assert.equal(sess.summarySnapshot.baseline.status, 'skipped');
+  assert.equal(sess.summarySnapshot.momentum_a.status, 'experienced');
+  assert.equal(sess.summarySnapshot.redline_b.status, 'entered_overheat_only');
+
+  // Choose voluntary replay for momentum_a -> locks firstChoice, reveals, replay event does NOT mutate summarySnapshot!
+  assert.equal(chooseVoluntaryReplay(sess, 'momentum_a'), true);
+  assert.equal(sess.firstChoice, 'momentum_a');
+  assert.equal(sess.revealed, true);
+  assert.equal(recordTrialEvent(sess, { sessionId: 's_iso', roundId: sess.roundId, stage: 'replay', mode: 'momentum_a', event: 'a_launch' }), true);
+  assert.equal(sess.summarySnapshot.momentum_a.freefight.aLaunches, 1, 'Frozen first-pass snapshot must stay 1');
+  assert.equal(sess.records.momentum_a.freefight.aLaunches, 1, 'First-pass record must stay 1');
+  assert.equal(sess.replayRecords.momentum_a.aLaunches, 1, 'Replay event must be isolated in replayRecords');
+
+  // Subsequent replay choice preserves firstChoice
   assert.equal(chooseVoluntaryReplay(sess, 'redline_b'), true);
-  assert.equal(sess.voluntaryReplayMode, 'redline_b');
+  assert.equal(sess.firstChoice, 'momentum_a');
 
-  // 4. Exit restores exact prior lab state (baseline + freezeEnemies=true)
-  const restored = exitTrialSession(sess);
-  assert.equal(sess.active, false);
-  assert.deepEqual(restored, prior);
-
-  // 5. Verify combat-demo.js calls markDebugRun() on start_blind_trial_round (0 formal loot)
+  // 4. Verify combat-demo.js uses labFreezeDummy (not settings.freezeEnemies), blocks toggle_freeze/set_proto_mode during trial, and preserves Boss stagger
   const cd = fs.readFileSync(new URL('../src/combat-demo.js', import.meta.url), 'utf8');
   const idx = cd.indexOf("msg.type === 'start_blind_trial_round'");
   assert.ok(idx !== -1);
-  const slice = cd.slice(idx, idx + 320);
+  const slice = cd.slice(idx, idx + 400);
   assert.ok(slice.includes('markDebugRun()'), 'Blind trial round must taint debug run (0 formal loot)');
-  assert.ok(slice.includes('settings.freezeEnemies = false'), 'Blind trial round must unfreeze Boss');
+  assert.ok(slice.includes('labFreezeDummy = false'), 'Blind trial must unfreeze labFreezeDummy');
+  assert.ok(!slice.includes('settings.freezeEnemies'), 'Must not write unused settings.freezeEnemies');
+  assert.ok(cd.includes("emitTrialEvent('opening_interrupted')"), 'Opening must record opening_interrupted without wiping stagger');
   assert.equal(canWriteFormalLoot({ isDebugRun: true, isLabEmbed: true, isTrailerMode: false, protoMode: 'baseline' }), false);
 });

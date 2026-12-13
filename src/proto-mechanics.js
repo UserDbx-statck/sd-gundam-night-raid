@@ -510,8 +510,15 @@ export const TRIAL_ROTATIONS = [
   ['redline_b', 'baseline', 'momentum_a'],
 ];
 
+export function shouldEnemyAIStep(labFreezeDummy, mech) {
+  if (!mech || !mech.alive) return false;
+  return !labFreezeDummy || Boolean(mech.labForceAct && mech.bossAct);
+}
+
 export function createTrialRecord() {
   return {
+    actions: 0,
+    openingInterrupted: 0,
     justEvades: 0,
     aLaunches: 0,
     bEnters: 0,
@@ -522,35 +529,79 @@ export function createTrialRecord() {
   };
 }
 
-export function classifyTrialExperience(mode, rec) {
-  if (!rec) return 'unexperienced';
+function cloneRecord(r) {
+  return { ...r };
+}
+
+function sumTrialRecords(a, b) {
+  return {
+    actions: (a?.actions || 0) + (b?.actions || 0),
+    openingInterrupted: (a?.openingInterrupted || 0) + (b?.openingInterrupted || 0),
+    justEvades: (a?.justEvades || 0) + (b?.justEvades || 0),
+    aLaunches: (a?.aLaunches || 0) + (b?.aLaunches || 0),
+    bEnters: (a?.bEnters || 0) + (b?.bEnters || 0),
+    bVentBrake: (a?.bVentBrake || 0) + (b?.bVentBrake || 0),
+    bVentCannon: (a?.bVentCannon || 0) + (b?.bVentCannon || 0),
+    bVentRifle: (a?.bVentRifle || 0) + (b?.bVentRifle || 0),
+    bOverheats: (a?.bOverheats || 0) + (b?.bOverheats || 0),
+  };
+}
+
+/**
+ * Classify whether a player genuinely experienced the mode's mechanic during the trial:
+ * - 'skipped' ("未游玩"): zero player input/actions in this mode (e.g. skipped immediately).
+ * - 'experienced' ("已体验"): baseline with action, A with >=1 launch, B with >=1 enter & >=1 active vent.
+ * - 'entered_overheat_only' ("已入线，未主动泄压"): B entered Redline and overheated without active vent.
+ * - 'unexperienced' ("未体验"): played but never triggered the mode's core mechanic.
+ */
+export function classifyTrialExperience(mode, freeRec, practiceRec = null) {
+  const rec = practiceRec ? sumTrialRecords(practiceRec, freeRec) : (freeRec || createTrialRecord());
+  const anyActivity = (rec.actions || 0) + (rec.justEvades || 0) + (rec.aLaunches || 0)
+    + (rec.bEnters || 0) + (rec.bVentBrake || 0) + (rec.bVentCannon || 0) + (rec.bVentRifle || 0);
+  if (anyActivity === 0) return 'skipped';
   if (mode === 'baseline') return 'experienced';
   if (mode === 'momentum_a') return rec.aLaunches > 0 ? 'experienced' : 'unexperienced';
   if (mode === 'redline_b') {
-    const bActions = (rec.bVentBrake || 0) + (rec.bVentCannon || 0) + (rec.bVentRifle || 0) + (rec.bOverheats || 0);
-    return (rec.bEnters > 0 && bActions > 0) ? 'experienced' : 'unexperienced';
+    const activeVents = (rec.bVentBrake || 0) + (rec.bVentCannon || 0) + (rec.bVentRifle || 0);
+    if (rec.bEnters > 0 && activeVents > 0) return 'experienced';
+    if (rec.bEnters > 0 && (rec.bOverheats || 0) > 0) return 'entered_overheat_only';
+    return 'unexperienced';
   }
   return 'unexperienced';
 }
 
-export function createTrialSession({ rotationIndex = 0, savedLabState = null } = {}) {
-  const idx = ((rotationIndex % TRIAL_ROTATIONS.length) + TRIAL_ROTATIONS.length) % TRIAL_ROTATIONS.length;
+export function createTrialSession({ rotationIndex, seed, sessionId, savedLabState = null } = {}) {
+  const rawIdx = rotationIndex !== undefined
+    ? rotationIndex
+    : (seed !== undefined ? Math.abs(Math.floor(seed)) : Math.floor(Math.random() * TRIAL_ROTATIONS.length));
+  const idx = ((rawIdx % TRIAL_ROTATIONS.length) + TRIAL_ROTATIONS.length) % TRIAL_ROTATIONS.length;
   const order = [...TRIAL_ROTATIONS[idx]];
   return {
     active: true,
+    sessionId: sessionId || `trial_${Date.now()}_${Math.floor(Math.random() * 1e6)}`,
     rotationIndex: idx,
     order,
     roundIdx: 0,
+    roundId: 1,
     stage: 'practice', // 'practice' | 'freefight' | 'summary'
     records: {
+      baseline: { practice: createTrialRecord(), freefight: createTrialRecord() },
+      momentum_a: { practice: createTrialRecord(), freefight: createTrialRecord() },
+      redline_b: { practice: createTrialRecord(), freefight: createTrialRecord() },
+    },
+    summarySnapshot: null,
+    replayRecords: {
       baseline: createTrialRecord(),
       momentum_a: createTrialRecord(),
       redline_b: createTrialRecord(),
     },
+    activeReplayMode: null,
+    firstChoice: null, // 'baseline' | 'momentum_a' | 'redline_b' | 'none' (locked on first selection!)
     voluntaryReplayMode: null,
+    revealed: false,
     savedLabState: savedLabState ? { ...savedLabState } : {
       protoMode: 'baseline',
-      freezeEnemies: true,
+      freezeDummy: true,
       bossPilotMode: false,
       bossType: 'phoenix',
       phase: 1,
@@ -559,48 +610,104 @@ export function createTrialSession({ rotationIndex = 0, savedLabState = null } =
 }
 
 export function getTrialCurrentMode(session) {
-  if (!session || !session.active || session.stage === 'summary') return 'baseline';
+  if (!session || !session.active) return 'baseline';
+  if (session.stage === 'summary') return session.activeReplayMode || 'baseline';
   return session.order[session.roundIdx] || 'baseline';
 }
 
-export function recordTrialEvent(session, mode, eventType) {
-  if (!session || !session.active || !session.records[mode]) return;
-  const r = session.records[mode];
-  if (eventType === 'just_evade') r.justEvades++;
+function applyEventToRecord(r, eventType) {
+  if (eventType === 'action') r.actions++;
+  else if (eventType === 'opening_interrupted') r.openingInterrupted++;
+  else if (eventType === 'just_evade') r.justEvades++;
   else if (eventType === 'a_launch') r.aLaunches++;
   else if (eventType === 'b_enter') r.bEnters++;
   else if (eventType === 'b_vent_brake') r.bVentBrake++;
   else if (eventType === 'b_vent_cannon') r.bVentCannon++;
   else if (eventType === 'b_vent_rifle') r.bVentRifle++;
   else if (eventType === 'b_overheat') r.bOverheats++;
+  else return false;
+  return true;
+}
+
+/**
+ * Strictly gated telemetry recorder:
+ * - Rejects any event whose sessionId, roundId, stage, or mode does NOT match the active round!
+ * - After entering `summary`, first-pass `records` & `summarySnapshot` are frozen; replay events go ONLY to `replayRecords`.
+ */
+export function recordTrialEvent(session, payload) {
+  if (!session || !session.active || !payload || typeof payload !== 'object') return false;
+  const { sessionId, roundId, stage, mode, event } = payload;
+  if (sessionId !== session.sessionId || roundId !== session.roundId) return false;
+
+  if (session.stage === 'summary') {
+    if (stage !== 'replay' || !session.activeReplayMode || mode !== session.activeReplayMode) return false;
+    return applyEventToRecord(session.replayRecords[mode], event);
+  }
+
+  const curMode = getTrialCurrentMode(session);
+  if (stage !== session.stage || mode !== curMode) return false;
+  const bucket = session.records[curMode]?.[stage];
+  if (!bucket) return false;
+  return applyEventToRecord(bucket, event);
+}
+
+function freezeSummarySnapshot(session) {
+  const snap = {};
+  for (const m of session.order) {
+    snap[m] = {
+      practice: cloneRecord(session.records[m].practice),
+      freefight: cloneRecord(session.records[m].freefight),
+      status: classifyTrialExperience(m, session.records[m].freefight, session.records[m].practice),
+    };
+  }
+  session.summarySnapshot = snap;
 }
 
 export function advanceTrialStep(session) {
-  if (!session || !session.active) return { stage: 'inactive', mode: 'baseline' };
+  if (!session || !session.active) return { stage: 'inactive', mode: 'baseline', roundId: 0 };
   if (session.stage === 'practice') {
     session.stage = 'freefight';
-    return { stage: 'freefight', mode: getTrialCurrentMode(session), roundIdx: session.roundIdx };
+    session.roundId++;
+    return { stage: 'freefight', mode: getTrialCurrentMode(session), roundIdx: session.roundIdx, roundId: session.roundId };
   }
   if (session.stage === 'freefight') {
     if (session.roundIdx + 1 < session.order.length) {
       session.roundIdx++;
       session.stage = 'practice';
-      return { stage: 'practice', mode: getTrialCurrentMode(session), roundIdx: session.roundIdx };
+      session.roundId++;
+      return { stage: 'practice', mode: getTrialCurrentMode(session), roundIdx: session.roundIdx, roundId: session.roundId };
     }
     session.stage = 'summary';
-    return { stage: 'summary', mode: 'baseline', roundIdx: session.roundIdx };
+    session.roundId++;
+    freezeSummarySnapshot(session);
+    return { stage: 'summary', mode: 'baseline', roundIdx: session.roundIdx, roundId: session.roundId };
   }
-  return { stage: session.stage, mode: 'baseline', roundIdx: session.roundIdx };
+  return { stage: session.stage, mode: 'baseline', roundIdx: session.roundIdx, roundId: session.roundId };
 }
 
-export function chooseVoluntaryReplay(session, mode) {
-  if (!session || !session.records[mode]) return false;
-  session.voluntaryReplayMode = mode;
+/**
+ * Record player's voluntary choice at summary (`'baseline' | 'momentum_a' | 'redline_b' | 'none'`).
+ * Locks `firstChoice` on the FIRST selection, reveals mode names & frozen first-pass results,
+ * and if a mode is chosen, opens an isolated replay roundId without mutating `summarySnapshot`.
+ */
+export function chooseVoluntaryReplay(session, choice) {
+  if (!session || !session.active || session.stage !== 'summary') return false;
+  if (choice !== 'none' && !session.records[choice]) return false;
+  if (session.firstChoice === null) session.firstChoice = choice;
+  session.revealed = true;
+  if (choice === 'none') {
+    session.activeReplayMode = null;
+    return true;
+  }
+  session.voluntaryReplayMode = choice;
+  session.activeReplayMode = choice;
+  session.roundId++;
   return true;
 }
 
 export function exitTrialSession(session) {
-  if (!session) return { protoMode: 'baseline', freezeEnemies: true, bossPilotMode: false, bossType: 'phoenix', phase: 1 };
+  if (!session) return { protoMode: 'baseline', freezeDummy: true, bossPilotMode: false, bossType: 'phoenix', phase: 1 };
   session.active = false;
+  session.activeReplayMode = null;
   return { ...session.savedLabState };
 }

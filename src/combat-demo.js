@@ -17,7 +17,7 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
-import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix8';
+import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix9';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose, getMeleeWeightClass } from './melee-poses.js?v=sword1';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
@@ -47,7 +47,8 @@ import {
   shouldPausePassiveBoostRegen,
   stepRedlineState,
   tryConsumeRedlineVent,
-} from './proto-mechanics.js?v=p0_fix8';
+  shouldEnemyAIStep,
+} from './proto-mechanics.js?v=p0_fix9';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -55,10 +56,26 @@ const isTrailerMode = new URLSearchParams(window.location.search).get('trailer')
 let protoMode = resolveInitialProtoMode({ search: window.location.search, isLabEmbed });
 let trialOpeningPending = false;
 let trialOpeningT = 0;
+let blindTrialMeta = null;
+let trialActionLoggedRound = -1;
 
 function emitTrialEvent(event) {
+  if (isLabEmbed && blindTrialMeta && window.parent && window.parent !== window) {
+    window.parent.postMessage({
+      type: 'trial_event',
+      sessionId: blindTrialMeta.sessionId,
+      roundId: blindTrialMeta.roundId,
+      stage: blindTrialMeta.stage,
+      mode: blindTrialMeta.mode,
+      event,
+    }, '*');
+  }
+}
+
+function sendLabStateAck() {
   if (isLabEmbed && window.parent && window.parent !== window) {
-    window.parent.postMessage({ type: 'trial_event', mode: protoMode, event }, '*');
+    window.parent.postMessage({ type: 'proto_mode_ack', mode: protoMode }, '*');
+    window.parent.postMessage({ type: 'lab_state_ack', mode: protoMode, freezeDummy: labFreezeDummy }, '*');
   }
 }
 if (isTrailerMode) {
@@ -2844,6 +2861,10 @@ function stepPlayer(dt) {
   if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
   const prevBoostRatio = player.boost / Math.max(1, player.maxBoost);
+  if (blindTrialMeta && trialActionLoggedRound !== blindTrialMeta.roundId && (iLen > 0.1 || input.dashQueued || input.hover || input.attackHeld || input.attackQueued)) {
+    trialActionLoggedRound = blindTrialMeta.roundId;
+    emitTrialEvent('action');
+  }
   // Mode B ("红线矢量"): Fresh KeyJ press AFTER entering Redline arms a 0.15s vent-intent buffer (pre-held J NEVER auto-vents!)
   if (input.attackFresh && protoMode === 'redline_b' && player.redlineState?.active) {
     armRedlineVentIntent(player.redlineState);
@@ -3903,7 +3924,7 @@ function stepAIMech(m, dt) {
     stepMechPhysicsAndTracks(m, dt, false, 0, 0);
     return;
   }
-  if (labFreezeDummy && m.team === 'enemy' && !(m.labForceAct && m.bossAct)) {
+  if (!shouldEnemyAIStep(labFreezeDummy, m)) {
     m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
     stepMechPhysicsAndTracks(m, dt, false, 0, 0);
     return;
@@ -4119,14 +4140,18 @@ function stepAIMech(m, dt) {
 function stepSimulation(dt) {
   if (mission.state === 'active' || mission.state === 'transition') mission.elapsed += dt;
   if (mission.bannerT > 0) mission.bannerT = Math.max(0, mission.bannerT - dt);
-  // Fixed opening dodgeable threat for Blind Trial rounds (uses 100% normal threat & damage rules!)
+  // Fixed opening dodgeable threat for Blind Trial rounds (uses 100% normal threat & damage rules; never overwrites player stagger!)
   if (trialOpeningPending && mission.state === 'active' && player && player.alive) {
     trialOpeningT -= dt;
     if (trialOpeningT <= 0) {
       trialOpeningPending = false;
       const boss = mechs.find((m) => m.alive && m.isBoss && m.team === 'enemy');
-      if (boss && !boss.bossAct) {
+      if (boss && boss.staggeredT > 0) {
+        emitTrialEvent('opening_interrupted');
+      } else if (boss && !boss.bossAct) {
         triggerBossSkill(boss, player, 'phoenix_fan');
+        // Clear labForceAct immediately so Boss transitions naturally to autonomous AI after opening volley!
+        boss.labForceAct = false;
       }
     }
   }
@@ -7038,7 +7063,9 @@ window.addEventListener('message', (ev) => {
   } else if (msg.type === 'set_camera' && msg.mode) {
     settings.cameraMode = msg.mode;
   } else if (msg.type === 'toggle_freeze') {
+    if (blindTrialMeta) return; // Blocked during active blind trial!
     labFreezeDummy = !!msg.freeze;
+    sendLabStateAck();
   } else if (msg.type === 'preview_stagger') {
     let boss = mechs.find((m) => m.alive && m.isBoss);
     if (!boss) { initBattle(false, 3); boss = mechs.find((m) => m.alive && m.isBoss); }
@@ -7076,8 +7103,15 @@ window.addEventListener('message', (ev) => {
     markDebugRun();
     bossPilotMode = false;
     activeBossType = 'phoenix';
-    settings.freezeEnemies = false;
+    labFreezeDummy = false; // Single source of truth: unfreeze live Boss AI!
     protoMode = (msg.mode === 'momentum_a' || msg.mode === 'redline_b') ? msg.mode : 'baseline';
+    blindTrialMeta = {
+      sessionId: msg.sessionId || 'trial',
+      roundId: msg.roundId || 1,
+      stage: msg.stage || 'practice',
+      mode: protoMode,
+    };
+    trialActionLoggedRound = -1;
     initBattle(false, 3);
     const boss = mechs.find((m) => m.alive && m.isBoss && m.team === 'enemy');
     if (player) {
@@ -7095,7 +7129,7 @@ window.addEventListener('message', (ev) => {
       boss.x = 0; boss.z = -8; boss.y = sampleGroundHeight(0, -8, 2) + 0.85;
       boss.vx = 0; boss.vy = 0; boss.vz = 0;
       boss.bossPhase = 1; boss.hp = boss.maxHp; boss.shield = boss.maxShield;
-      boss.bossAct = null; boss.bossSpecCd = 1.6;
+      boss.bossAct = null; boss.labForceAct = false; boss.bossSpecCd = 1.6;
       lockedId = boss.id;
     }
     trialOpeningPending = true;
@@ -7107,22 +7141,21 @@ window.addEventListener('message', (ev) => {
         : '自由对战：同场景同装备无奖励对照，按你的自然打法游玩',
       '#7ef4ff', 3.4
     );
-    if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'proto_mode_ack', mode: protoMode }, '*');
-    }
+    sendLabStateAck();
   } else if (msg.type === 'exit_blind_trial' && isLabEmbed) {
     trialOpeningPending = false;
+    blindTrialMeta = null;
+    trialActionLoggedRound = -1;
     const st = msg.savedLabState || {};
     protoMode = (st.protoMode === 'momentum_a' || st.protoMode === 'redline_b') ? st.protoMode : 'baseline';
-    settings.freezeEnemies = st.freezeEnemies !== undefined ? Boolean(st.freezeEnemies) : true;
+    labFreezeDummy = st.freezeDummy !== undefined ? Boolean(st.freezeDummy) : true;
     bossPilotMode = Boolean(st.bossPilotMode);
     activeBossType = st.bossType || 'phoenix';
     if (bossPilotMode) applyBossPilotArena(activeBossType);
     else initBattle(false, 3);
-    if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'proto_mode_ack', mode: protoMode }, '*');
-    }
+    sendLabStateAck();
   } else if (msg.type === 'set_proto_mode') {
+    if (blindTrialMeta) return; // Blocked during active blind trial!
     markDebugRun();
     protoMode = (isLabEmbed && (msg.mode === 'momentum_a' || msg.mode === 'redline_b')) ? msg.mode : 'baseline';
     if (player) {
@@ -7132,10 +7165,9 @@ window.addEventListener('message', (ev) => {
       const pLbl = protoMode === 'momentum_a' ? '🧪 实验档 A · 借势追击' : protoMode === 'redline_b' ? '🔥 实验档 B · 红线矢量' : '🧪 实验档 · 基线对照';
       addPopup(player.x, player.y + 3.8, player.z, pLbl, protoMode === 'redline_b' ? '#ff8452' : '#78f0ff', true);
     }
-    if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'proto_mode_ack', mode: protoMode }, '*');
-    }
+    sendLabStateAck();
   } else if (msg.type === 'set_boss_pilot') {
+    if (blindTrialMeta) return;
     if (msg.enabled) {
       applyBossPilotArena(activeBossType);
     } else {
