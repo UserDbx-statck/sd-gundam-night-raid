@@ -539,11 +539,26 @@
     const d1Status = document.getElementById('d1-status');
     let d1Mode = 'ghost_handoff';
     let d1Open = false;
+    function resetOtherExperimentUI(except) {
+      if (except !== 'd1' && d1Open) {
+        d1Open = false;
+        if (btnD1Ghost) btnD1Ghost.classList.remove('on');
+        if (d1Bar) d1Bar.style.display = 'none';
+      }
+      if (except !== 'c1' && c1Active) {
+        c1Active = false;
+        if (btnC1Sky) {
+          btnC1Sky.classList.remove('on');
+          btnC1Sky.textContent = '🛫 C1·夺回天空(30s)';
+        }
+      }
+    }
     if (btnD1Ghost) {
       btnD1Ghost.onclick = () => {
         if (trialSession && trialSession.active) return;
         if (viewMode !== 'combat') setViewMode('combat');
         d1Open = !d1Open;
+        if (d1Open) resetOtherExperimentUI('d1');
         btnD1Ghost.classList.toggle('on', d1Open);
         d1Bar.style.display = d1Open ? 'flex' : 'none';
         if (d1Open) {
@@ -583,6 +598,7 @@
         if (trialSession && trialSession.active) return;
         if (viewMode !== 'combat') setViewMode('combat');
         c1Active = !c1Active;
+        if (c1Active) resetOtherExperimentUI('c1');
         btnC1Sky.classList.toggle('on', c1Active);
         btnC1Sky.textContent = c1Active ? '🛫 C1·进行中(点击退出)' : '🛫 C1·夺回天空(30s)';
         post({ type: c1Active ? 'start_c1_challenge' : 'stop_c1_challenge' });
@@ -590,6 +606,7 @@
     }
     document.getElementById('act-blind-trial').onclick = () => {
       if (viewMode !== 'combat') setViewMode('combat');
+      resetOtherExperimentUI('trial');
       trialSession = createTrialSession({
         rotationIndex: trialRotationCounter++,
         savedLabState: { protoMode: activeProtoMode, freezeDummy: frozen, bossPilotMode: bossPilotOn, bossType: activeBoss, phase: activePhase },

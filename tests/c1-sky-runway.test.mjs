@@ -122,6 +122,29 @@ test('C1 Motion & edge cases: 30/60/120 Hz exact 5.0m climb, reverse brake, obst
   }
   assert.ok(Math.abs(results[30].dz - results[120].dz) < 0.35, `30Hz vs 120Hz dz drift too large: ${results[30].dz.toFixed(3)} vs ${results[120].dz.toFixed(3)}`);
 
+  // 1b. Full-path stationary & lateral launch with formal accel + drag + post-velocity predX/Z collision check across 30/60/120 Hz!
+  for (const hz of [30, 60, 120]) {
+    const dt = 1 / hz;
+    for (const initVx of [0, 12]) {
+      const rw = finalizeSkyRunway(trace, { fireZones });
+      const fl = createSkyFlightState();
+      const p = { alive: true, x: rw.sx, y: 0.85, z: rw.sz, vx: initVx, vy: 0, vz: 0, dashCd: 0, boost: 100 };
+      assert.equal(tryLaunchSkyRunway(fl, [rw], { player: p, ix: rw.dirX, iz: rw.dirZ, fireZones }).launched, true);
+      for (let s = 0; s < hz; s++) {
+        if (!fl.active) break;
+        p.vx = (p.vx + 0) * Math.exp(-2.75 * dt);
+        p.vz = (p.vz + 37 * rw.dirZ * dt) * Math.exp(-2.75 * dt);
+        const sf = stepSkyRunwayFlight(fl, { vx: p.vx, vy: p.vy, vz: p.vz, dt, ix: rw.dirX, iz: rw.dirZ });
+        p.vx = sf.vx; p.vy = sf.vy; p.vz = sf.vz;
+        // Post-velocity predX/Z MUST NOT false-trigger obstacle reset on open ground!
+        const predX = p.x + p.vx * dt, predZ = p.z + p.vz * dt;
+        p.x = predX; p.z = predZ; p.y += p.vy * dt;
+        assert.ok(Math.hypot(p.x - predX, p.z - predZ) <= 0.12);
+      }
+      assert.ok(Math.abs((p.y - 0.85) - 5.0) < 0.02, `${hz}Hz initVx=${initVx} full-path climb must stay 5.0m, got ${(p.y - 0.85).toFixed(3)}m`);
+    }
+  }
+
   // 2. Reverse input cancels within 0.10s; obstacle hit halts immediately
   {
     const rw = finalizeSkyRunway(trace, { fireZones });

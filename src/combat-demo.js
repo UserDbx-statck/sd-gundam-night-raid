@@ -3327,14 +3327,15 @@ function stepPlayer(dt) {
     }
   }
 
-  const predX = player.x + player.vx * dt, predZ = player.z + player.vz * dt;
   const inSkyFlight = Boolean(c1SkyRunwayOn && player.skyFlight?.active);
   if (inSkyFlight) {
     const sf = stepSkyRunwayFlight(player.skyFlight, { vx: player.vx, vy: player.vy, vz: player.vz, dt, ix, iz, hitObstacle: false });
     player.vx = sf.vx; player.vy = sf.vy; player.vz = sf.vz;
   }
+  // Compute predicted post-step position AFTER final (vx, vz) is settled (never before stepSkyRunwayFlight!)
+  const predX = player.x + player.vx * dt, predZ = player.z + player.vz * dt;
   stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
-  if (inSkyFlight && Math.hypot(player.x - predX, player.z - predZ) > 0.35) {
+  if (inSkyFlight && Math.hypot(player.x - predX, player.z - predZ) > 0.12) {
     resetSkyFlightState(player.skyFlight);
   }
   if (protoMode === 'momentum_a' && player.momentumState?.active && Math.hypot(player.x - predX, player.z - predZ) > 0.08) {
@@ -4010,7 +4011,8 @@ function stepAIMech(m, dt) {
     stepMechPhysicsAndTracks(m, dt, false, 0, 0);
     return;
   }
-  if (!shouldEnemyAIStep(labFreezeDummy, m)) {
+  const waitingTrialStart = Boolean(blindTrialMeta && !trialFirstInputSeen);
+  if (!shouldEnemyAIStep(labFreezeDummy || waitingTrialStart, m)) {
     m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
     stepMechPhysicsAndTracks(m, dt, false, 0, 0);
     return;
@@ -4224,7 +4226,9 @@ function stepAIMech(m, dt) {
 }
 
 function stepSimulation(dt) {
-  if (mission.state === 'active' || mission.state === 'transition') mission.elapsed += dt;
+  if (mission.state === 'active' || mission.state === 'transition') {
+    if (!(blindTrialMeta && !trialFirstInputSeen)) mission.elapsed += dt;
+  }
   if (mission.bannerT > 0) mission.bannerT = Math.max(0, mission.bannerT - dt);
   if (d1Active && d1Arena && player && player.alive) {
     stepGhostArena(d1Arena, {
