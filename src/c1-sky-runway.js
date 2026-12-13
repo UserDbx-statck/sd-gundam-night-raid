@@ -6,7 +6,7 @@ export const C1_CFG = {
   runwayLen: 12.0,
   minRunwayLen: 7.5,
   hotZoneRadius: 4.8,
-  safeSideOffset: 7.4,     // 4.8m fireZone + 0.81m mech margin + 1.79m corridor clearance -> strictly zero overlap!
+  safeSideOffset: 8.2,     // 8.2 - corridorHalfWidth(2.2) = 6.0m > 5.61m (fz.r + 0.6*r) -> entire blue corridor is fire-free!
   corridorHalfWidth: 2.2,
   lifetimeSec: 1.6,
   alignDotThresh: 0.55,
@@ -64,7 +64,8 @@ function segmentToPointDist(ax, az, bx, bz, px, pz) {
 
 function runwaySegmentClearOfFire(sx, sz, ex, ez, fireZones, mechRadius = 1.35) {
   for (const fz of fireZones) {
-    const minDist = getFireZoneHazardRadius(fz, mechRadius) + C1_CFG.corridorHalfWidth * 0.5;
+    // Entire launchable blue corridor (±corridorHalfWidth) must stay strictly outside fireZone hazard radius!
+    const minDist = getFireZoneHazardRadius(fz, mechRadius) + C1_CFG.corridorHalfWidth;
     if (segmentToPointDist(sx, sz, ex, ez, fz.x, fz.z) < minDist) {
       return false;
     }

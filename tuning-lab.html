@@ -380,6 +380,11 @@
     };
     let bossPilotOn = false;
     let activeBoss = 'phoenix';
+    let activePhase = 1;
+    function setTrialParentLock(locked) {
+      const sel = '[data-boss],[data-phase],[data-kit],[data-proto],[data-boss-move],#act-freeze,#act-boss,#act-boss-pilot,#act-c1-sky,#act-d1-ghost,#act-stagger,#act-exec';
+      document.querySelectorAll(sel).forEach((el) => { el.disabled = locked; el.style.opacity = locked ? '0.4' : ''; });
+    }
     const btnBossPilot = document.getElementById('act-boss-pilot');
     function updateStageHint() {
       if (!stageHint) return;
@@ -499,6 +504,7 @@
     function launchCurrentTrialRound() {
       const m = getTrialCurrentMode(trialSession);
       const label = `版本 ${trialSession.roundIdx + 1}/3 · ${trialSession.stage === 'practice' ? '练习阶段' : '自由对战'}`;
+      setTrialParentLock(true);
       renderTrialUI();
       post({
         type: 'start_blind_trial_round',
@@ -508,11 +514,13 @@
         mode: m,
         roundLabel: label,
       });
+      if (iframe && iframe.contentWindow) iframe.contentWindow.focus();
     }
 
     function finishBlindTrial() {
       const restored = exitTrialSession(trialSession);
       trialSession = null;
+      setTrialParentLock(false);
       renderTrialUI();
       syncProtoButtons(restored.protoMode || 'baseline');
       frozen = restored.freezeDummy !== undefined ? Boolean(restored.freezeDummy) : true;
@@ -521,6 +529,8 @@
       bossPilotOn = Boolean(restored.bossPilotMode);
       btnBossPilot.classList.toggle('on', bossPilotOn);
       btnBossPilot.textContent = bossPilotOn ? '👑 操控 Boss: 开' : '👑 操控 Boss: 关';
+      activePhase = restored.phase || 1;
+      document.querySelectorAll('[data-phase]').forEach((b) => b.classList.toggle('on', Number(b.dataset.phase) === activePhase));
       post({ type: 'exit_blind_trial', savedLabState: restored });
     }
 
@@ -582,7 +592,7 @@
       if (viewMode !== 'combat') setViewMode('combat');
       trialSession = createTrialSession({
         rotationIndex: trialRotationCounter++,
-        savedLabState: { protoMode: activeProtoMode, freezeDummy: frozen, bossPilotMode: bossPilotOn, bossType: activeBoss, phase: 1 },
+        savedLabState: { protoMode: activeProtoMode, freezeDummy: frozen, bossPilotMode: bossPilotOn, bossType: activeBoss, phase: activePhase },
       });
       launchCurrentTrialRound();
     };
@@ -641,7 +651,9 @@
     });
     document.querySelectorAll('[data-phase]').forEach((btn) => {
       btn.onclick = () => {
+        if (trialSession && trialSession.active) return;
         if (viewMode !== 'combat') setViewMode('combat');
+        activePhase = Number(btn.dataset.phase) || 1;
         const ph = btn.dataset.phase;
         document.querySelectorAll('[data-phase]').forEach((b) => b.classList.toggle('on', b.dataset.phase === ph));
         post({ type: 'set_boss_phase', phase: Number(ph) });

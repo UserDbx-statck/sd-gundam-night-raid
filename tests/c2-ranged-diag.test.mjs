@@ -74,3 +74,14 @@ test('C2 Ranged Telemetry: mutually exclusive outcomes across 5 scenarios (Befor
   assert.equal(meta.weaponKind, 'cannon');
   assert.equal(meta.isHeavy, true);
 });
+
+test('C2 Official 3-class splash audit in combat-demo.js (terrain splash, destructible pylon, direct-hit adjacent splash)', async () => {
+  const fs = await import('node:fs');
+  const cd = fs.readFileSync(new URL('../src/combat-demo.js', import.meta.url), 'utf8');
+  // 1) Terrain splash uses resolveSplashDamageMeta + 4.8m vertical bound
+  assert.ok(cd.includes('const spMeta = resolveSplashDamageMeta(p);') && cd.includes('Math.abs((e.y + 1.0) - p.y) < 4.8'));
+  // 2) Destructible pylon branch calls damagePylon with 1.5x HE bonus (no AoE mech splash)
+  assert.ok(cd.includes("damagePylon(py, p.dmg * (p.kind === 'he' ? 1.5 : 1.0), p.owner)"));
+  // 3) Direct-hit adjacent mech splash uses weaponKind:'cannon' AND consistent 4.8m vertical bound
+  assert.ok(cd.includes('Math.hypot(e2.x - p.x, e2.z - p.z) < p.splashR && Math.abs((e2.y + 1.0) - p.y) < 4.8'));
+});

@@ -82,6 +82,7 @@ let trialOpeningPending = false;
 let trialOpeningT = 0;
 let blindTrialMeta = null;
 let trialActionLoggedRound = -1;
+let trialFirstInputSeen = false;
 let c1SkyRunwayOn = false;
 let c1ChallengeT = 0;
 let c1FirstDivePending = false;
@@ -2725,7 +2726,10 @@ function stepMechPhysicsAndTracks(m, dt, hovering, inputX = 0, inputZ = 0) {
   }
   m.wasHovering = hovering;
 
-  if (m.crouchT > 0) {
+  if (m.skyFlight?.active) {
+    // C1 analytical climb owns vertical integration cleanly (single integration, zero double-add!)
+    m.y = Math.min(18.0, Math.max(baseHoverY, m.y + m.vy * dt));
+  } else if (m.crouchT > 0) {
     m.crouchT = Math.max(0, m.crouchT - dt);
     m.vy = 0;
     m.y = baseHoverY;
@@ -2901,9 +2905,12 @@ function stepPlayer(dt) {
   if (player.meleeT <= 0) player.aimYaw = wrapAngle(player.aimYaw + wrapAngle(targetYaw - player.aimYaw) * Math.min(1, dt * 16));
 
   const prevBoostRatio = player.boost / Math.max(1, player.maxBoost);
-  if (blindTrialMeta && trialActionLoggedRound !== blindTrialMeta.roundId && (iLen > 0.1 || input.dashQueued || input.hover || input.attackHeld || input.attackQueued)) {
-    trialActionLoggedRound = blindTrialMeta.roundId;
-    emitTrialEvent('action');
+  if (blindTrialMeta && (iLen > 0.1 || input.dashQueued || input.hover || input.attackHeld || input.attackQueued)) {
+    trialFirstInputSeen = true;
+    if (trialActionLoggedRound !== blindTrialMeta.roundId) {
+      trialActionLoggedRound = blindTrialMeta.roundId;
+      emitTrialEvent('action');
+    }
   }
   // Mode B ("红线矢量"): Fresh KeyJ press AFTER entering Redline arms a 0.15s vent-intent buffer (pre-held J NEVER auto-vents!)
   if (input.attackFresh && protoMode === 'redline_b' && player.redlineState?.active) {
@@ -3325,10 +3332,9 @@ function stepPlayer(dt) {
   if (inSkyFlight) {
     const sf = stepSkyRunwayFlight(player.skyFlight, { vx: player.vx, vy: player.vy, vz: player.vz, dt, ix, iz, hitObstacle: false });
     player.vx = sf.vx; player.vy = sf.vy; player.vz = sf.vz;
-    player.y = Math.min(18.0, player.y + sf.vy * dt);
   }
-  stepMechPhysicsAndTracks(player, dt, hovering || inSkyFlight, ix, iz);
-  if (inSkyFlight && Math.hypot(player.x - (predX), player.z - (predZ)) > 0.35) {
+  stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
+  if (inSkyFlight && Math.hypot(player.x - predX, player.z - predZ) > 0.35) {
     resetSkyFlightState(player.skyFlight);
   }
   if (protoMode === 'momentum_a' && player.momentumState?.active && Math.hypot(player.x - predX, player.z - predZ) > 0.08) {
@@ -4283,8 +4289,8 @@ function stepSimulation(dt) {
       }
     }
   }
-  // Fixed opening dodgeable threat for Blind Trial rounds (uses 100% normal threat & damage rules; never overwrites player stagger!)
-  if (trialOpeningPending && mission.state === 'active' && player && player.alive) {
+  // Fixed opening dodgeable threat for Blind Trial rounds: starts 0.85s countdown ONLY after first player input!
+  if (trialOpeningPending && trialFirstInputSeen && mission.state === 'active' && player && player.alive) {
     trialOpeningT -= dt;
     if (trialOpeningT <= 0) {
       trialOpeningPending = false;
@@ -4651,7 +4657,7 @@ function stepSimulation(dt) {
           if (p.kind === 'he') {
             spawnHardcoreExplosion(p.x, p.y, p.z, false);
             for (const e2 of getEnemiesOf(p.team)) {
-              if (Math.hypot(e2.x - p.x, e2.z - p.z) < p.splashR) {
+              if (Math.hypot(e2.x - p.x, e2.z - p.z) < p.splashR && Math.abs((e2.y + 1.0) - p.y) < 4.8) {
                 const sp = Math.hypot(p.vx, p.vz) || 1;
                 damageMech(e2, e2 === t ? p.dmg : Math.round(p.dmg * 0.6), p.owner, {
                   kx: (p.vx / sp) * (e2 === t ? 16 : 9), kz: (p.vz / sp) * (e2 === t ? 16 : 9),
@@ -7444,6 +7450,11 @@ window.addEventListener('message', (ev) => {
       mode: protoMode,
     };
     trialActionLoggedRound = -1;
+    trialFirstInputSeen = false;
+    // Clear any lingering cross-round keyboard state and focus combat canvas so Space never re-clicks parent button!
+    input.up = input.down = input.left = input.right = input.hover = input.attackHeld = false;
+    input.attackQueued = input.dashQueued = input.parryFresh = input.attackFresh = false;
+    window.focus();
     initBattle(false, 3);
     const boss = mechs.find((m) => m.alive && m.isBoss && m.team === 'enemy');
     if (player) {
@@ -7484,7 +7495,15 @@ window.addEventListener('message', (ev) => {
     bossPilotMode = Boolean(st.bossPilotMode);
     activeBossType = st.bossType || 'phoenix';
     if (bossPilotMode) applyBossPilotArena(activeBossType);
-    else initBattle(false, 3);
+    else {
+      initBattle(false, 3);
+      const restorePhase = clamp(Number(st.phase) || 1, 1, 3);
+      const b = mechs.find((m) => m.alive && m.isBoss);
+      if (b && restorePhase > 1) {
+        b.bossPhase = restorePhase;
+        b.hp = Math.round(b.maxHp * (restorePhase === 2 ? 0.65 : 0.30));
+      }
+    }
     sendLabStateAck();
   } else if (msg.type === 'set_proto_mode') {
     if (blindTrialMeta) return; // Blocked during active blind trial!
@@ -7508,6 +7527,7 @@ window.addEventListener('message', (ev) => {
       if (player) addPopup(player.x, player.y + 3.6, player.z, '返回玩家机视角对战 Boss', '#7ef4ff', true);
     }
   } else if (msg.type === 'set_boss_type' && msg.bossType) {
+    if (blindTrialMeta) return;
     activeBossType = msg.bossType;
     if (bossPilotMode) {
       applyBossPilotArena(activeBossType);
@@ -7517,6 +7537,7 @@ window.addEventListener('message', (ev) => {
       if (player) addPopup(player.x, player.y + 4.0, player.z, `Boss 切换: ${bLabel}`, activeBossType === 'blackgold' ? '#fde047' : '#ff8858', true);
     }
   } else if (msg.type === 'set_boss_phase' && msg.phase) {
+    if (blindTrialMeta) return;
     let boss = mechs.find((m) => m.alive && m.isBoss);
     if (!boss) { initBattle(false, 3); boss = mechs.find((m) => m.alive && m.isBoss); }
     if (boss) {
@@ -7528,6 +7549,7 @@ window.addEventListener('message', (ev) => {
       addPopup(boss.x, boss.y + 3.2, boss.z, `切换 Boss 阶段: P${p}`, '#ffe658', true);
     }
   } else if (msg.type === 'trigger_boss_move' && msg.move) {
+    if (blindTrialMeta) return;
     const mv = msg.move;
     const needType = mv.startsWith('phoenix_') ? 'phoenix' : mv.startsWith('bg_') ? 'blackgold' : activeBossType;
     if (bossPilotMode && player) {
