@@ -421,6 +421,9 @@ function makeMech(cfg) {
     bossActT: 0, bossActDur: 1.15, bossActYaw: 0, bossActTx: 0, bossActTz: 0, bossSpecCd: 2.8,
     weakpointOpen: false, parryChain: 0, iaidoLeft: 0, diveLeft: 0, sweepYaw0: 0, sweepYaw1: 0, sweepHitCd: 0, labForceAct: false,
     parryWinT: 0,
+    parryActiveWindow: 0.28,
+    parryBurned: false,
+    parryFlashCueDone: false,
     evadeBuffT: 0,
     shieldBreakBuffT: 0,
     iaidoPerfectT: 0,
@@ -1135,19 +1138,53 @@ function tryTriggerJustEvade() {
   return true;
 }
 
+const BOSS_REPULSE_BASE_RADIUS = 8.8;
+function getBossRepulseSafeRadius(foeRadius = 1.35) {
+  return BOSS_REPULSE_BASE_RADIUS + foeRadius;
+}
+
+function armParryWindow(m, totalDur, activeWin = 0.28) {
+  if (!m) return;
+  m.parryWinT = totalDur;
+  m.parryActiveWindow = activeWin;
+  m.parryBurned = false;
+  m.parryFlashCueDone = false;
+}
+
+function clearParryWindow(m) {
+  if (!m) return;
+  m.parryWinT = 0;
+  m.parryActiveWindow = 0.28;
+  m.parryBurned = false;
+  m.parryFlashCueDone = false;
+}
+
 function tryTriggerJustParry() {
   if (!player || !player.alive || !input.parryFresh) return false;
   const parryBonus = lab.modules.defense >= 1 ? 0.06 : 0;
   for (const m of mechs) {
-    if (!m.alive || m.team === 'player') continue;
-    // P0-07: Strict fresh-press parry in the TRUE final clash window (0.28s before impact) & realistic clash distance (9.2m Boss / 7.2m Grunt)!
+    if (!m.alive || m.team === 'player' || m.staggeredT > 0) continue;
+    if (m.parryWinT <= 0) continue;
+    const dist = Math.hypot(m.x - player.x, m.z - player.z);
+    if (dist > (m.isBoss ? 9.2 : 7.2)) continue;
+    // P0-07 Rev2: First-press eligibility after active golden flash starts!
+    // Early J presses during amber windup burn perfect-parry eligibility for THIS swing
+    // (normal attack still executes & Space dash-cancel still works), preventing 4-6Hz J mashing.
     const activeWin = (m.parryActiveWindow ?? 0.28) + parryBonus;
-    const inActiveWindow = m.parryWinT > 0 && (!m.bossAct || m.bossActT <= activeWin);
-    if (inActiveWindow && Math.hypot(m.x - player.x, m.z - player.z) <= (m.isBoss ? 9.2 : 7.2)) {
+    const remT = m.bossAct ? m.bossActT : m.parryWinT;
+    if (remT > activeWin) {
+      if (!m.parryBurned) {
+        m.parryBurned = true;
+        addPopup(player.x, player.y + 2.3, player.z, '过早 · 等金光!', '#ffaa66', false);
+      }
+      continue;
+    }
+    if (m.parryBurned) continue;
+    {
       input.parryFresh = false;
       // TRIGGER JUST-PARRY (叮! Golden metallic spark clash + huge stagger + interrupt!)
       const wasDoubleIaido = m.isBoss && m.bossAct === 'bg_double_iaido';
-      m.parryWinT = 0;
+      clearParryWindow(m);
       m.meleeT = 0;
       const yaw = Math.atan2(m.x - player.x, m.z - player.z);
       player.aimYaw = yaw; player.moveYaw = yaw;
@@ -1465,7 +1502,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
         target.bossActDur = 0.65;
         target.bossActT = 0.65;
         target.bossActYaw = counterYaw;
-        target.parryWinT = 0;
+        clearParryWindow(target);
         spawnSparks(target.x, target.y + 1.6, target.z, 14, [3.2, 0.45, 0.22], 18, true);
         addPopup(target.x, target.y + 3.2, target.z, '⚠ 霸体震荡! [Space] 闪避!', '#ff6b4a', true);
         audio.warnBeep();
@@ -1476,9 +1513,8 @@ function damageMech(target, dmg, attacker, opts = {}) {
         target.bossActDur = 0.56;
         target.bossActT = 0.56;
         target.bossActYaw = counterYaw;
-        target.parryWinT = 0.56;
-        target.parryActiveWindow = 0.26; // Final 0.26s before impact is the true clash window!
-        spawnSparks(target.x, target.y + (target.isBoss ? 3.2 : 2.0), target.z, 14, [3.2, 2.4, 0.55], 18, true);
+        armParryWindow(target, 0.56, 0.26); // Final 0.26s before impact is the true clash window!
+        spawnSparks(target.x, target.y + (target.isBoss ? 3.2 : 2.0), target.z, 14, [3.2, 1.35, 0.35], 18, true);
         audio.warnBeep();
       }
       if (attacker && attacker.isPlayer && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 8.5) {
@@ -1505,6 +1541,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       target.staggeredT = target.staggerMaxT;
       target.staggerSparkT = 0;
       target.bossAct = null; // Interrupts Boss telegraphed super attack!
+      clearParryWindow(target); // Never allow parrying an already staggered/downed target!
       target.vx *= 0.25; target.vz *= 0.25;
       spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 14.5 : 10.5, 0.024, [3.0, 2.2, 0.45], 0.36, true, 0.45, false);
       spawnSparks(target.x, target.y + 1.4, target.z, 18, [2.6, 1.9, 0.45], 26, true);
@@ -3106,7 +3143,7 @@ function startBlackGoldBlink(m, target, isDouble, iaidoLeft) {
   m.bossActDur = blinkDur + slashWindup;
   m.bossActT = m.bossActDur;
   m.bossActYaw = Math.atan2(target.x - bx, target.z - bz);
-  m.parryWinT = 0; // Opens right as blink completes so player sees arrival + golden glint!
+  clearParryWindow(m); // Opens right as blink completes so player sees arrival + windup + golden glint!
 
   spawnAfterimage(m, [1.85, 1.40, 0.35], 0.45);
   if (style === 'warp_rift') {
@@ -3289,12 +3326,13 @@ function stepBossAct(m, dt, target, foes) {
       m.bossAct = null; m.labForceAct = false;
       m.bossSpecCd = Math.max(m.bossSpecCd, 0.95); // Leaves clean 0.95s counter-attack opening after repulse!
       const gY = sampleGroundHeight(m.x, m.z, m.y + 2);
-      spawnShockwave(m.x, gY + 0.5, m.z, 10.5, 0.030, [3.2, 0.35, 0.18], 0.42, true);
+      const visSafeR = getBossRepulseSafeRadius(player?.radius ?? 1.35);
+      spawnShockwave(m.x, gY + 0.5, m.z, visSafeR + 0.35, 0.030, [3.2, 0.35, 0.18], 0.42, true);
       audio.explosion(false);
       addShake(0.85);
       for (const f of foes) {
         const dx = f.x - m.x, dz = f.z - m.z, d = Math.hypot(dx, dz) || 1;
-        if (d < 8.8 + f.radius && Math.abs(f.y - m.y) < 3.6) {
+        if (d < getBossRepulseSafeRadius(f.radius) && Math.abs(f.y - m.y) < 3.6) {
           damageMech(f, 135, m, { kx: (dx / d) * 34, kz: (dz / d) * 34, staggerDmg: 65, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
         }
       }
@@ -3306,7 +3344,7 @@ function stepBossAct(m, dt, target, foes) {
     if (u < 0.72) { m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt); }
     else { const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw); m.vx = fx * 26; m.vz = fz * 26; }
     if (m.bossActT <= 0) {
-      m.bossAct = null; m.parryWinT = 0; m.labForceAct = false;
+      m.bossAct = null; clearParryWindow(m); m.labForceAct = false;
       const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
       slashes.push({ shape: 'arc', x: m.x + fx * 2.0, y: m.y + 1.8, z: m.z + fz * 2.0, yaw: m.bossActYaw, sweepDir: 1, tilt: 0.14, radius: 8.6, span: 3.4, col: [3.0, 0.35, 0.22], width: 1.8, coreW: 0.58, life: 0.32, maxLife: 0.32 });
       audio.saberSlash(2);
@@ -3580,9 +3618,10 @@ function stepBossAct(m, dt, target, foes) {
         m.blinkDone = true; m.x = tx0; m.y = ty0; m.z = tz0; m.stealthT = 0;
         if (target) m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
         m.aimYaw = m.bossActYaw; m.moveYaw = m.bossActYaw;
-        m.parryWinT = m.isPlayer ? 0 : Math.max(0.48, tuning.parryWindow ?? 0.56);
-        spawnShockwave(m.x, m.y + 1.2, m.z, 7.5, 0.020, [3.2, 2.4, 0.52], 0.26, false);
-        spawnSparks(m.x, m.y + 2.2, m.z, 16, [3.4, 2.6, 0.65], 20, true);
+        if (m.isPlayer) clearParryWindow(m);
+        else armParryWindow(m, Math.max(0.48, tuning.parryWindow ?? 0.56), 0.28);
+        spawnShockwave(m.x, m.y + 1.2, m.z, 7.5, 0.020, [3.2, 1.5, 0.35], 0.26, false);
+        spawnSparks(m.x, m.y + 2.2, m.z, 16, [3.2, 1.4, 0.35], 20, true);
         audio.warnBeep();
       }
       return true;
@@ -3600,7 +3639,7 @@ function stepBossAct(m, dt, target, foes) {
       if (Math.random() < dt * 28) spawnAfterimage(m, [1.8, 1.35, 0.32], 0.32);
     }
     if (m.bossActT <= 0) {
-      m.parryWinT = 0;
+      clearParryWindow(m);
       const fx = Math.sin(m.bossActYaw), fz = Math.cos(m.bossActYaw);
       slashes.push({ shape: 'arc', x: m.x + fx * 2.2, y: m.y + 1.65, z: m.z + fz * 2.2, yaw: m.bossActYaw, sweepDir: (m.iaidoLeft % 2 === 0 ? 1 : -1), tilt: 0.12, radius: 9.6, span: 3.6, col: [2.85, 2.05, 0.42], width: 1.85, coreW: 0.58, life: 0.34, maxLife: 0.34 });
       audio.saberSlash(2);
@@ -3736,8 +3775,8 @@ function stepAIMech(m, dt) {
             m.bossActDur = Math.max(0.48, (tuning.parryWindow ?? 0.56) + 0.04);
             m.bossActT = m.bossActDur;
             m.bossActYaw = aim;
-            m.parryWinT = tuning.parryWindow ?? 0.56;
-            spawnSparks(m.x, m.y + 2.4, m.z, 12, [3.4, 2.6, 0.62], 18, true);
+            armParryWindow(m, tuning.parryWindow ?? 0.56, 0.28);
+            spawnSparks(m.x, m.y + 2.4, m.z, 12, [3.2, 1.35, 0.32], 18, true);
           } else {
             // Backstep if too close, then 3D Pitch-Tracking Cover-Blockable Sweeping Laser!
             if (distToP < 14) {
@@ -3761,8 +3800,8 @@ function stepAIMech(m, dt) {
             m.bossActDur = Math.max(0.45, (tuning.parryWindow ?? 0.56) + 0.04);
             m.bossActT = m.bossActDur;
             m.bossActYaw = Math.atan2(target.x - m.x, target.z - m.z);
-            m.parryWinT = tuning.parryWindow ?? 0.56;
-            spawnSparks(m.x, m.y + 3.2, m.z, 12, [3.2, 2.5, 0.65], 16, true);
+            armParryWindow(m, tuning.parryWindow ?? 0.56, 0.28);
+            spawnSparks(m.x, m.y + 3.2, m.z, 12, [3.2, 1.35, 0.32], 16, true);
           } else if (distToP > 22 || Math.random() < 0.46) {
             m.bossAct = 'sniper_charge';
             m.bossActDur = 1.15 * (m.bossPhase >= 2 ? 0.88 : 1.0) * (diffCfg.bossExtraMoves ? 0.92 : 1.0);
@@ -3802,16 +3841,16 @@ function stepAIMech(m, dt) {
       if (m.role === 'hound' && dist < 14 && !m.bossAct) {
         m.bossAct = 'parry_cleave';
         m.bossActDur = 0.56; m.bossActT = 0.56;
-        m.bossActYaw = aim; m.parryWinT = 0.50;
-        spawnSparks(m.x, m.y + 1.4, m.z, 8, [3.2, 2.3, 0.5], 14, true);
+        m.bossActYaw = aim; armParryWindow(m, 0.50, 0.28);
+        spawnSparks(m.x, m.y + 1.4, m.z, 8, [3.2, 1.35, 0.30], 14, true);
         audio.warnBeep();
         return;
       }
       if (m.role === 'samurai' && dist < 16 && Math.random() < 0.6 && !m.bossAct) {
         m.bossAct = 'parry_cleave';
         m.bossActDur = 0.58; m.bossActT = 0.58;
-        m.bossActYaw = aim; m.parryWinT = 0.54;
-        spawnSparks(m.x, m.y + 2.0, m.z, 10, [3.2, 2.4, 0.55], 16, true);
+        m.bossActYaw = aim; armParryWindow(m, 0.54, 0.28);
+        spawnSparks(m.x, m.y + 2.0, m.z, 10, [3.2, 1.35, 0.32], 16, true);
         audio.warnBeep();
         return;
       }
@@ -4015,7 +4054,18 @@ function stepSimulation(dt) {
     if (m.sniperRecoilT > 0) m.sniperRecoilT = Math.max(0, m.sniperRecoilT - dt);
     else if (m.sniperBoltT > 0) m.sniperBoltT = Math.max(0, m.sniperBoltT - dt);
     if (m.flinchT > 0) m.flinchT = Math.max(0, m.flinchT - dt);
-    if (m.parryWinT > 0) m.parryWinT = Math.max(0, m.parryWinT - dt);
+    if (m.parryWinT > 0) {
+      m.parryWinT = Math.max(0, m.parryWinT - dt);
+      const parryBonus = lab.modules.defense >= 1 ? 0.06 : 0;
+      const activeWin = (m.parryActiveWindow ?? 0.28) + parryBonus;
+      const remT = m.bossAct ? m.bossActT : m.parryWinT;
+      if (m.parryWinT > 0 && remT <= activeWin && !m.parryFlashCueDone && !m.parryBurned) {
+        // Active golden clash window JUST OPENED -> crisp white-gold starburst cue!
+        m.parryFlashCueDone = true;
+        spawnSparks(m.x, m.y + (m.isBoss ? 3.2 : 2.5), m.z, 14, [3.6, 3.1, 1.05], 24, true);
+      }
+      if (m.parryWinT <= 0) clearParryWindow(m);
+    }
     if (m.evadeBuffT > 0) m.evadeBuffT = Math.max(0, m.evadeBuffT - dt);
     if (m.shieldBreakBuffT > 0) m.shieldBreakBuffT = Math.max(0, m.shieldBreakBuffT - dt);
     if (m.meleeRecoverCd > 0) m.meleeRecoverCd = Math.max(0, m.meleeRecoverCd - dt);
@@ -5793,11 +5843,23 @@ function render() {
         pushRibbon(m.wingTrailR, 3.6, 2.4, 0.82, 0.90, 0.18);
       }
     } else if (m.bossAct === 'boss_repulse') {
+      // Exact safety-boundary perimeter ring matching getBossRepulseSafeRadius(player.radius)!
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
-      const gY = sampleGroundHeight(m.x, m.z, 12) + 0.14;
-      const pulse = 0.72 + 0.28 * Math.sin(time * 42);
-      pushGroundQuad(m.x, gY, m.z, 9.2, 3.2, 0.22, 0.16, 0.80 * pulse);
-      pushGroundQuad(m.x, gY + 0.04, m.z, 1.5 + u * 7.7, 3.4, 0.65, 0.24, 0.75);
+      const safeR = getBossRepulseSafeRadius(player?.radius ?? 1.35);
+      const gY = sampleGroundHeight(m.x, m.z, 12) + 0.18;
+      const pulse = 0.78 + 0.22 * Math.sin(time * 42);
+      const segs = 40;
+      const safeRing = [];
+      const expandR = 1.5 + u * (safeR - 1.5);
+      const waveRing = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        safeRing.push({ x: m.x + ca * safeR, y: gY, z: m.z + sa * safeR, w: 0.34 });
+        waveRing.push({ x: m.x + ca * expandR, y: gY + 0.04, z: m.z + sa * expandR, w: 0.24 });
+      }
+      pushRibbon(safeRing, 3.5, 0.24, 0.16, 0.92 * pulse, 0.34, true);
+      pushRibbon(waveRing, 3.6, 0.95, 0.32, 0.85, 0.22, true);
     } else if (m.bossAct === 'phoenix_corona_charge') {
       // STAR PHOENIX 3D COUNTER-ROTATING SOLAR CORONA RINGS + 8 CONVERGING ENERGY STREAMS!
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
@@ -6037,9 +6099,24 @@ function render() {
   // Golden Parry-Glint Star above enemies in parryable melee windup + Star Phoenix Exposed Weakpoint Core!
   for (const m of mechs) {
     if (!m.alive) continue;
-    if (m.parryWinT > 0) {
-      const gPulse = 1.6 + Math.sin(time * 45) * 0.5;
-      pushCamBillboard(m.x, m.y + (m.isBoss ? 3.2 : 2.6), m.z, gPulse, 3.4, 2.6, 0.62, 0.95, -1);
+    if (m.parryWinT > 0 && m.staggeredT <= 0) {
+      const parryBonus = lab.modules.defense >= 1 ? 0.06 : 0;
+      const activeWin = (m.parryActiveWindow ?? 0.28) + parryBonus;
+      const remT = m.bossAct ? m.bossActT : m.parryWinT;
+      const gy = m.y + (m.isBoss ? 3.2 : 2.6);
+      if (m.parryBurned) {
+        // Early input burned parry eligibility for this swing -> dim red-grey warning
+        pushCamBillboard(m.x, gy, m.z, 0.85, 1.4, 0.38, 0.28, 0.45, -1);
+      } else if (remT <= activeWin) {
+        // ACTIVE PARRY CLASH WINDOW -> blinding white-gold star flash!
+        const gPulse = 2.15 + Math.sin(time * 58) * 0.45;
+        pushCamBillboard(m.x, gy, m.z, gPulse, 3.6, 2.95, 0.82, 0.98, -1);
+        pushCamBillboard(m.x, gy, m.z, gPulse * 0.48, 3.8, 3.7, 3.2, 1.0, -1);
+      } else {
+        // EARLY WINDUP TELEGRAPH -> compact warm amber charge orb (DO NOT press J yet!)
+        const wPulse = 0.92 + Math.sin(time * 28) * 0.18;
+        pushCamBillboard(m.x, gy, m.z, wPulse, 2.8, 0.95, 0.18, 0.82, -1);
+      }
     }
     if ((m.isBoss || m.isBossPilot) && m.weakpointOpen) {
       const wPulse = 2.6 + Math.sin(time * 28) * 0.65;
@@ -6071,10 +6148,12 @@ function render() {
       pushGroundQuad(m.bossActTx, gY + 0.04, m.bossActTz, 1.5 + u * 9.0, 2.6, 0.58, 0.22, 0.72);
     } else if (m.bossAct === 'boss_repulse') {
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+      const safeR = getBossRepulseSafeRadius(player?.radius ?? 1.35);
       const gY = sampleGroundHeight(m.x, m.z, 12) + 0.14;
       const pulse = 0.72 + 0.28 * Math.sin(time * 42);
-      pushGroundQuad(m.x, gY, m.z, 9.2, 3.2, 0.22, 0.16, 0.80 * pulse);
-      pushGroundQuad(m.x, gY + 0.04, m.z, 1.5 + u * 7.7, 3.4, 0.65, 0.24, 0.75);
+      // Soft ground fill strictly aligned to exact safeR (crisp perimeter ribbon drawn in pass 7)
+      pushGroundQuad(m.x, gY, m.z, safeR, 2.6, 0.18, 0.12, 0.42 * pulse);
+      pushGroundQuad(m.x, gY + 0.04, m.z, 1.5 + u * (safeR - 1.5), 3.2, 0.55, 0.22, 0.55);
     } else if (m.bossAct === 'phoenix_corona_charge') {
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
       const gY = sampleGroundHeight(m.x, m.z, 12) + 0.16;
