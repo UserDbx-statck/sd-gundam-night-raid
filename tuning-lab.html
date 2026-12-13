@@ -188,6 +188,7 @@
         <button class="s-btn" data-proto="momentum_a" title="A 借势追击：擦身冲刺后保留55%超常速惯性0.70s">⚡ A·借势</button>
         <button class="s-btn" data-proto="redline_b" title="B 红线矢量：推进≤20%主动进入2s红线，单次泄压（逆喷急停/2号反推/1号急停）">🔥 B·红线</button>
         <button class="s-btn gold" id="act-blind-trial" title="可选短挑战：轮换顺序、活体同开局、无奖励对照三档">🎯 三档对照挑战</button>
+        <button class="s-btn" id="act-c1-sky" title="C1 独立30秒实验：借凤凰俯冲侧翼蓝箭余流逆掠上天">🛫 C1·夺回天空(30s)</button>
       </div>
       <div class="bar-group">
         <button class="s-btn red" data-boss-move="phoenix_corona_charge">🎯 滞空坠机</button>
@@ -204,7 +205,7 @@
       </div>
     </div>
     <div id="trial-summary" style="display:none;padding:10px 12px;background:rgba(8,14,22,0.97);border-bottom:1px solid rgba(110,235,255,0.4);font-size:12px;color:#e4f4ff;"></div>
-    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=p0_fix9"></iframe>
+    <iframe id="preview-frame" src="./combat-demo.html?lab=1&v=c1_v1"></iframe>
     <div class="stage-hint">
       点击左侧画面可直接试玩：<b>WASD</b> 滑行 · <b>Space</b> 冲刺 · <b>Shift</b> 升空 · <b>1/2/3</b> 切武器 · <b>J</b> 射击/挥刀/处决
     </div>
@@ -317,7 +318,7 @@
       } else {
         btnViewToggle.textContent = '🔍 360° 姿态特写';
         btnViewToggle.classList.remove('on');
-        iframe.src = './combat-demo.html?lab=1&v=p0_fix9';
+        iframe.src = './combat-demo.html?lab=1&v=c1_v1';
       }
     }
     btnViewToggle.onclick = () => setViewMode(viewMode === 'combat' ? 'pose360' : 'combat');
@@ -512,6 +513,18 @@
       post({ type: 'exit_blind_trial', savedLabState: restored });
     }
 
+    const btnC1Sky = document.getElementById('act-c1-sky');
+    let c1Active = false;
+    if (btnC1Sky) {
+      btnC1Sky.onclick = () => {
+        if (trialSession && trialSession.active) return;
+        if (viewMode !== 'combat') setViewMode('combat');
+        c1Active = !c1Active;
+        btnC1Sky.classList.toggle('on', c1Active);
+        btnC1Sky.textContent = c1Active ? '🛫 C1·进行中(点击退出)' : '🛫 C1·夺回天空(30s)';
+        post({ type: c1Active ? 'start_c1_challenge' : 'stop_c1_challenge' });
+      };
+    }
     document.getElementById('act-blind-trial').onclick = () => {
       if (viewMode !== 'combat') setViewMode('combat');
       trialSession = createTrialSession({

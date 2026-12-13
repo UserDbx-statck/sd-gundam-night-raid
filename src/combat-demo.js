@@ -49,6 +49,18 @@ import {
   tryConsumeRedlineVent,
   shouldEnemyAIStep,
 } from './proto-mechanics.js?v=p0_fix9';
+import {
+  C1_CFG,
+  createDiveTrace,
+  recordDiveSample,
+  finalizeSkyRunway,
+  stepSkyRunways,
+  clearSkyRunways,
+  createSkyFlightState,
+  resetSkyFlightState,
+  tryLaunchSkyRunway,
+  stepSkyRunwayFlight,
+} from './c1-sky-runway.js?v=c1_v1';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';
@@ -58,6 +70,12 @@ let trialOpeningPending = false;
 let trialOpeningT = 0;
 let blindTrialMeta = null;
 let trialActionLoggedRound = -1;
+let c1SkyRunwayOn = false;
+let c1ChallengeT = 0;
+let c1FirstDivePending = false;
+let c1FirstDiveT = 0;
+let c1DiveSeq = 0;
+let skyRunways = [];
 
 function emitTrialEvent(event) {
   if (isLabEmbed && blindTrialMeta && window.parent && window.parent !== window) {
@@ -479,6 +497,7 @@ function makeMech(cfg) {
     evadeConsumedActKey: null,
     momentumState: createMomentumState(),
     redlineState: createRedlineState(),
+    skyFlight: createSkyFlightState(),
     dashJustEnded: false,
     hitArenaWall: false,
     evadeBuffT: 0,
@@ -712,7 +731,7 @@ function loadLabyrinthRoom(roomId) {
 
   // Keep player & allies, clear previous room enemies
   mechs = mechs.filter((m) => m.team === 'player');
-  fireZones = []; hitCrosses = [];
+  fireZones = []; hitCrosses = []; clearSkyRunways(skyRunways);
   if (player) {
     player.alive = true;
     player.x = -16; player.z = 26; player.y = 0.9;
@@ -720,6 +739,7 @@ function loadLabyrinthRoom(roomId) {
     player.dashT = 0; player.dashJustEnded = false;
     resetMomentumState(player.momentumState);
     resetRedlineState(player.redlineState);
+    resetSkyFlightState(player.skyFlight);
     player.moveYaw = Math.PI * 0.92; player.aimYaw = Math.PI * 0.92;
     player.boost = player.maxBoost;
     if (room.healPct) player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * room.healPct));
@@ -1666,6 +1686,7 @@ function damageMech(target, dmg, attacker, opts = {}) {
       target.dashT = 0; target.dashJustEnded = false;
       resetMomentumState(target.momentumState);
       resetRedlineState(target.redlineState);
+      resetSkyFlightState(target.skyFlight);
       mission.state = 'defeat';
       setTimeout(() => { if (mission.state === 'defeat') showMissionModal(false, null); }, 1200);
     }
@@ -2893,7 +2914,23 @@ function stepPlayer(dt) {
     }
     const isAirborneNow = player.y > sampleGroundHeight(player.x, player.z, player.y) + 1.8;
     const dashCost = isAirborneNow ? 10 : 14;
-    if (!didRedlineBrake && player.dashCd <= 0 && player.boost >= 8) {
+    // C1 ("夺回天空"): Explicit [Space] along blue safe slipstream runway -> diagonal ascent (normal dash cost, 0 extra dmg/iframe/boost!)
+    let didSkyLaunch = false;
+    if (!didRedlineBrake && c1SkyRunwayOn && player.skyFlight && skyRunways.length > 0) {
+      const sk = tryLaunchSkyRunway(player.skyFlight, skyRunways, { player, ix, iz, fireZones, dashCost });
+      if (sk.launched) {
+        didSkyLaunch = true;
+        const cdMul = lab.modules.propulsion >= 1 ? 0.85 : 1.0;
+        player.boost = Math.max(0, player.boost - sk.consumeBoost);
+        player.dashCd = 0.48 * cdMul;
+        player.meleeT = 0;
+        player.moveYaw = Math.atan2(sk.runway.dirX, sk.runway.dirZ);
+        audio.boostDash();
+        spawnAfterimage(player, [0.22, 2.25, 3.0], 0.34);
+        addPopup(player.x, player.y + 2.6, player.z, '🛫 借流升空!', '#5eeeff', true);
+      }
+    }
+    if (!didRedlineBrake && !didSkyLaunch && player.dashCd <= 0 && player.boost >= 8) {
       resetMomentumState(player.momentumState);
       player.dashJustEnded = false;
       const didJustEvade = tryTriggerJustEvade();
@@ -3265,7 +3302,16 @@ function stepPlayer(dt) {
   }
 
   const predX = player.x + player.vx * dt, predZ = player.z + player.vz * dt;
-  stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
+  const inSkyFlight = Boolean(c1SkyRunwayOn && player.skyFlight?.active);
+  if (inSkyFlight) {
+    const sf = stepSkyRunwayFlight(player.skyFlight, { vx: player.vx, vy: player.vy, vz: player.vz, dt, ix, iz, hitObstacle: false });
+    player.vx = sf.vx; player.vy = sf.vy; player.vz = sf.vz;
+    player.y = Math.min(18.0, player.y + sf.vy * dt);
+  }
+  stepMechPhysicsAndTracks(player, dt, hovering || inSkyFlight, ix, iz);
+  if (inSkyFlight && Math.hypot(player.x - (predX), player.z - (predZ)) > 0.35) {
+    resetSkyFlightState(player.skyFlight);
+  }
   if (protoMode === 'momentum_a' && player.momentumState?.active && Math.hypot(player.x - predX, player.z - predZ) > 0.08) {
     // Wall / mesa / obstacle collision pushed player back -> immediately halt extra momentum!
     resetMomentumState(player.momentumState);
@@ -3685,6 +3731,10 @@ function stepBossAct(m, dt, target, foes) {
       m.y += (diveTargetY - m.y) * Math.min(1, dt * 11);
       m.pitch = 0.62;
       if (isChase && Math.random() < dt * 24) spawnAfterimage(m, [3.0, 1.1, 0.22], 0.30);
+      if (c1SkyRunwayOn) {
+        if (!m.c1DiveTrace) m.c1DiveTrace = createDiveTrace(++c1DiveSeq);
+        recordDiveSample(m.c1DiveTrace, { x: m.x, y: m.y, z: m.z, isActualDive: true });
+      }
       // Record twin wingtip plasma fire ribbons during blazing Phoenix dive!
       if (!m.wingTrailL) m.wingTrailL = [];
       if (!m.wingTrailR) m.wingTrailR = [];
@@ -3707,6 +3757,17 @@ function stepBossAct(m, dt, target, foes) {
       }
     }
     if (m.bossActT <= 0) {
+      if (c1SkyRunwayOn && m.c1DiveTrace) {
+        const rw = finalizeSkyRunway(m.c1DiveTrace, {
+          arenaHalfW: ARENA_W * 0.44,
+          arenaHalfH: ARENA_H * 0.44,
+          isBlocked: (bx, bz) => sampleGroundHeight(bx, bz, 2) > 1.2 || ROCK_PROPS.some((rp) => Math.hypot(bx - rp.x, bz - rp.z) < (rp.r || 2.8) + 1.4),
+          fireZones,
+          sampleGroundY: (gx, gz) => sampleGroundHeight(gx, gz, 2),
+        });
+        if (rw) skyRunways.push(rw);
+        m.c1DiveTrace = null;
+      }
       if (m.diveLeft > 0 && target) {
         m.diveLeft--;
         m.diveChase = true;
@@ -4140,6 +4201,26 @@ function stepAIMech(m, dt) {
 function stepSimulation(dt) {
   if (mission.state === 'active' || mission.state === 'transition') mission.elapsed += dt;
   if (mission.bannerT > 0) mission.bannerT = Math.max(0, mission.bannerT - dt);
+  if (c1SkyRunwayOn) {
+    stepSkyRunways(skyRunways, dt);
+    if (c1FirstDivePending && mission.state === 'active' && player && player.alive) {
+      c1FirstDiveT -= dt;
+      if (c1FirstDiveT <= 0) {
+        c1FirstDivePending = false;
+        const boss = mechs.find((m) => m.alive && m.isBoss && m.team === 'enemy');
+        if (boss && !boss.bossAct) {
+          triggerBossSkill(boss, player, 'phoenix_dive');
+          boss.labForceAct = false;
+        }
+      }
+    }
+    if (c1ChallengeT > 0 && mission.state === 'active') {
+      c1ChallengeT = Math.max(0, c1ChallengeT - dt);
+      if (c1ChallengeT <= 0) {
+        setMissionBanner('🛫 C1 30秒挑战结束', '你下一次想把凤凰引到哪里？可点击按钮重新开始或退出 C1', '#7ef4ff', 4.5);
+      }
+    }
+  }
   // Fixed opening dodgeable threat for Blind Trial rounds (uses 100% normal threat & damage rules; never overwrites player stagger!)
   if (trialOpeningPending && mission.state === 'active' && player && player.alive) {
     trialOpeningT -= dt;
@@ -5858,7 +5939,34 @@ function render() {
       const k = fb.life / fb.maxLife;
       pushCamBillboard(fb.x, fb.y, fb.z, fb.size, 2.8 * k, 1.1 * k * k, 0.25 * k, k * 0.9, -1);
     }
-    engine.fxFlush(vpMat, 1, true);
+    // C1 Sky Runways: Red Solid Hot Line (fire centerline) + Blue Segmented Arrows (safe slipstream launch runway!)
+  if (c1SkyRunwayOn && skyRunways.length > 0) {
+    for (const rw of skyRunways) {
+      const fade = clamp(rw.life / Math.max(0.01, rw.maxLife), 0, 1);
+      const gy = rw.y + 0.22;
+      // 1) Red solid hot dive centerline
+      pushRibbon([
+        { x: rw.hotSx, y: gy, z: rw.hotSz, w: 0.42 },
+        { x: rw.hotEx, y: gy, z: rw.hotEz, w: 0.42 },
+      ], 3.4, 0.28, 0.16, 0.85 * fade, 0.36, true);
+      // 2) Blue segmented directional chevron arrows on safe offset corridor
+      const segCnt = 4;
+      const px = rw.dirZ, pz = -rw.dirX;
+      const aCol = rw.used ? [0.45, 0.65, 0.80] : [0.22, 2.35, 3.4];
+      const aAlpha = (rw.used ? 0.25 : 0.92) * fade;
+      for (let i = 0; i < segCnt; i++) {
+        const t0 = (i + 0.15) / segCnt;
+        const cx = rw.sx + (rw.ex - rw.sx) * t0;
+        const cz = rw.sz + (rw.ez - rw.sz) * t0;
+        const tipX = cx + rw.dirX * 1.45, tipZ = cz + rw.dirZ * 1.45;
+        const wingL = { x: cx - px * 1.15, y: gy + 0.08, z: cz - pz * 1.15, w: 0.24 };
+        const tip = { x: tipX, y: gy + 0.14, z: tipZ, w: 0.28 };
+        const wingR = { x: cx + px * 1.15, y: gy + 0.08, z: cz + pz * 1.15, w: 0.24 };
+        pushRibbon([wingL, tip, wingR], aCol[0], aCol[1], aCol[2], aAlpha, 0.26, true);
+      }
+    }
+  }
+  engine.fxFlush(vpMat, 1, true);
   }
 
   // 6. Tapered Ballistic Bullet Speed Wakes (NO uniform laser-beam sticks!) & Slashes
@@ -6353,6 +6461,33 @@ function render() {
       const wPulse = 2.6 + Math.sin(time * 28) * 0.65;
       pushCamBillboard(m.x, m.y + 1.5, m.z, wPulse, 3.4, 1.85, 0.32, 0.92, -1);
       pushCamBillboard(m.x, m.y + 1.5, m.z, wPulse * 0.55, 3.6, 3.3, 2.4, 0.98, -1);
+    }
+  }
+  // C1 Sky Runways: Red Solid Hot Line (fire centerline) + Blue Segmented Arrows (safe slipstream launch runway!)
+  if (c1SkyRunwayOn && skyRunways.length > 0) {
+    for (const rw of skyRunways) {
+      const fade = clamp(rw.life / Math.max(0.01, rw.maxLife), 0, 1);
+      const gy = rw.y + 0.22;
+      // 1) Red solid hot dive centerline
+      pushRibbon([
+        { x: rw.hotSx, y: gy, z: rw.hotSz, w: 0.42 },
+        { x: rw.hotEx, y: gy, z: rw.hotEz, w: 0.42 },
+      ], 3.4, 0.28, 0.16, 0.85 * fade, 0.36, true);
+      // 2) Blue segmented directional chevron arrows on safe offset corridor
+      const segCnt = 4;
+      const px = rw.dirZ, pz = -rw.dirX;
+      const aCol = rw.used ? [0.45, 0.65, 0.80] : [0.22, 2.35, 3.4];
+      const aAlpha = (rw.used ? 0.25 : 0.92) * fade;
+      for (let i = 0; i < segCnt; i++) {
+        const t0 = (i + 0.15) / segCnt;
+        const cx = rw.sx + (rw.ex - rw.sx) * t0;
+        const cz = rw.sz + (rw.ez - rw.sz) * t0;
+        const tipX = cx + rw.dirX * 1.45, tipZ = cz + rw.dirZ * 1.45;
+        const wingL = { x: cx - px * 1.15, y: gy + 0.08, z: cz - pz * 1.15, w: 0.24 };
+        const tip = { x: tipX, y: gy + 0.14, z: tipZ, w: 0.28 };
+        const wingR = { x: cx + px * 1.15, y: gy + 0.08, z: cz + pz * 1.15, w: 0.24 };
+        pushRibbon([wingL, tip, wingR], aCol[0], aCol[1], aCol[2], aAlpha, 0.26, true);
+      }
     }
   }
   engine.fxFlush(vpMat, 1, true);
@@ -7099,7 +7234,45 @@ window.addEventListener('message', (ev) => {
   } else if (msg.type === 'preview_boss') {
     if (bossPilotMode) applyBossPilotArena(activeBossType);
     else initBattle(false, 3);
+  } else if (msg.type === 'start_c1_challenge' && isLabEmbed) {
+    if (blindTrialMeta) return; // Never contaminate A/B blind trial!
+    markDebugRun();
+    c1SkyRunwayOn = true;
+    c1ChallengeT = C1_CFG.challengeDurSec;
+    protoMode = 'baseline';
+    bossPilotMode = false;
+    activeBossType = 'phoenix';
+    labFreezeDummy = false;
+    initBattle(false, 3);
+    const boss = mechs.find((m) => m.alive && m.isBoss && m.team === 'enemy');
+    if (player) {
+      player.x = 0; player.z = 16; player.y = sampleGroundHeight(0, 16, 2) + 0.85;
+      player.vx = 0; player.vy = 0; player.vz = 0;
+      player.moveYaw = Math.PI; player.aimYaw = Math.PI;
+      player.boost = player.maxBoost; player.hp = player.maxHp;
+      resetSkyFlightState(player.skyFlight);
+    }
+    if (boss) {
+      boss.x = 0; boss.z = -12; boss.y = sampleGroundHeight(0, -12, 2) + 0.85;
+      boss.vx = 0; boss.vy = 0; boss.vz = 0;
+      boss.bossPhase = 1; boss.hp = boss.maxHp; boss.shield = boss.maxShield;
+      boss.bossAct = null; boss.labForceAct = false; boss.bossSpecCd = 1.8;
+      lockedId = boss.id;
+    }
+    c1FirstDivePending = true;
+    c1FirstDiveT = 0.85;
+    setMissionBanner('🛫 C1 夺回天空 · 30秒挑战', '引诱凤凰俯冲 → 贴地侧闪至蓝箭安全余流 → 朝箭头按 [Space] 逆掠上天！', '#5eeeff', 4.0);
+    sendLabStateAck();
+  } else if (msg.type === 'stop_c1_challenge' && isLabEmbed) {
+    c1SkyRunwayOn = false;
+    c1ChallengeT = 0;
+    c1FirstDivePending = false;
+    clearSkyRunways(skyRunways);
+    if (player) resetSkyFlightState(player.skyFlight);
+    sendLabStateAck();
   } else if (msg.type === 'start_blind_trial_round' && isLabEmbed) {
+    c1SkyRunwayOn = false;
+    clearSkyRunways(skyRunways);
     markDebugRun();
     bossPilotMode = false;
     activeBossType = 'phoenix';
