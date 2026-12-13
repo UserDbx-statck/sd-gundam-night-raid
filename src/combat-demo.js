@@ -210,6 +210,8 @@ const input = {
 let mechs = [];
 let player = null;
 let lockedId = -1;
+let lockMode = 'locked'; // 'locked' | 'free' (P0-01: N enters 'free' mode and NEVER auto-relocks!)
+let roomGraceT = 0;      // P0-05: 2s opening observation grace in N1 Room 1 (cancelled on move/attack)
 let projectiles = [];
 let missiles = [];
 let drones = [];
@@ -671,8 +673,9 @@ function loadLabyrinthRoom(roomId) {
   }
 
   for (const ec of room.enemies) spawnLabyrinthEnemy(ec);
-  // Default FREE-AIM (un-locked! Press [Tab] anytime to hard-lock Boss/Elite/Pylon!)
   lockedId = -1;
+  lockMode = 'locked';
+  roomGraceT = (!isLabEmbed && !isTrailerMode && room.roomNum === 1 && lab.difficulty === 'N1') ? 2.0 : 0;
   mission.phase = room.roomNum;
   mission.maxPhase = 4;
   mission.state = 'active';
@@ -998,8 +1001,9 @@ function spawnHardcoreExplosion(x, y, z, big = false) {
 // ─── COMBAT ACTIONS (ZERO-LOCK SIMULTANEOUS AC6 WARFARE!) ─────────────────────
 function getEnemiesOf(team) { return mechs.filter((m) => m.alive && m.team !== team); }
 
-// ALWAYS-ON AUTO-LOCK (EXVS / AC6 Style): automatically locks the highest-priority living threat so A/D orbits smoothly around the target!
+// P0-01: Clean separation between 'locked' (hard-lock, auto-reacquires on death) and 'free' (N-key unlock, NEVER auto-relocks!)
 function getLockedTargetForPlayer() {
+  if (lockMode === 'free') return null;
   if (lockedId >= 0) {
     const cur = mechs.find((m) => m.id === lockedId && m.alive && m.team === 'enemy');
     if (cur) return cur;
@@ -1038,6 +1042,7 @@ function findSoftFacingTarget(shooter, maxDist = 48) {
 }
 
 function cycleLockTarget() {
+  lockMode = 'locked';
   const list = [
     ...getEnemiesOf('player'),
     ...pylons.filter((p) => p.alive && p.kind === 'shield_gen'),
@@ -1064,9 +1069,13 @@ function cycleLockTarget() {
 }
 
 function unlockTarget() {
-  if (lockedId >= 0) {
+  if (lockMode === 'locked') {
+    lockMode = 'free';
     lockedId = -1;
     audio.lockBeep();
+    if (player && !isTrailerMode) addPopup(player.x, player.y + 2.8, player.z, '🔓 自由视角 · 按 [Tab/N] 重新锁定', '#7ef4ff', false);
+  } else {
+    cycleLockTarget();
   }
 }
 
@@ -1127,11 +1136,15 @@ function tryTriggerJustEvade() {
 }
 
 function tryTriggerJustParry() {
-  if (!player || !player.alive) return false;
+  if (!player || !player.alive || !input.parryFresh) return false;
   const parryBonus = lab.modules.defense >= 1 ? 0.06 : 0;
   for (const m of mechs) {
     if (!m.alive || m.team === 'player') continue;
-    if (m.parryWinT > -parryBonus && m.parryWinT > 0 && Math.hypot(m.x - player.x, m.z - player.z) <= (m.isBoss ? 12.5 : 9.5)) {
+    // P0-07: Strict fresh-press parry in the TRUE final clash window (0.28s before impact) & realistic clash distance (9.2m Boss / 7.2m Grunt)!
+    const activeWin = (m.parryActiveWindow ?? 0.28) + parryBonus;
+    const inActiveWindow = m.parryWinT > 0 && (!m.bossAct || m.bossActT <= activeWin);
+    if (inActiveWindow && Math.hypot(m.x - player.x, m.z - player.z) <= (m.isBoss ? 9.2 : 7.2)) {
+      input.parryFresh = false;
       // TRIGGER JUST-PARRY (叮! Golden metallic spark clash + huge stagger + interrupt!)
       const wasDoubleIaido = m.isBoss && m.bossAct === 'bg_double_iaido';
       m.parryWinT = 0;
@@ -1210,7 +1223,9 @@ function damageMech(target, dmg, attacker, opts = {}) {
   } = opts;
   const mit = target.stats ? (target.stats.armorMit || 0) : 0;
   const isDirectHit = !isExecution && target.staggeredT > 0;
-  const directMul = isDirectHit ? 1.5 : 1.0;
+  // P0-07: Independent Ranged Stagger Weakpoint Payoff (×1.85 crit when shooting a Staggered target!)
+  const isRangedWeakpoint = isDirectHit && !isMelee && attacker && attacker.isPlayer;
+  const directMul = isRangedWeakpoint ? 1.85 : isDirectHit ? 1.5 : 1.0;
 
   // WEAPON EFFECTIVENESS TRIANGLE:
   // - Rifle:  Strong vs HP (1.38x), Weak vs Shield (0.45x)
@@ -1334,6 +1349,12 @@ function damageMech(target, dmg, attacker, opts = {}) {
     if (attacker === player && weaponKind === 'cannon') {
       player.shieldBreakBuffT = 2.6; // Enables swap_shred chip!
     }
+    // P0-07: Ranged Sustain — breaking a shield with ranged weapons rewards reserve ammo so pure-ranged never starves!
+    if (attacker === player && !isMelee) {
+      player.reserveAmmo = Math.min(240, player.reserveAmmo + 24);
+      player.heReserve = Math.min(20, player.heReserve + 3);
+      addPopup(player.x, player.y + 2.6, player.z, '+AMMO', '#64f0ff', false);
+    }
     spawnShockwave(target.x, target.y + 1.2, target.z, target.isBoss ? 10.5 : 7.5, 0.018, [0.40, 1.85, 2.35], 0.28, true, 0.50, false);
     addPopup(target.x, popY + 0.4, target.z, 'BREAK', '#64f0ff', true);
     if (attacker === player) {
@@ -1352,6 +1373,8 @@ function damageMech(target, dmg, attacker, opts = {}) {
       if (weaponKind === 'cannon' || weaponKind === 'melee') {
         addPopup(target.x, popY, target.z, `-${effDmg}`, '#64f0ff', false);
       }
+    } else if (isRangedWeakpoint && (isHeavy || Math.random() < 0.45)) {
+      addPopup(target.x, popY, target.z, `🎯 -${effDmg}`, '#ffe658', true);
     } else if (isDirectHit && (isMelee || isHeavy)) {
       addPopup(target.x, popY, target.z, `-${effDmg}`, '#ffd85e', true);
     } else if (isMelee || isHeavy) {
@@ -1426,7 +1449,8 @@ function damageMech(target, dmg, attacker, opts = {}) {
     }
   }
 
-  // ANTI-STUNLOCK HYPER-ARMOR COUNTER: Boss / Samurai / Bastion breaks out after 3 consecutive melee hits!
+  // ANTI-STUNLOCK HYPER-ARMOR COUNTER (P0-07): Boss alternates between Parryable Cleave (0.26s active clash window)
+  // AND Unparryable Red-Ring Ground Repulse Shockwave (forces melee huggers to actually dash/space instead of mashing J!)
   if (isMelee && !isExecution && target.team === 'enemy' && target.staggeredT <= 0 && target.hp > 0 &&
       (target.isBoss || target.role === 'samurai' || target.role === 'bastion')) {
     target.meleeHitsTaken = (target.meleeHitsTaken || 0) + 1;
@@ -1434,20 +1458,33 @@ function damageMech(target, dmg, attacker, opts = {}) {
     if (target.meleeHitsTaken >= (tuning.antiStunlockHits || 3) && !target.bossAct) {
       target.meleeHitsTaken = 0;
       const counterYaw = attacker ? Math.atan2(attacker.x - target.x, attacker.z - target.z) : target.aimYaw;
-      // Backstep out of melee spam & cue an instant Golden-Glint Parryable Counter-Cleave!
-      target.vx = -Math.sin(counterYaw) * 22;
-      target.vz = -Math.cos(counterYaw) * 22;
-      target.bossAct = 'parry_cleave';
-      target.bossActDur = 0.58;
-      target.bossActT = 0.58;
-      target.bossActYaw = counterYaw;
-      target.parryWinT = 0.54;
-      spawnSparks(target.x, target.y + (target.isBoss ? 3.2 : 2.0), target.z, 14, [3.2, 2.4, 0.55], 18, true);
-      audio.warnBeep();
-      if (attacker && attacker.isPlayer && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 9.5) {
+      target.counterToggle = !target.counterToggle;
+      if (target.isBoss && target.counterToggle) {
+        // Unparryable Telegraphed Red-Ring Ground Repulse Shockwave (must [Space] dash out, then leaves counter window!)
+        target.bossAct = 'boss_repulse';
+        target.bossActDur = 0.65;
+        target.bossActT = 0.65;
+        target.bossActYaw = counterYaw;
+        target.parryWinT = 0;
+        spawnSparks(target.x, target.y + 1.6, target.z, 14, [3.2, 0.45, 0.22], 18, true);
+        addPopup(target.x, target.y + 3.2, target.z, '⚠ 霸体震荡! [Space] 闪避!', '#ff6b4a', true);
+        audio.warnBeep();
+      } else {
+        target.vx = -Math.sin(counterYaw) * 20;
+        target.vz = -Math.cos(counterYaw) * 20;
+        target.bossAct = 'parry_cleave';
+        target.bossActDur = 0.56;
+        target.bossActT = 0.56;
+        target.bossActYaw = counterYaw;
+        target.parryWinT = 0.56;
+        target.parryActiveWindow = 0.26; // Final 0.26s before impact is the true clash window!
+        spawnSparks(target.x, target.y + (target.isBoss ? 3.2 : 2.0), target.z, 14, [3.2, 2.4, 0.55], 18, true);
+        audio.warnBeep();
+      }
+      if (attacker && attacker.isPlayer && Math.hypot(attacker.x - target.x, attacker.z - target.z) < 8.5) {
         const pushD = Math.hypot(attacker.x - target.x, attacker.z - target.z) || 1;
-        attacker.vx = ((attacker.x - target.x) / pushD) * 18;
-        attacker.vz = ((attacker.z - target.z) / pushD) * 18;
+        attacker.vx = ((attacker.x - target.x) / pushD) * 16;
+        attacker.vz = ((attacker.z - target.z) / pushD) * 16;
       }
     }
   }
@@ -1963,7 +2000,8 @@ function applyMeleeHitbox(shooter, opts) {
   }
   if (hitAny) {
     if (isFinisher) {
-      shooter.boost = shooter.maxBoost;
+      // P0-07: Balanced finisher refill (+38 boost for clean dodge-out instead of infinite 100% loop)
+      shooter.boost = Math.min(shooter.maxBoost, shooter.boost + 38);
       if (shooter.isPlayer) {
         shooter.reserveAmmo = Math.min(240, shooter.reserveAmmo + 15);
         if (shooter.ammo < shooter.maxAmmo && shooter.reserveAmmo > 0) {
@@ -1975,7 +2013,8 @@ function applyMeleeHitbox(shooter, opts) {
         }
       }
     } else {
-      shooter.boost = Math.min(shooter.maxBoost, shooter.boost + Math.round(shooter.maxBoost * (opts.boostGain ?? 0.34)));
+      // P0-07: Modest +10 boost on normal melee hit (never exceeds meleeBoostCost so mashing J cannot generate infinite boost!)
+      shooter.boost = Math.min(shooter.maxBoost, shooter.boost + 10);
     }
     if (shooter.isPlayer) {
       const hs = (heavy ? 0.082 : 0.044) * wProf.hitstopMul;
@@ -2783,12 +2822,13 @@ function stepPlayer(dt) {
     }
   }
 
-  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — Just-Parry + Weighty Stamina-Gated 5-Hit Combo + Free-Aim/Hard-Lock!
-  const execReady = findStaggerExecutionTarget(player, softTarget);
+  // UNIFIED SINGLE-BUTTON PRIMARY ATTACK ([J]) — P0-07: Fresh-Press Parry + Unified Boost Gate + Independent Ranged Payoff!
+  const execReady = player.heldSlot === 'melee' ? findStaggerExecutionTarget(player, softTarget) : null;
   const curMeleeU = player.meleeT > 0 ? clamp(1 - player.meleeT / Math.max(0.01, player.meleeDur), 0, 1) : 1;
   const canChainMelee = player.meleeRecoverCd <= 0 && (player.meleeT <= 0.02 || curMeleeU >= (player.meleeCancelAt ?? 0.78));
+  const meleeGate = Math.max(8, tuning.meleeBoostCost ?? 20);
 
-  if (input.attackQueued && player.heldSlot === 'melee' && tryTriggerJustParry()) {
+  if (input.parryFresh && player.heldSlot === 'melee' && tryTriggerJustParry()) {
     input.attackQueued = false;
   } else if (input.attackQueued && execReady && canChainMelee) {
     input.attackQueued = false;
@@ -2797,12 +2837,12 @@ function stepPlayer(dt) {
     triggerMelee(player, execReady);
   } else if (player.heldSlot === 'melee') {
     if (input.attackQueued) {
-      if (canChainMelee && player.boost >= 12) {
+      if (canChainMelee && player.boost >= meleeGate) {
         input.attackQueued = false;
         player.iaidoCharging = false;
         player.iaidoCharge = 0;
         triggerMelee(player, softTarget);
-      } else if (canChainMelee && player.boost < 12) {
+      } else if (canChainMelee && player.boost < meleeGate) {
         input.attackQueued = false;
         if (player.dryClickT <= 0) { player.dryClickT = 0.35; audio.reloadClick(false); }
       }
@@ -3007,6 +3047,7 @@ function stepPlayer(dt) {
   player.vx *= damp; player.vz *= damp;
 
   stepMechPhysicsAndTracks(player, dt, hovering, ix, iz);
+  input.parryFresh = false; // Fresh-press parry flag NEVER lingers across frames!
   audio.setThruster(clamp(Math.hypot(player.vx, player.vz) / 32 + (hovering ? 0.45 : 0), 0.03, 0.85));
 }
 
@@ -3235,6 +3276,26 @@ function stepBossAct(m, dt, target, foes) {
           if (Math.abs(rx * fz - rz * fx) < f.radius + 1.85) {
             damageMech(f, 185, m, { kx: fx * 30, kz: fz * 30, staggerDmg: 65, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
           }
+        }
+      }
+    }
+    stepMechPhysicsAndTracks(m, dt, false, 0, 0);
+    return true;
+  } else if (m.bossAct === 'boss_repulse') {
+    // P0-07: Unparryable Telegraphed Red-Ring Close-Range Repulse Shockwave (forces melee spacing/dash!)
+    m.vx *= Math.exp(-9 * dt); m.vz *= Math.exp(-9 * dt);
+    m.wingOpen = 1.0;
+    if (m.bossActT <= 0) {
+      m.bossAct = null; m.labForceAct = false;
+      m.bossSpecCd = Math.max(m.bossSpecCd, 0.95); // Leaves clean 0.95s counter-attack opening after repulse!
+      const gY = sampleGroundHeight(m.x, m.z, m.y + 2);
+      spawnShockwave(m.x, gY + 0.5, m.z, 10.5, 0.030, [3.2, 0.35, 0.18], 0.42, true);
+      audio.explosion(false);
+      addShake(0.85);
+      for (const f of foes) {
+        const dx = f.x - m.x, dz = f.z - m.z, d = Math.hypot(dx, dz) || 1;
+        if (d < 8.8 + f.radius && Math.abs(f.y - m.y) < 3.6) {
+          damageMech(f, 135, m, { kx: (dx / d) * 34, kz: (dz / d) * 34, staggerDmg: 65, isHeavy: true, weaponKind: 'cannon', element: 'fire', hitX: f.x, hitY: f.y + 1.1, hitZ: f.z });
         }
       }
     }
@@ -3601,6 +3662,12 @@ function stepBossAct(m, dt, target, foes) {
 
 function stepAIMech(m, dt) {
   if (!m.alive) return;
+  if (roomGraceT > 0 && m.team === 'enemy') {
+    // P0-05: 2s clean opening observation grace in N1 Room 1 (cancelled immediately if player moves or attacks!)
+    m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
+    stepMechPhysicsAndTracks(m, dt, false, 0, 0);
+    return;
+  }
   if (m.isImmortalDummy) {
     m.vx *= Math.exp(-8 * dt); m.vz *= Math.exp(-8 * dt);
     stepMechPhysicsAndTracks(m, dt, false, 0, 0);
@@ -3922,8 +3989,16 @@ function stepSimulation(dt) {
       m.droneEnergy = Math.min(m.maxDroneEnergy, m.droneEnergy + 2.4 * dt);
     }
 
-    if (m.isPlayer) stepPlayer(dt);
-    else stepAIMech(m, dt);
+    if (m.isPlayer) {
+      if (roomGraceT > 0) {
+        if (input.up || input.down || input.left || input.right || input.attackQueued || input.attackHeld || input.dashQueued) {
+          roomGraceT = 0;
+        } else {
+          roomGraceT = Math.max(0, roomGraceT - dt);
+        }
+      }
+      stepPlayer(dt);
+    } else stepAIMech(m, dt);
 
     if (m.handMat && m.loadout?.build?.element && m.loadout.build.element !== 'none') {
       elemVfx.emitWeaponAura(m.handMat, m.activeWpnId, m.loadout.build.element, dt);
@@ -4531,12 +4606,29 @@ function stepCamera(dt) {
   const locked = getLockedTargetForPlayer();
   let tx = player ? player.x : 0;
   let tz = player ? player.z : 0;
-  if (player && locked && !lab.hangarOpen) {
-    tx = player.x * 0.64 + locked.x * 0.36;
-    tz = player.z * 0.64 + locked.z * 0.36;
+  if (player && !lab.hangarOpen) {
+    // P0-03: 78% Player / 22% Target with strict 7.5m horizontal clamp + subtle velocity look-ahead!
+    if (locked) {
+      let offX = (locked.x - player.x) * 0.22;
+      let offZ = (locked.z - player.z) * 0.22;
+      const offLen = Math.hypot(offX, offZ);
+      const maxOff = 7.5;
+      if (offLen > maxOff) {
+        offX = (offX / offLen) * maxOff;
+        offZ = (offZ / offLen) * maxOff;
+      }
+      tx = player.x + offX;
+      tz = player.z + offZ;
+    }
+    const pSpd = Math.hypot(player.vx, player.vz);
+    if (pSpd > 4.0) {
+      const la = Math.min(2.6, (pSpd - 4.0) * 0.10);
+      tx += (player.vx / pSpd) * la;
+      tz += (player.vz / pSpd) * la;
+    }
   }
-  cam.x += (tx - cam.x) * Math.min(1, dt * 6.5);
-  cam.z += (tz - cam.z) * Math.min(1, dt * 6.5);
+  cam.x += (tx - cam.x) * Math.min(1, dt * 7.2);
+  cam.z += (tz - cam.z) * Math.min(1, dt * 7.2);
 
   if (cam.zoomPunch > 0.005) cam.zoomPunch *= Math.exp(-6.5 * dt);
   else cam.zoomPunch = 0;
@@ -5700,6 +5792,12 @@ function render() {
         pushRibbon(m.wingTrailR, 3.3, 0.75, 0.16, 0.85, 0.50);
         pushRibbon(m.wingTrailR, 3.6, 2.4, 0.82, 0.90, 0.18);
       }
+    } else if (m.bossAct === 'boss_repulse') {
+      const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+      const gY = sampleGroundHeight(m.x, m.z, 12) + 0.14;
+      const pulse = 0.72 + 0.28 * Math.sin(time * 42);
+      pushGroundQuad(m.x, gY, m.z, 9.2, 3.2, 0.22, 0.16, 0.80 * pulse);
+      pushGroundQuad(m.x, gY + 0.04, m.z, 1.5 + u * 7.7, 3.4, 0.65, 0.24, 0.75);
     } else if (m.bossAct === 'phoenix_corona_charge') {
       // STAR PHOENIX 3D COUNTER-ROTATING SOLAR CORONA RINGS + 8 CONVERGING ENERGY STREAMS!
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
@@ -5971,6 +6069,12 @@ function render() {
       const pulse = 0.65 + 0.35 * Math.sin(time * 36);
       pushGroundQuad(m.bossActTx, gY, m.bossActTz, 10.5, 2.4, 0.18, 0.14, 0.78 * pulse);
       pushGroundQuad(m.bossActTx, gY + 0.04, m.bossActTz, 1.5 + u * 9.0, 2.6, 0.58, 0.22, 0.72);
+    } else if (m.bossAct === 'boss_repulse') {
+      const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
+      const gY = sampleGroundHeight(m.x, m.z, 12) + 0.14;
+      const pulse = 0.72 + 0.28 * Math.sin(time * 42);
+      pushGroundQuad(m.x, gY, m.z, 9.2, 3.2, 0.22, 0.16, 0.80 * pulse);
+      pushGroundQuad(m.x, gY + 0.04, m.z, 1.5 + u * 7.7, 3.4, 0.65, 0.24, 0.75);
     } else if (m.bossAct === 'phoenix_corona_charge') {
       const u = clamp(1 - m.bossActT / Math.max(0.01, m.bossActDur), 0, 1);
       const gY = sampleGroundHeight(m.x, m.z, 12) + 0.16;
@@ -6225,6 +6329,7 @@ function renderHud() {
     staggered: bossObj.staggeredT > 0,
     staggerTimeLeft: bossObj.staggeredT,
     telegraph:
+      bossObj.bossAct === 'boss_repulse' ? '⚠ 霸体震荡预警 · [Space] 冲刺离开红圈!' :
       bossObj.bossAct === 'phoenix_corona_charge' ? '🎯 滞空日冕蓄力 · [2]重炮/狙击 或 空中近战 打断坠机!' :
       bossObj.bossAct === 'phoenix_dive' ? '🔥 烈焰俯冲火带 · [Shift] 滞空 / 上高台避火海' :
       bossObj.bossAct === 'phoenix_fan' ? '🔥 星焰羽扇齐射 · [Space] 横向冲刺躲避' :
@@ -6352,7 +6457,10 @@ function setKey(code, down) {
   else if (code === 'ShiftLeft' || code === 'ShiftRight') input.hover = down;
   else if (code === 'KeyJ') {
     input.attackHeld = down;
-    if (down) input.attackQueued = true;
+    if (down) {
+      input.attackQueued = true;
+      input.parryFresh = true;
+    }
   }
   else if (down && code === 'Space') input.dashQueued = true;
   else if (down && (code === 'KeyK' || code === 'KeyQ')) cyclePlayerWeapon();
@@ -6561,12 +6669,6 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 initBattle(true);
-
-// Subtle opening engagement (1 clean missile pair, zero visual clutter!)
-setTimeout(() => {
-  const firstE = mechs.find((m) => m.alive && m.team === 'enemy');
-  if (firstE) fireMissileSalvo(firstE, 2);
-}, 500);
 
 let lastT = performance.now();
 function frame(now) {

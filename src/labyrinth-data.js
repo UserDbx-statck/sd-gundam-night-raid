@@ -47,7 +47,7 @@ export const MECHA_MODULES = [
     maxLv: 2,
     costs: [1, 2],
     tiers: [
-      { label: '标准推进器', desc: '基础悬浮滑行与 [Shift] 漂移闪避' },
+      { label: '标准推进器', desc: '基础悬浮滑行与 [Space] 冲刺闪避' },
       { label: 'Lv.1 高压喷口', desc: '推进槽上限 +30 · 闪避冷却 -15%' },
       { label: '✦ Lv.2 装配赤曜晶翼', desc: '实装背部赤曜晶翼 · 空中推进翻倍 & 闪避附带晶翼反击微弹!' },
     ],
@@ -88,7 +88,7 @@ export const TACTICAL_CHIPS = [
     name: '瞬步凝刃',
     color: '#5eeeff',
     icon: '⚡',
-    desc: '触发 [Shift] 极限闪避后 2.5s 内，下一次拔刀/居合斩伤害 ×1.65 且必破防暴击',
+    desc: '触发 [Space] 极限闪避后 2.5s 内，下一次拔刀/居合斩伤害 ×1.65 且必破防暴击',
   },
   {
     id: 'evade_counter',
@@ -120,7 +120,7 @@ export const TACTICAL_CHIPS = [
     name: '背刺一闪',
     color: '#c084fc',
     icon: '🗡',
-    desc: '[Shift+J] 一闪穿身从敌机侧后方命中时，伤害 +45% 且削韧翻倍',
+    desc: '[Space+J] 一闪穿身从敌机侧后方命中时，伤害 +45% 且削韧翻倍',
   },
   {
     id: 'highground_plunge',
@@ -209,7 +209,7 @@ export const LABYRINTH_ROOMS = {
     id: 'room2_sniper',
     roomNum: 2,
     name: 'ROOM 2/4 · 狙击高台压制',
-    sub: '跃上玄武岩高台享受 +20% 破盾增益 · [Shift] 闪避狙击压制！',
+    sub: '跃上玄武岩高台享受 +20% 破盾增益 · [Space] 闪避狙击压制！',
     baseSp: 3,
     healPct: 0.25,
     exitPos: [44, -26],
