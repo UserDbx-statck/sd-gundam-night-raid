@@ -6,8 +6,10 @@ export const D_GHOST_CFG = {
   roundDurSec: 20.0,
   syncHoldRequiredSec: 1.0,
   nodeRadius: 3.8,
-  pointA: { id: 'A', x: -16, z: 0, elevated: true },  // High-ground Mesa node
-  pointB: { id: 'B', x: 16, z: 0, elevated: false },  // Ground sprint node
+  // Point A sits on Room 4's real central Mesa (0, -6, height ~4.5m); vertical band excludes passing underneath (<3.4m) or hovering high (>8.2m)!
+  pointA: { id: 'A', x: 0, z: -6, targetY: 4.5, minY: 3.4, maxY: 8.2, elevated: true },
+  // Point B sits on open ground (16, 4); vertical band excludes high aerial hover (>3.8m)!
+  pointB: { id: 'B', x: 16, z: 4, targetY: 0.85, minY: -0.5, maxY: 3.8, elevated: false },
   sampleStepSec: 1 / 30,
 };
 
@@ -29,21 +31,51 @@ export function recordGhostFrame(track, { t, x, y = 0, z, yaw = 0, pitch = 0, in
   return true;
 }
 
+export function insidePoint(entity, pt) {
+  if (!entity || !pt) return false;
+  const horiz = Math.hypot(entity.x - pt.x, entity.z - pt.z) <= D_GHOST_CFG.nodeRadius;
+  if (!horiz) return false;
+  const y = entity.y ?? 0;
+  return y >= pt.minY && y <= pt.maxY;
+}
+
 /**
- * Compute Point A occupancy time window [start, end, dur] from a recorded track.
+ * Compute ALL continuous Point A occupancy intervals (never merges across gaps!).
+ * Returns { windows, longestWindow, validWindow } where validWindow has dur >= syncHoldRequiredSec.
  */
-export function computePointAWindow(track) {
-  if (!track || track.frames.length === 0) return null;
-  let start = null, end = null;
+export function computePointAWindows(track) {
+  if (!track || track.frames.length === 0) return { windows: [], longestWindow: null, validWindow: null };
+  const windows = [];
+  let curStart = null;
+  let curEnd = null;
   for (const f of track.frames) {
-    const onA = Math.hypot(f.x - D_GHOST_CFG.pointA.x, f.z - D_GHOST_CFG.pointA.z) <= D_GHOST_CFG.nodeRadius;
+    const onA = insidePoint(f, D_GHOST_CFG.pointA);
     if (onA) {
-      if (start === null) start = f.t;
-      end = f.t;
+      if (curStart === null) curStart = f.t;
+      curEnd = f.t;
+    } else if (curStart !== null) {
+      windows.push({ start: Number(curStart.toFixed(2)), end: Number(curEnd.toFixed(2)), dur: Number((curEnd - curStart).toFixed(2)) });
+      curStart = null;
+      curEnd = null;
     }
   }
-  if (start === null || end === null) return null;
-  return { start: Number(start.toFixed(2)), end: Number(end.toFixed(2)), dur: Number((end - start).toFixed(2)) };
+  if (curStart !== null) {
+    windows.push({ start: Number(curStart.toFixed(2)), end: Number(curEnd.toFixed(2)), dur: Number((curEnd - curStart).toFixed(2)) });
+  }
+  let longestWindow = null;
+  let validWindow = null;
+  for (const w of windows) {
+    if (!longestWindow || w.dur > longestWindow.dur) longestWindow = w;
+    if (w.dur >= D_GHOST_CFG.syncHoldRequiredSec - 1e-6 && (!validWindow || w.dur > validWindow.dur)) {
+      validWindow = w;
+    }
+  }
+  return { windows, longestWindow, validWindow };
+}
+
+export function computePointAWindow(track) {
+  const res = computePointAWindows(track);
+  return res.validWindow || res.longestWindow || null;
 }
 
 /**
@@ -53,14 +85,16 @@ export function finalizeGhostTrack(track) {
   if (!track || track.frames.length === 0) return null;
   const frozenFrames = track.frames.map((f) => Object.freeze({ ...f }));
   const duration = frozenFrames[frozenFrames.length - 1].t;
-  const frozen = {
+  const tmp = { frames: frozenFrames, duration };
+  const winData = computePointAWindows(tmp);
+  return Object.freeze({
     frames: Object.freeze(frozenFrames),
     duration,
     finalized: true,
-    aWindow: null,
-  };
-  frozen.aWindow = computePointAWindow(frozen);
-  return Object.freeze(frozen);
+    aWindows: Object.freeze(winData.windows.map((w) => Object.freeze(w))),
+    aWindow: winData.validWindow ? Object.freeze({ ...winData.validWindow, valid: true })
+      : (winData.longestWindow ? Object.freeze({ ...winData.longestWindow, valid: false }) : null),
+  });
 }
 
 /**
@@ -163,20 +197,14 @@ export function commitRoundTrackToGhost(arena) {
   return true;
 }
 
-function insidePoint(entity, pt) {
-  if (!entity) return false;
-  return Math.hypot(entity.x - pt.x, entity.z - pt.z) <= D_GHOST_CFG.nodeRadius;
-}
-
 export function computeSyncFeedback(arena) {
   const win = arena.previousTrack?.aWindow;
-  if (!win || win.dur < D_GHOST_CFG.syncHoldRequiredSec - 1e-6) {
+  if (!win || !win.valid || win.dur < D_GHOST_CFG.syncHoldRequiredSec - 1e-6) {
     return { kind: 'ghost_too_short', deltaSec: Number((win?.dur || 0).toFixed(2)) };
   }
   if (arena.playerFirstBAt === null) {
     return { kind: 'never_reached_b', deltaSec: 0 };
   }
-  // Needed to arrive at B by (win.end - 1.0s) to overlap for 1.0s
   const latestStart = win.end - D_GHOST_CFG.syncHoldRequiredSec;
   if (arena.playerFirstBAt < win.start) {
     return { kind: 'early', deltaSec: Number((win.start - arena.playerFirstBAt).toFixed(2)) };

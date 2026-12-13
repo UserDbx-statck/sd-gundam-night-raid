@@ -90,6 +90,7 @@ let c1DiveSeq = 0;
 let skyRunways = [];
 let d1Arena = null;
 let d1Active = false;
+let d1SavedFreezeDummy = true;
 
 function emitTrialEvent(event) {
   if (isLabEmbed && blindTrialMeta && window.parent && window.parent !== window) {
@@ -7341,10 +7342,15 @@ window.addEventListener('message', (ev) => {
     if (blindTrialMeta) return;
     markDebugRun();
     c1SkyRunwayOn = false; clearSkyRunways(skyRunways);
+    if (!d1Active) d1SavedFreezeDummy = labFreezeDummy;
     d1Active = true;
     const d1Mode = msg.mode === 'sequential_solo' ? 'sequential_solo' : 'ghost_handoff';
     if (msg.action === 'commit_and_run2' && d1Arena) {
-      commitRoundTrackToGhost(d1Arena);
+      const committed = commitRoundTrackToGhost(d1Arena);
+      if (!committed) {
+        addPopup(player ? player.x : 0, (player ? player.y : 1) + 2.8, player ? player.z : 0, '⚠ 录制为空，请先移动上高台 A 点再交棒', '#ff9642', true);
+        return;
+      }
       restartGhostArena(d1Arena, { keepPreviousTrack: true });
     } else if (msg.action === 'rerun' && d1Arena) {
       restartGhostArena(d1Arena, { keepPreviousTrack: true, countAs: 'rerun' });
@@ -7365,10 +7371,12 @@ window.addEventListener('message', (ev) => {
       player.boost = player.maxBoost; player.hp = player.maxHp;
     }
     const winInfo = d1Arena.previousTrack?.aWindow
-      ? `上一轮 A 点窗口：${d1Arena.previousTrack.aWindow.start}s–${d1Arena.previousTrack.aWindow.end}s（停留 ${d1Arena.previousTrack.aWindow.dur}s）`
-      : (d1Mode === 'sequential_solo' ? '单人顺序对照：先踩 A 点 1s，再赶去 B 点 1s 开门' : '第一轮录制：飞上左侧高台踩蓝圈 A 点至少 1s，完成后点「结束录制并交棒」');
+      ? (d1Arena.previousTrack.aWindow.valid
+        ? `上一轮高台 A 窗：${d1Arena.previousTrack.aWindow.start}s–${d1Arena.previousTrack.aWindow.end}s（连续 ${d1Arena.previousTrack.aWindow.dur}s）`
+        : `⚠ 上一轮高台 A 最长连续仅 ${d1Arena.previousTrack.aWindow.dur}s（不足 1.0s，建议重录）`)
+      : (d1Mode === 'sequential_solo' ? '单人顺序对照：先上中央高台 A 停 1s，再落平地 B 停 1s 开门' : '第一轮录制：飞上中央高台踩蓝圈 A 点连续停 1s，点「结束录制并交棒」');
     setMissionBanner(
-      d1Mode === 'sequential_solo' ? '⏳ D1 对照 · 单人顺序踩点 (20s)' : (d1Arena.previousTrack ? '⏳ D1 第二轮 · 与昨日的自己交棒 (20s)' : '⏳ D1 第一轮 · 录制高台 A 点路线 (20s)'),
+      d1Mode === 'sequential_solo' ? '⏳ D1 对照 · 单人顺序踩点 (20s)' : (d1Arena.previousTrack ? '⏳ D1 第二轮 · 与昨日的自己交棒 (20s)' : '⏳ D1 第一轮 · 录制中央高台 A 点 (20s)'),
       winInfo, '#5eeeff', 4.5
     );
     if (window.parent && window.parent !== window) {
@@ -7381,10 +7389,12 @@ window.addEventListener('message', (ev) => {
   } else if (msg.type === 'stop_d1_trial' && isLabEmbed) {
     d1Active = false;
     d1Arena = null;
+    labFreezeDummy = d1SavedFreezeDummy;
     initBattle(false, 3);
     sendLabStateAck();
   } else if (msg.type === 'start_c1_challenge' && isLabEmbed) {
     if (blindTrialMeta) return; // Never contaminate A/B blind trial!
+    d1Active = false; d1Arena = null;
     markDebugRun();
     c1SkyRunwayOn = true;
     c1ChallengeT = C1_CFG.challengeDurSec;
@@ -7420,8 +7430,8 @@ window.addEventListener('message', (ev) => {
     if (player) resetSkyFlightState(player.skyFlight);
     sendLabStateAck();
   } else if (msg.type === 'start_blind_trial_round' && isLabEmbed) {
-    c1SkyRunwayOn = false;
-    clearSkyRunways(skyRunways);
+    c1SkyRunwayOn = false; clearSkyRunways(skyRunways);
+    d1Active = false; d1Arena = null;
     markDebugRun();
     bossPilotMode = false;
     activeBossType = 'phoenix';
