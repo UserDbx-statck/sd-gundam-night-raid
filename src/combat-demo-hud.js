@@ -484,11 +484,16 @@ export function drawCombatDemoHud(ctx, w, h, hud) {
       ctx.lineWidth = 3.6 * s;
       ctx.stroke();
 
-      const rlTxt = `🔥 红线 ${pl.redline.remaining.toFixed(1)}s · [松+Space急停 / 重按J泄压]`;
+      const remStr = pl.redline.remaining.toFixed(1);
+      const rlTxt = held === 'melee'
+        ? `🔥 红线 ${remStr}s · [松方向+Space 逆喷急停]`
+        : (held === 'cannon'
+          ? (pl.heAmmo > 0 ? `🔥 红线 ${remStr}s · [松+Space急停 / 重按J反推]` : `🔥 红线 ${remStr}s · 空仓! [松+Space 急停]`)
+          : (pl.ammo > 0 ? `🔥 红线 ${remStr}s · [松+Space急停 / 重按J急停]` : `🔥 红线 ${remStr}s · 空仓! [松+Space 急停]`));
       ctx.font = `900 ${Math.round(10.5 * s)}px "SF Mono", "PingFang SC", sans-serif`;
       const rlW = ctx.measureText(rlTxt).width + 14 * s;
       const rlX = baseX + 274 * s - rlW;
-      const rlY = baseY - (pl.canExecute ? 44 : 22) * s;
+      const rlY = baseY - (pl.canExecute ? 46 : 22) * s;
       ctx.fillStyle = `rgba(128, 32, 12, ${0.76 + rPulse * 0.18})`;
       ctx.fillRect(rlX, rlY, rlW, 19 * s);
       ctx.strokeStyle = '#ff8c3a';

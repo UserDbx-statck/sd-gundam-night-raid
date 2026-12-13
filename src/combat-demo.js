@@ -17,7 +17,7 @@ import { createAudio } from './audio.js';
 import { createSDAssets } from './sd-models.js';
 import { createWorldMeshes } from './world-meshes.js?v=phx_vfx1';
 import { loadGLB } from './glb-loader.js';
-import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix6';
+import { drawCombatDemoHud } from './combat-demo-hud.js?v=p0_fix7';
 import { evalMeleePose, evalIaidoChargePose, MELEE_MOVE_META, evalWeaponSwapPose, getMeleeWeightClass } from './melee-poses.js?v=sword1';
 import { SD_WEAPON_CATALOG, WEAPON_ELEMENTS, createElementalWeaponVFX, xformLocalPt } from './weapon-pack.js?v=clean1';
 import {
@@ -47,7 +47,7 @@ import {
   shouldPausePassiveBoostRegen,
   stepRedlineState,
   tryConsumeRedlineVent,
-} from './proto-mechanics.js?v=p0_fix6';
+} from './proto-mechanics.js?v=p0_fix7';
 
 let tuning = loadTuning();
 const isLabEmbed = new URLSearchParams(window.location.search).get('lab') === '1';

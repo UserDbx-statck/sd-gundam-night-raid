@@ -449,7 +449,8 @@ export function stepRedlineState(state, { dt, prevBoostRatio, boostRatio, active
   }
 
   if (state.ventIntentT > 0) {
-    state.ventIntentT = Math.max(0, state.ventIntentT - dt);
+    const nextIntent = state.ventIntentT - dt;
+    state.ventIntentT = nextIntent <= 1e-6 ? 0 : nextIntent;
   }
   state.elapsed += dt;
   state.remaining = Math.max(0, REDLINE_B_CFG.durationSec - state.elapsed);

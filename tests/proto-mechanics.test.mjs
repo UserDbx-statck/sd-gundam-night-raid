@@ -308,13 +308,23 @@ test('Mode B (红线矢量): active <=20% entry, 2s overheat, empty-ammo guard, 
   assert.equal(st.active, true);
   assert.equal(st.ventUsed, false);
 
-  // 5. Slot swap / >0.15s expiry clears short buffer cleanly
+  // 5. Slot swap & exact 0.15s expiry at 60/120 Hz (frame 8/17 valid, exact frame 9/18 zeroed with 1e-6 eps!)
   armRedlineVentIntent(st);
   clearRedlineVentIntent(st);
   assert.equal(st.ventIntentT, 0);
-  armRedlineVentIntent(st);
-  for (let i = 0; i < 10; i++) stepRedlineState(st, { dt: 1 / 60, prevBoostRatio: 0.18, boostRatio: 0.18 });
-  assert.equal(st.ventIntentT, 0, '0.15s intent buffer must expire cleanly');
+  for (const [hz, exactFrames] of [[60, 9], [120, 18]]) {
+    const dt = 1 / hz;
+    const sB = createRedlineState();
+    stepRedlineState(sB, { dt, prevBoostRatio: 0.25, boostRatio: 0.18, activeConsumption: true });
+    armRedlineVentIntent(sB);
+    for (let f = 1; f < exactFrames; f++) {
+      stepRedlineState(sB, { dt, prevBoostRatio: 0.18, boostRatio: 0.18 });
+      assert.ok(sB.ventIntentT > 0, `${hz}Hz frame ${f} should still be valid`);
+    }
+    stepRedlineState(sB, { dt, prevBoostRatio: 0.18, boostRatio: 0.18 });
+    assert.equal(sB.ventIntentT, 0, `${hz}Hz exact frame ${exactFrames} (0.15s) must be strictly 0`);
+    assert.equal(tryConsumeRedlineVent(sB, { kind: 'rifle_brake', hasAmmo: true, freshIntent: false }).vented, false);
+  }
 
   // 6. Neutral + Space brake works even at 0% boost, grants NO iframe & NO extra dmg, consumes single vent
   const brk = tryConsumeRedlineVent(st, { kind: 'brake_space', neutralDir: true });
@@ -379,6 +389,6 @@ test('Mode B integration hygiene: no early return on Space brake (clears Space+J
 
   // Verify tuning-lab.html updated both iframe URLs and listens for proto_mode_ack
   assert.ok(!labHtml.includes('p0_fix1'), 'tuning-lab.html must not contain stale p0_fix1');
-  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix6/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix6');
+  assert.equal((labHtml.match(/combat-demo\.html\?lab=1&v=p0_fix7/g) || []).length, 2, 'Both iframe URLs must be v=p0_fix7');
   assert.ok(labHtml.includes("proto_mode_ack") && cd.includes("type: 'proto_mode_ack'"), 'Parent/iframe proto_mode_ack handshake must be wired');
 });
